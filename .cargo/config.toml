@@ -1,0 +1,38 @@
+[build]
+# Default build target: the board attached right now (ESP32-P4).
+# Use `cargo build-s3` / `cargo build-p4` to pick explicitly.
+target = "riscv32imafc-unknown-none-elf"
+# Host builds (build scripts, proc macros) have no MSVC linker on this machine.
+# The wrapper adds lld-link + a NuGet-sourced MSVC sysroot for host units and
+# passes Xtensa/RISC-V compilations straight through.
+rustc-wrapper = ".tools/bin/rustc-wrapper.exe"
+
+# The Espressif toolchain ships rust-src but no precompiled `core`/`alloc` for
+# the bare-metal targets, so the standard library is built from source.
+[unstable]
+build-std = ["core", "alloc"]
+
+[target.xtensa-esp32s3-none-elf]
+runner = "espflash flash --monitor --chip esp32s3"
+rustflags = [
+    "-C", "link-arg=-Tlinkall.x",
+]
+
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --monitor --chip esp32p4"
+rustflags = [
+    "-C", "link-arg=-Tlinkall.x",
+]
+
+[alias]
+# Build only (no flashing).
+build-s3 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
+build-p4 = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
+# Build, flash and monitor.
+flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
+flash-p4 = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
+
+[env]
+ESP_LOG = "info"
+# Allow early P4 silicon (v0.x) while bringing up the attached v0.1 board.
+ESP_HAL_CONFIG_MIN_CHIP_REVISION = "0"

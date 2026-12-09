@@ -1,0 +1,10 @@
+/target
+**/target/
+/.tools
+/.embuild
+/.xwin-cache
+/sdkconfig
+/sdkconfig.old
+*.bin
+*.elf
+*.map

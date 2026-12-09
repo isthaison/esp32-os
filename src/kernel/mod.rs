@@ -1,0 +1,10 @@
+//! Kernel core: synchronisation, heap, time, tasks and the scheduler.
+
+pub mod executor;
+pub mod heap;
+pub mod sync;
+pub mod task;
+pub mod time;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const NAME: &str = "esp32-os";

@@ -1,0 +1,5 @@
+[toolchain]
+# Espressif's Xtensa fork of Rust (installed by `espup install`).
+# It is a nightly toolchain because Xtensa support is not upstreamed.
+channel = "esp"
+components = ["rust-src"]

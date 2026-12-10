@@ -580,6 +580,7 @@ impl eframe::App for StudioApp {
                             .show_ui(ui, |ui| {
                                 for b in [
                                     "s3-lcd-ev-v1-5",
+                                    "t-display-s3-touch",
                                     "waveshare-s3-lcd-4-3",
                                     "s3-devkitc-1",
                                     "p4-function-ev",

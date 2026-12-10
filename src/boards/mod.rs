@@ -25,6 +25,11 @@ mod espressif_s3_lcd_ev_v1_5;
 #[cfg(feature = "board-s3-lcd-ev-v1-5")]
 pub use espressif_s3_lcd_ev_v1_5::{BOARD, bring_up_board};
 
+#[cfg(feature = "board-lilygo-t-display-s3-touch")]
+mod lilygo_t_display_s3_touch;
+#[cfg(feature = "board-lilygo-t-display-s3-touch")]
+pub use lilygo_t_display_s3_touch::{BOARD, bring_up_board};
+
 #[cfg(feature = "board-p4-function-ev")]
 mod espressif_p4_function_ev;
 #[cfg(feature = "board-p4-function-ev")]

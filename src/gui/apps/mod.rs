@@ -6,6 +6,7 @@
 pub mod about;
 pub mod alarm;
 pub mod bluetooth;
+pub mod camera;
 pub mod control;
 pub mod dashboard;
 pub mod language;
@@ -35,6 +36,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::Theme => theme_app::draw(canvas, frame),
         Screen::Language => language::draw(canvas, frame),
         Screen::Maps => maps::draw(canvas, frame),
+        Screen::Camera => camera::draw(canvas, frame),
         Screen::Alarm => alarm::draw(canvas, frame),
         Screen::Settings => settings::draw(canvas, frame),
         Screen::TimeSettings => time_settings::draw(canvas, frame),

@@ -52,10 +52,16 @@ const DOCK_APPS: [AppIconSpec; 4] = [
 ];
 
 /// Main SpringBoard app icon grid above the Dock.
-pub const GRID_COUNT: usize = 10;
+pub const GRID_COUNT: usize = 11;
 
 fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
     [
+        AppIconSpec {
+            label: "Camera",
+            icon: Icon::Search,
+            bg: theme::rgb(58, 58, 60), // iOS Camera Slate
+            action: AppAction::Open(Screen::Camera),
+        },
         AppIconSpec {
             label: "Wi-Fi",
             icon: Icon::Wifi,

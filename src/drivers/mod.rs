@@ -5,6 +5,7 @@
 //! existing drivers via [`DisplayDevice`] and [`TouchDevice`].
 
 pub mod button;
+pub mod camera;
 pub mod console;
 pub mod i2c_bus;
 
@@ -13,6 +14,9 @@ pub mod touch;
 
 #[cfg(feature = "drv-touch-ft5x06")]
 pub mod touch_ft5x06;
+
+#[cfg(feature = "drv-touch-cst816")]
+pub mod touch_cst816;
 
 #[cfg(feature = "drv-ch422g")]
 pub mod ch422g;
@@ -25,6 +29,9 @@ pub mod gc9503;
 
 #[cfg(feature = "drv-s3-rgb")]
 pub mod display_s3_rgb;
+
+#[cfg(feature = "drv-st7789-i80")]
+pub mod display_st7789_i80;
 
 #[cfg(feature = "drv-audio-es8311")]
 pub mod audio;

@@ -44,9 +44,12 @@ has-display = ["dep:miniz_oxide"]
 drv-ch422g = []
 drv-tca9554 = []
 drv-s3-rgb = []
+drv-st7789-i80 = []
 drv-gc9503 = ["drv-tca9554"]
 drv-touch-goodix = []
 drv-touch-ft5x06 = []
+drv-touch-cst816 = []
+drv-camera-p4 = []
 drv-audio-es8311 = []
 drv-audio-es7210 = []
 drv-wifi-s3 = [
@@ -95,12 +98,21 @@ board-s3-lcd-ev-v1-5 = [
     "drv-wifi-s3",
     "drv-ble-s3",
 ]
+board-lilygo-t-display-s3-touch = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-st7789-i80",
+    "drv-touch-cst816",
+    "drv-wifi-s3",
+    "drv-ble-s3",
+]
 board-p4-function-ev = [
     "chip-esp32p4",
     "has-display",
     "drv-touch-goodix",
     "drv-audio-es8311",
     "drv-audio-es7210",
+    "drv-camera-p4",
     "drv-wifi-s3",
     "drv-ble-s3",
 ]

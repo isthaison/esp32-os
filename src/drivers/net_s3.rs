@@ -477,7 +477,7 @@ fn strip_http_headers(raw: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync UTC wall clock.
+/// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync full UTC date & time.
 fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
     let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
         return;
@@ -491,7 +491,12 @@ fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
         } else {
             continue;
         };
-        // Find HH:MM:SS token inside e.g. "Thu, 10 Dec 2026 07:17:43 GMT"
+        // Format: "Thu, 10 Dec 2026 07:17:43 GMT"
+        let mut day: Option<u8> = None;
+        let mut month: Option<u8> = None;
+        let mut year: Option<u16> = None;
+        let mut hms: Option<(u8, u8, u8)> = None;
+
         for tok in rest.split_whitespace() {
             let b = tok.as_bytes();
             if b.len() == 8 && b[2] == b':' && b[5] == b':' {
@@ -501,21 +506,70 @@ fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
                     let mm = d(3) * 10 + d(4);
                     let ss = d(6) * 10 + d(7);
                     if hh < 24 && mm < 60 && ss < 60 {
-                        let first_sync = !crate::kernel::time::is_wall_synced();
-                        crate::kernel::time::set_utc_hms(hh, mm, ss);
-                        if first_sync {
-                            let tz = crate::kernel::time::tz_offset_hours();
-                            if let Some((lh, lm, ls)) = crate::kernel::time::wall_hms() {
-                                crate::kprintln!(
-                                    "time: synced from server {:02}:{:02}:{:02} UTC -> {:02}:{:02}:{:02} (UTC{:+})",
-                                    hh, mm, ss, lh, lm, ls, tz
-                                );
-                            }
-                        }
-                        return;
+                        hms = Some((hh, mm, ss));
                     }
                 }
+            } else if b.len() == 4 && b.iter().all(|c| c.is_ascii_digit()) {
+                if let Ok(y) = tok.parse::<u16>() {
+                    if (2020..=2099).contains(&y) {
+                        year = Some(y);
+                    }
+                }
+            } else if (1..=2).contains(&b.len()) && b.iter().all(|c| c.is_ascii_digit()) {
+                if let Ok(dd) = tok.parse::<u8>() {
+                    if (1..=31).contains(&dd) && day.is_none() {
+                        day = Some(dd);
+                    }
+                }
+            } else if month.is_none() {
+                month = match tok {
+                    "Jan" => Some(1),
+                    "Feb" => Some(2),
+                    "Mar" => Some(3),
+                    "Apr" => Some(4),
+                    "May" => Some(5),
+                    "Jun" => Some(6),
+                    "Jul" => Some(7),
+                    "Aug" => Some(8),
+                    "Sep" => Some(9),
+                    "Oct" => Some(10),
+                    "Nov" => Some(11),
+                    "Dec" => Some(12),
+                    _ => None,
+                };
             }
+        }
+
+        if let Some((hh, mm, ss)) = hms {
+            let first_sync = !crate::kernel::time::is_wall_synced();
+            if let (Some(y), Some(mo), Some(da)) = (year, month, day) {
+                crate::kernel::time::set_utc_datetime(y, mo, da, hh, mm, ss);
+            } else {
+                crate::kernel::time::set_utc_hms(hh, mm, ss);
+            }
+            if first_sync {
+                let tz = crate::kernel::time::tz_offset_hours();
+                if let Some(dt) = crate::kernel::time::wall_datetime() {
+                    crate::kprintln!(
+                        "time: synced {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC -> {}, {:02}/{:02}/{:04} {:02}:{:02}:{:02} (UTC{:+})",
+                        year.unwrap_or(dt.year),
+                        month.unwrap_or(dt.month),
+                        day.unwrap_or(dt.day),
+                        hh,
+                        mm,
+                        ss,
+                        dt.weekday_str(),
+                        dt.day,
+                        dt.month,
+                        dt.year,
+                        dt.hour,
+                        dt.minute,
+                        dt.second,
+                        tz
+                    );
+                }
+            }
+            return;
         }
     }
 }

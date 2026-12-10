@@ -41,6 +41,7 @@ pub enum Screen {
     Theme,
     Language,
     Maps,
+    Camera,
     Alarm,
     Settings,
     TimeSettings,
@@ -51,7 +52,7 @@ pub enum Screen {
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 14] = [
+    pub const ALL: [Screen; 15] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
@@ -60,6 +61,7 @@ impl Screen {
         Screen::Theme,
         Screen::Language,
         Screen::Maps,
+        Screen::Camera,
         Screen::Alarm,
         Screen::Settings,
         Screen::TimeSettings,
@@ -79,12 +81,13 @@ impl Screen {
             Screen::Theme => 5,
             Screen::Language => 6,
             Screen::Maps => 7,
-            Screen::Alarm => 8,
-            Screen::Settings => 9,
-            Screen::TimeSettings => 10,
-            Screen::About => 11,
-            Screen::Apps => 12,
-            Screen::Switcher => 13,
+            Screen::Camera => 8,
+            Screen::Alarm => 9,
+            Screen::Settings => 10,
+            Screen::TimeSettings => 11,
+            Screen::About => 12,
+            Screen::Apps => 13,
+            Screen::Switcher => 14,
         }
     }
 
@@ -99,6 +102,7 @@ impl Screen {
             Screen::Theme => "theme",
             Screen::Language => "language",
             Screen::Maps => "maps",
+            Screen::Camera => "camera",
             Screen::Alarm => "alarm",
             Screen::Settings => "settings",
             Screen::TimeSettings => "time",
@@ -130,12 +134,13 @@ impl Screen {
             "6" | "theme" | "dark" | "light" => Some(Screen::Theme),
             "7" | "lang" | "language" => Some(Screen::Language),
             "8" | "map" | "maps" | "nav" => Some(Screen::Maps),
-            "9" | "alarm" | "clock" => Some(Screen::Alarm),
-            "10" | "settings" | "prefs" => Some(Screen::Settings),
-            "11" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
-            "12" | "about" | "info" => Some(Screen::About),
-            "13" | "apps" | "launcher" => Some(Screen::Apps),
-            "14" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
+            "9" | "cam" | "camera" | "photo" => Some(Screen::Camera),
+            "10" | "alarm" | "clock" => Some(Screen::Alarm),
+            "11" | "settings" | "prefs" => Some(Screen::Settings),
+            "12" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
+            "13" | "about" | "info" => Some(Screen::About),
+            "14" | "apps" | "launcher" => Some(Screen::Apps),
+            "15" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
             _ => None,
         }
     }
@@ -1158,6 +1163,7 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         Screen::Theme => apps::theme_app::on_touch(x, y, width as i32, height as i32),
         Screen::Language => apps::language::on_touch(x, y, width as i32, height as i32),
         Screen::Maps => apps::maps::on_touch(x, y, width as i32, height as i32),
+        Screen::Camera => apps::camera::on_touch(x, y, width as i32, height as i32),
         Screen::Alarm => apps::alarm::on_touch(x, y, width as i32, height as i32),
         Screen::Settings => apps::settings::on_touch(x, y, width as i32, height as i32, settings_scroll),
         Screen::TimeSettings => apps::time_settings::on_touch(x, y, width as i32, height as i32),

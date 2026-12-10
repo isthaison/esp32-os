@@ -254,14 +254,18 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     };
     canvas.text(cx + 14, cy + 32, clk.as_str(), 3, theme::text());
 
-    let mut sub = FmtBuf::<40>::new();
-    let _ = write!(
-        sub,
-        "{} | UTC{:+} | {}",
-        if synced { "Server synced" } else { "Waiting Wi-Fi" },
-        tz,
-        if use_24h { "24H" } else { "12H" }
-    );
+    let mut sub = FmtBuf::<44>::new();
+    if let Some(dt) = time::wall_datetime() {
+        time::format_date(&mut sub, &dt);
+        let _ = write!(sub, " | UTC{:+}", tz);
+    } else {
+        let _ = write!(
+            sub,
+            "Waiting Wi-Fi | UTC{:+} | {}",
+            tz,
+            if use_24h { "24H" } else { "12H" }
+        );
+    }
     canvas.text(
         cx + 14,
         cy + 70,

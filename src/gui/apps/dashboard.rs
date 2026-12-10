@@ -151,15 +151,19 @@ fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
     canvas.text(x + 12, row, clk.as_str(), scale, theme::text());
     row += if scale == 2 { 22 } else { 14 };
 
-    let mut tz_buf = FmtBuf::<24>::new();
-    let _ = write!(
-        tz_buf,
-        "UTC{:+} | {}",
-        time::tz_offset_hours(),
-        if time::use_24h() { "24H" } else { "12H" }
-    );
+    let mut date_buf = FmtBuf::<28>::new();
+    if let Some(dt) = time::wall_datetime() {
+        time::format_date(&mut date_buf, &dt);
+    } else {
+        let _ = write!(
+            date_buf,
+            "UTC{:+} | {}",
+            time::tz_offset_hours(),
+            if time::use_24h() { "24H" } else { "12H" }
+        );
+    }
     if row + 10 <= max_y {
-        canvas.text(x + 12, row, tz_buf.as_str(), 1, theme::accent());
+        canvas.text(x + 12, row, date_buf.as_str(), 1, theme::accent());
         row += 16;
     }
 

@@ -118,7 +118,60 @@ impl Future for Sleep {
     }
 }
 
-static UTC_OFFSET_SECS: AtomicU64 = AtomicU64::new(0);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DateTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub weekday: u8, // 0=Sun, 1=Mon, ..., 6=Sat
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+impl DateTime {
+    pub fn weekday_str(&self) -> &'static str {
+        match self.weekday % 7 {
+            0 => "Sun",
+            1 => "Mon",
+            2 => "Tue",
+            3 => "Wed",
+            4 => "Thu",
+            5 => "Fri",
+            _ => "Sat",
+        }
+    }
+}
+
+/// Convert civil `(year, month 1..=12, day 1..=31)` to days since 1970-01-01 (Howard Hinnant algorithm).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Convert days since 1970-01-01 back to `(year, month 1..=12, day 1..=31, weekday 0=Sun..6=Sat)`.
+fn civil_from_days(z: i64) -> (u16, u8, u8, u8) {
+    let wday = (z + 4).rem_euclid(7) as u8;
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year as u16, m as u8, d as u8, wday)
+}
+
+static UTC_EPOCH_BASE: AtomicU64 = AtomicU64::new(0);
+static UTC_SYNC_UP_SECS: AtomicU64 = AtomicU64::new(0);
 static WALL_SYNCED: AtomicBool = AtomicBool::new(false);
 static TZ_OFFSET_HOURS: AtomicI8 = AtomicI8::new(7); // Default UTC+7 (Vietnam)
 static USE_24H: AtomicBool = AtomicBool::new(true);
@@ -150,21 +203,54 @@ pub fn is_wall_synced() -> bool {
     WALL_SYNCED.load(Ordering::Acquire)
 }
 
-/// Set the real-time UTC clock from an Internet time server (`HH:MM:SS` GMT).
-pub fn set_utc_hms(hour: u8, minute: u8, second: u8) {
-    let target = (hour as u64 % 24) * 3600 + (minute as u64 % 60) * 60 + (second as u64 % 60);
-    let up_secs = (millis() / 1000) % 86_400;
-    let offset = (target + 86_400 - up_secs) % 86_400;
-    UTC_OFFSET_SECS.store(offset, Ordering::Relaxed);
+/// Set the full real-time UTC date & time from an Internet server.
+pub fn set_utc_datetime(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) {
+    let days = days_from_civil(year as i64, month.clamp(1, 12) as i64, day.clamp(1, 31) as i64);
+    let secs_in_day =
+        (hour as i64 % 24) * 3600 + (minute as i64 % 60) * 60 + (second as i64 % 60);
+    let epoch = (days * 86_400 + secs_in_day).max(0) as u64;
+    UTC_EPOCH_BASE.store(epoch, Ordering::Relaxed);
+    UTC_SYNC_UP_SECS.store(millis() / 1000, Ordering::Relaxed);
     WALL_SYNCED.store(true, Ordering::Release);
 }
 
-/// Set the real-time local wall clock to `hour:minute:second` (24-hour).
+/// Set the real-time UTC clock time (`HH:MM:SS` GMT), preserving current calendar date.
+pub fn set_utc_hms(hour: u8, minute: u8, second: u8) {
+    let (y, m, d) = if let Some(dt) = utc_datetime() {
+        (dt.year, dt.month, dt.day)
+    } else {
+        (2026, 1, 1)
+    };
+    set_utc_datetime(y, m, d, hour, minute, second);
+}
+
+/// Adjust local calendar date by `delta_days` (e.g. -1 or +1) while preserving time of day.
+pub fn shift_days(delta_days: i64) {
+    if !WALL_SYNCED.load(Ordering::Acquire) {
+        set_utc_datetime(2026, 12, 10, 5, 0, 0);
+    }
+    let cur = UTC_EPOCH_BASE.load(Ordering::Relaxed) as i64;
+    let next = (cur + delta_days * 86_400).max(0) as u64;
+    UTC_EPOCH_BASE.store(next, Ordering::Relaxed);
+}
+
+/// Set the real-time local wall clock to `hour:minute:second` (24-hour), keeping local date.
 pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
-    let local = (hour as i64 % 24) * 3600 + (minute as i64 % 60) * 60 + (second as i64 % 60);
+    let (y, m, d) = if let Some(dt) = wall_datetime() {
+        (dt.year, dt.month, dt.day)
+    } else {
+        (2026, 12, 10)
+    };
+    let local_days = days_from_civil(y as i64, m as i64, d as i64);
+    let local_epoch = local_days * 86_400
+        + (hour as i64 % 24) * 3600
+        + (minute as i64 % 60) * 60
+        + (second as i64 % 60);
     let tz_s = (tz_offset_hours() as i64) * 3600;
-    let utc = (local - tz_s).rem_euclid(86_400) as u64;
-    set_utc_hms((utc / 3600) as u8, ((utc / 60) % 60) as u8, (utc % 60) as u8);
+    let utc_epoch = (local_epoch - tz_s).max(0) as u64;
+    UTC_EPOCH_BASE.store(utc_epoch, Ordering::Relaxed);
+    UTC_SYNC_UP_SECS.store(millis() / 1000, Ordering::Relaxed);
+    WALL_SYNCED.store(true, Ordering::Release);
 }
 
 /// Clear the synced wall clock (falls back to uptime).
@@ -172,15 +258,67 @@ pub fn clear_wall_time() {
     WALL_SYNCED.store(false, Ordering::Release);
 }
 
-/// Current local real-time `(hour, minute, second)` (0..23) adjusted for timezone if synced.
-pub fn wall_hms() -> Option<(u8, u8, u8)> {
+fn utc_epoch_secs() -> Option<u64> {
     if !WALL_SYNCED.load(Ordering::Acquire) {
         return None;
     }
-    let utc_secs = ((millis() / 1000) + UTC_OFFSET_SECS.load(Ordering::Relaxed)) % 86_400;
+    let up_now = millis() / 1000;
+    let up_sync = UTC_SYNC_UP_SECS.load(Ordering::Relaxed);
+    let elapsed = up_now.saturating_sub(up_sync);
+    Some(UTC_EPOCH_BASE.load(Ordering::Relaxed).saturating_add(elapsed))
+}
+
+fn utc_datetime() -> Option<DateTime> {
+    let epoch = utc_epoch_secs()? as i64;
+    let days = epoch.div_euclid(86_400);
+    let rem = epoch.rem_euclid(86_400) as u64;
+    let (year, month, day, weekday) = civil_from_days(days);
+    Some(DateTime {
+        year,
+        month,
+        day,
+        weekday,
+        hour: (rem / 3600) as u8,
+        minute: ((rem / 60) % 60) as u8,
+        second: (rem % 60) as u8,
+    })
+}
+
+/// Current local real-time `DateTime` adjusted for timezone (handles date rollover cleanly).
+pub fn wall_datetime() -> Option<DateTime> {
+    let utc = utc_epoch_secs()? as i64;
     let tz_s = (tz_offset_hours() as i64) * 3600;
-    let local = (utc_secs as i64 + tz_s).rem_euclid(86_400) as u64;
-    Some(((local / 3600) as u8, ((local / 60) % 60) as u8, (local % 60) as u8))
+    let local = (utc + tz_s).max(0);
+    let days = local.div_euclid(86_400);
+    let rem = local.rem_euclid(86_400) as u64;
+    let (year, month, day, weekday) = civil_from_days(days);
+    Some(DateTime {
+        year,
+        month,
+        day,
+        weekday,
+        hour: (rem / 3600) as u8,
+        minute: ((rem / 60) % 60) as u8,
+        second: (rem % 60) as u8,
+    })
+}
+
+/// Current local real-time `(hour, minute, second)` (0..23) adjusted for timezone if synced.
+pub fn wall_hms() -> Option<(u8, u8, u8)> {
+    let dt = wall_datetime()?;
+    Some((dt.hour, dt.minute, dt.second))
+}
+
+/// Format calendar date as `Thu, 10/12/2026`.
+pub fn format_date<W: core::fmt::Write>(out: &mut W, dt: &DateTime) {
+    let _ = write!(
+        out,
+        "{}, {:02}/{:02}/{:04}",
+        dt.weekday_str(),
+        dt.day,
+        dt.month,
+        dt.year
+    );
 }
 
 /// Format `(hour, minute, opt_second)` into 12h AM/PM or 24h mode.

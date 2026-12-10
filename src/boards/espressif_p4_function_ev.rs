@@ -121,6 +121,19 @@ pub fn bring_up_board(flush_console: fn()) {
         }
     }
 
+    #[cfg(feature = "drv-camera-p4")]
+    match drivers::camera::init() {
+        Ok(cam) => kprintln!(
+            "camera: {} ready on I2C0 ({:#04x}, id={:#06x}, {}x{})",
+            cam.sensor_name,
+            cam.i2c_addr,
+            cam.chip_id,
+            cam.width,
+            cam.height
+        ),
+        Err(reason) => kprintln!("camera: {} (preview simulation active)", reason),
+    }
+
     if let Some(c6_cfg) = BOARD.c6 {
         kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
         flush_console();

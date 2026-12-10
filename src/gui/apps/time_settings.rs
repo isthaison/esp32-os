@@ -118,13 +118,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     time::format_clock(&mut clk, cur_h, cur_m, Some(cur_s));
     canvas.text(sx + 12, sy + 28, clk.as_str(), if sh >= 84 { 3 } else { 2 }, theme::text());
 
-    let mut sub = FmtBuf::<36>::new();
-    let _ = write!(
-        sub,
-        "{} | UTC{:+}",
-        if synced { "Synced" } else { "Not synced" },
-        tz
-    );
+    let mut sub = FmtBuf::<44>::new();
+    if let Some(dt) = time::wall_datetime() {
+        time::format_date(&mut sub, &dt);
+        let _ = write!(sub, " | UTC{:+}", tz);
+    } else {
+        let _ = write!(sub, "Not synced | UTC{:+}", tz);
+    }
     canvas.text(
         sx + 12,
         sy + sh - 18,
@@ -251,11 +251,17 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         return;
     }
     if in_rect(x, y, l.min_minus) {
+        if cur_m == 0 && cur_h == 0 {
+            time::shift_days(-1);
+        }
         time::set_wall_hms(cur_h, (cur_m + 59) % 60, 0);
         mark_dirty();
         return;
     }
     if in_rect(x, y, l.min_plus) {
+        if cur_m == 59 && cur_h == 23 {
+            time::shift_days(1);
+        }
         time::set_wall_hms(cur_h, (cur_m + 1) % 60, 0);
         mark_dirty();
         return;

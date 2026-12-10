@@ -67,6 +67,7 @@ fn app_meta(screen: Screen) -> (&'static str, Icon, Color) {
         Screen::Theme => ("Theme", Icon::Brightness, theme::rgb(191, 90, 242)),
         Screen::Language => ("Language", Icon::Globe, theme::rgb(48, 176, 199)),
         Screen::Maps => ("Maps", Icon::Map, theme::rgb(48, 209, 88)),
+        Screen::Camera => ("Camera", Icon::Search, theme::rgb(58, 58, 60)),
         Screen::Alarm => ("Alarm", Icon::Bell, theme::rgb(255, 159, 10)),
         Screen::Settings => ("Settings", Icon::Control, theme::rgb(99, 99, 102)),
         Screen::TimeSettings => ("Date & Time", Icon::Bell, theme::rgb(255, 69, 58)),

@@ -19,6 +19,7 @@ pub enum Icon {
     Lock,
     Chip,
     Search,
+    Camera,
     Power,
     Trash,
     Bell,
@@ -265,6 +266,24 @@ impl Icon {
                 0b0000_0000_0000_0000,
                 0b0000_0000_0000_0000,
             ],
+            Icon::Camera => &[
+                0b0000_0000_0000_0000,
+                0b0000_0000_0000_0000,
+                0b0000_0111_1000_0000,
+                0b0000_1111_1100_0000,
+                0b0011_1111_1111_1100,
+                0b0111_1111_1111_1110,
+                0b0110_0011_1100_0110,
+                0b0110_0110_0110_0110,
+                0b0110_1100_0011_0110,
+                0b0110_1100_0011_0110,
+                0b0110_0110_0110_0110,
+                0b0110_0011_1100_0110,
+                0b0111_1111_1111_1110,
+                0b0011_1111_1111_1100,
+                0b0000_0000_0000_0000,
+                0b0000_0000_0000_0000,
+            ],
             Icon::Power => &[
                 0b0000_0001_1000_0000,
                 0b0000_0001_1000_0000,
@@ -398,6 +417,10 @@ impl Icon {
 /// Draw a 16x16 icon at `(x, y)` with integer `scale` (`1` = 16x16, `2` = 32x32).
 pub fn draw(canvas: &mut Canvas, x: i32, y: i32, icon: Icon, scale: i32, color: Color) {
     let s = scale.max(1);
+    if icon == Icon::Camera {
+        draw_camera(canvas, x, y, s, color);
+        return;
+    }
     let rows = icon.bitmap();
     for (r, &bits) in rows.iter().enumerate() {
         if bits == 0 {
@@ -415,6 +438,36 @@ pub fn draw(canvas: &mut Canvas, x: i32, y: i32, icon: Icon, scale: i32, color: 
     }
 }
 
+fn draw_camera(canvas: &mut Canvas, x: i32, y: i32, scale: i32, color: Color) {
+    let s = scale.max(1);
+    canvas.round_rect(x + s, y + 5 * s, 14 * s, 10 * s, 3 * s, color);
+    canvas.round_rect(x + 4 * s, y + 2 * s, 6 * s, 4 * s, 2 * s, color);
+    canvas.round_rect(
+        x + 5 * s,
+        y + 6 * s,
+        6 * s,
+        6 * s,
+        3 * s,
+        super::theme::accent_dark(),
+    );
+    canvas.round_rect(
+        x + 7 * s,
+        y + 8 * s,
+        2 * s,
+        2 * s,
+        s,
+        super::theme::accent(),
+    );
+    canvas.round_rect(
+        x + 12 * s,
+        y + 6 * s,
+        2 * s,
+        2 * s,
+        s,
+        super::theme::accent(),
+    );
+}
+
 /// Draw a rounded icon badge (`size x size`) with a centered icon inside.
 pub fn badge(canvas: &mut Canvas, x: i32, y: i32, size: i32, icon: Icon, fg: Color, bg: Color) {
     let radius = (size / 4).max(4);
@@ -427,25 +480,39 @@ pub fn badge(canvas: &mut Canvas, x: i32, y: i32, size: i32, icon: Icon, fg: Col
     draw(canvas, ix, iy, icon, scale, fg);
 }
 
-/// Draw the scalable ESP32-OS brand logo icon (rounded accent tile with chip pins & stylized E-core).
+pub fn draw_os_wordmark(canvas: &mut Canvas, x: i32, y: i32, scale: i32) {
+    let scale = scale.max(1);
+    let prefix_w = Canvas::text_width("esp32", scale);
+    canvas.text(x, y, "esp32", scale, super::theme::text());
+    canvas.text(x + prefix_w, y, "-os", scale, super::theme::accent());
+}
+
+/// Draw the scalable ESP32-OS chip mark.
 pub fn draw_os_logo(canvas: &mut Canvas, x: i32, y: i32, size: i32) {
-    let fg = super::theme::chrome();
+    let size = size.max(1);
+    let fg = super::theme::text();
     let accent = super::theme::accent();
     let accent_dark = super::theme::accent_dark();
-    let radius = (size / 4).max(6);
+    let inset = (size / 16).max(1).min(size / 4);
+    let radius = (size / 3).max(3);
 
-    canvas.round_rect(x, y, size, size, radius, accent);
-    canvas.round_rect_stroke(x, y, size, size, radius, accent_dark);
+    canvas.round_rect(x, y, size, size, radius, accent_dark);
+    canvas.round_rect(
+        x + inset,
+        y + inset,
+        size - 2 * inset,
+        size - 2 * inset,
+        radius.saturating_sub(inset),
+        accent,
+    );
 
-    // Chip package body centered inside the badge.
-    let die = (size * 56 / 100).max(16);
+    let die = (size * 52 / 100).max(8).min(size - 2 * inset);
     let dx = x + (size - die) / 2;
     let dy = y + (size - die) / 2;
-    let die_r = (die / 6).max(3);
+    let die_r = (die / 4).max(2);
 
-    // 3 pins on each of the 4 sides.
-    let pin_len = (size * 10 / 100).max(2);
-    let pin_th = (size / 18).max(2);
+    let pin_len = (size / 12).max(1);
+    let pin_th = (size / 16).max(1);
     for i in 0..3 {
         let offset = die * (i + 1) / 4 - pin_th / 2;
         canvas.fill_rect(dx + offset, dy - pin_len, pin_th, pin_len, fg);
@@ -456,27 +523,38 @@ pub fn draw_os_logo(canvas: &mut Canvas, x: i32, y: i32, size: i32) {
 
     canvas.round_rect(dx, dy, die, die, die_r, fg);
 
-    // Stylized 3-bar 'E' circuit trace inside the chip die.
-    let pad = (die * 22 / 100).max(3);
-    let bar_th = (die * 14 / 100).max(2);
-    let inner_w = (die - 2 * pad).max(6);
-    let inner_h = (die - 2 * pad).max(6);
+    let pad = (die / 5).max(1);
+    let bar_th = (die / 7).max(1);
+    let inner_w = (die - 2 * pad).max(3);
+    let inner_h = (die - 2 * pad).max(3);
     let ex = dx + pad;
     let ey = dy + pad;
 
-    // Vertical spine + top, middle, bottom bars.
-    canvas.fill_rect(ex, ey, bar_th, inner_h, accent);
-    canvas.fill_rect(ex, ey, inner_w, bar_th, accent);
-    canvas.fill_rect(ex, ey + (inner_h - bar_th) / 2, inner_w * 4 / 5, bar_th, accent);
-    canvas.fill_rect(ex, ey + inner_h - bar_th, inner_w, bar_th, accent);
-
-    // Core node dot at the tip of the middle trace.
-    let dot = (bar_th + 2).min(die / 5);
-    canvas.fill_rect(
-        ex + inner_w - dot,
-        ey + (inner_h - dot) / 2,
-        dot,
-        dot,
+    canvas.round_rect(ex, ey, bar_th, inner_h, bar_th / 2, accent);
+    canvas.round_rect(ex, ey, inner_w, bar_th, bar_th / 2, accent);
+    canvas.round_rect(
+        ex,
+        ey + (inner_h - bar_th) / 2,
+        inner_w * 3 / 4,
+        bar_th,
+        bar_th / 2,
+        accent,
+    );
+    canvas.round_rect(
+        ex,
+        ey + inner_h - bar_th,
+        inner_w,
+        bar_th,
+        bar_th / 2,
         accent_dark,
+    );
+    let node = bar_th.max(1);
+    canvas.round_rect(
+        ex + inner_w - node,
+        ey + (inner_h - node) / 2,
+        node,
+        node,
+        node / 2,
+        accent,
     );
 }

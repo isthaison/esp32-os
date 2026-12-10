@@ -4,7 +4,9 @@ use esp_hal::peripherals::{FROM_CPU_INTR0, TIMG1, WIFI};
 use esp_hal::timer::timg::TimerGroup;
 use esp_radio::wifi::scan::ScanConfig;
 use esp_radio::wifi::sta::StationConfig;
-use esp_radio::wifi::{AuthenticationMethodConfig, Config, ControllerConfig, WifiController};
+use esp_radio::wifi::{
+    AuthenticationMethod, AuthenticationMethodConfig, Config, ControllerConfig, WifiController,
+};
 
 use crate::kernel::executor;
 use crate::kernel::sync::Mutex;
@@ -17,7 +19,18 @@ pub enum ConnectStatus {
     Idle,
     Connecting,
     Connected,
+    Disconnecting,
     Failed,
+}
+
+#[derive(Clone, Copy)]
+pub struct ConnectionInfo {
+    pub ssid: [u8; 32],
+    pub ssid_len: u8,
+    pub bssid: [u8; 6],
+    pub channel: u8,
+    pub rssi: Option<i8>,
+    pub auth: AuthenticationMethod,
 }
 
 #[derive(Clone, Copy)]
@@ -52,7 +65,9 @@ struct WifiState {
     aps: [ApEntry; MAX_APS],
     ap_count: usize,
     connect_requested: bool,
+    disconnect_requested: bool,
     connect_status: ConnectStatus,
+    connection_info: Option<ConnectionInfo>,
     target_ssid: [u8; 32],
     target_ssid_len: usize,
     target_pass: [u8; 64],
@@ -68,7 +83,9 @@ impl WifiState {
             aps: [ApEntry::empty(); MAX_APS],
             ap_count: 0,
             connect_requested: false,
+            disconnect_requested: false,
             connect_status: ConnectStatus::Idle,
+            connection_info: None,
             target_ssid: [0; 32],
             target_ssid_len: 0,
             target_pass: [0; 64],
@@ -129,6 +146,23 @@ pub fn connected_ssid() -> ([u8; 32], usize) {
     STATE.with(|s| (s.target_ssid, s.target_ssid_len))
 }
 
+pub fn connection_info() -> Option<ConnectionInfo> {
+    STATE.with(|s| s.connection_info)
+}
+
+/// Request an asynchronous disconnect from the current Wi-Fi AP.
+pub fn request_disconnect() -> bool {
+    STATE.with(|s| {
+        if !s.ready || !matches!(s.connect_status, ConnectStatus::Connected) {
+            return false;
+        }
+        s.disconnect_requested = true;
+        s.connect_requested = false;
+        s.connect_status = ConnectStatus::Disconnecting;
+        true
+    })
+}
+
 /// Request an asynchronous Wi-Fi STA connection with `ssid` and `password` and save to flash.
 pub fn request_connect(ssid: &str, password: &str) -> bool {
     if request_connect_no_save(ssid, password) {
@@ -154,6 +188,8 @@ pub fn request_connect_no_save(ssid: &str, password: &str) -> bool {
         s.target_pass = [0; 64];
         s.target_pass[..password.len()].copy_from_slice(password.as_bytes());
         s.target_pass_len = password.len();
+        s.disconnect_requested = false;
+        s.connection_info = None;
         s.connect_status = ConnectStatus::Connecting;
         s.connect_requested = true;
         true
@@ -162,6 +198,42 @@ pub fn request_connect_no_save(ssid: &str, password: &str) -> bool {
 
 async fn wifi_task(mut controller: WifiController<'static>) {
     loop {
+        let do_disconnect = STATE.with(|s| {
+            if s.disconnect_requested {
+                s.disconnect_requested = false;
+                true
+            } else {
+                false
+            }
+        });
+
+        if do_disconnect {
+            match controller.disconnect_async().await {
+                Ok(_) => {
+                    STATE.with(|s| {
+                        s.connect_status = ConnectStatus::Idle;
+                        s.connection_info = None;
+                        s.target_ssid_len = 0;
+                        s.target_pass = [0; 64];
+                        s.target_pass_len = 0;
+                    });
+                    kprintln!("wifi: disconnected from AP");
+                }
+                Err(error) => {
+                    kprintln!("wifi: disconnect failed: {:?}", error);
+                    STATE.with(|s| {
+                        s.connect_status = if controller.is_connected() {
+                            ConnectStatus::Connected
+                        } else {
+                            ConnectStatus::Failed
+                        };
+                    });
+                }
+            }
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+        }
+
         let do_connect = STATE.with(|s| {
             if s.connect_requested {
                 s.connect_requested = false;
@@ -187,30 +259,73 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                     .try_into()
                     .map(AuthenticationMethodConfig::Wpa2Personal)
             };
-            let ok = match (ssid_str.try_into(), auth) {
+            let connected = match (ssid_str.try_into(), auth) {
                 (Ok(ssid), Ok(auth_cfg)) => {
                     let sta_cfg = StationConfig::default()
                         .with_ssid(ssid)
                         .with_authentication(auth_cfg);
                     if controller.set_config(&Config::Station(sta_cfg)).is_ok() {
-                        controller.connect_async().await.is_ok()
+                        match controller.connect_async().await {
+                            Ok(info) => {
+                                let ap_info = match controller.ap_info() {
+                                    Ok(ap) => Some(ap),
+                                    Err(error) => {
+                                        kprintln!("wifi: AP details unavailable: {:?}", error);
+                                        None
+                                    }
+                                };
+                                let rssi = match ap_info.as_ref() {
+                                    Some(ap) => Some(ap.signal_strength),
+                                    None => match controller.rssi() {
+                                        Ok(value) => Some(value.clamp(-128, 127) as i8),
+                                        Err(error) => {
+                                            kprintln!("wifi: RSSI unavailable: {:?}", error);
+                                            None
+                                        }
+                                    },
+                                };
+                                let mut connected_ssid = [0; 32];
+                                let ssid_bytes = info.ssid.as_str().as_bytes();
+                                let ssid_len = ssid_bytes.len().min(connected_ssid.len());
+                                connected_ssid[..ssid_len].copy_from_slice(&ssid_bytes[..ssid_len]);
+                                Some(ConnectionInfo {
+                                    ssid: connected_ssid,
+                                    ssid_len: ssid_len as u8,
+                                    bssid: ap_info.as_ref().map_or(info.bssid, |ap| ap.bssid),
+                                    channel: ap_info.as_ref().map_or(info.channel, |ap| ap.channel),
+                                    rssi,
+                                    auth: info.authmode,
+                                })
+                            }
+                            Err(error) => {
+                                kprintln!("wifi: connect failed: {:?}", error);
+                                None
+                            }
+                        }
                     } else {
-                        false
+                        None
                     }
                 }
-                _ => false,
+                _ => None,
             };
-            STATE.with(|s| {
-                s.connect_status = if ok {
-                    ConnectStatus::Connected
-                } else {
-                    ConnectStatus::Failed
-                };
+            STATE.with(|s| match connected {
+                Some(info) => {
+                    s.connect_status = ConnectStatus::Connected;
+                    s.connection_info = Some(info);
+                }
+                None => {
+                    s.connect_status = ConnectStatus::Failed;
+                    s.connection_info = None;
+                }
             });
             kprintln!(
                 "wifi: connect to '{}' {}",
                 ssid_str,
-                if ok { "succeeded" } else { "failed" }
+                if matches!(connected, Some(_)) {
+                    "succeeded"
+                } else {
+                    "failed"
+                }
             );
             #[cfg(feature = "has-display")]
             crate::gui::mark_dirty();
@@ -227,6 +342,10 @@ async fn wifi_task(mut controller: WifiController<'static>) {
         });
 
         if do_scan {
+            STATE.with(|s| {
+                s.aps = [ApEntry::empty(); MAX_APS];
+                s.ap_count = 0;
+            });
             let scan_cfg = ScanConfig::default().with_max(MAX_APS);
             match controller.scan_async(&scan_cfg).await {
                 Ok(found) => {

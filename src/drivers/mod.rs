@@ -49,7 +49,7 @@ pub mod net_s3;
 #[cfg(feature = "drv-ble-s3")]
 pub mod ble_s3;
 
-#[cfg(feature = "chip-esp32s3")]
+#[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
 pub mod usb_remote;
 
 #[cfg(feature = "chip-esp32p4")]

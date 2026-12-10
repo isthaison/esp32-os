@@ -64,7 +64,7 @@ fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
         },
         AppIconSpec {
             label: "Camera",
-            icon: Icon::Search,
+            icon: Icon::Camera,
             bg: theme::rgb(58, 58, 60), // iOS Camera Slate
             action: AppAction::Open(Screen::Camera),
         },

@@ -15,12 +15,8 @@ use super::super::{STATE, in_rect, show_toast};
 
 pub struct Layout {
     pub vol_slider: (i32, i32, i32, i32),
-    pub vol_down: (i32, i32, i32, i32),
-    pub vol_up: (i32, i32, i32, i32),
     pub beep: (i32, i32, i32, i32),
     pub bright_slider: (i32, i32, i32, i32),
-    pub bright_down: (i32, i32, i32, i32),
-    pub bright_up: (i32, i32, i32, i32),
     pub clear_log: (i32, i32, i32, i32),
     pub reboot: (i32, i32, i32, i32),
 }
@@ -28,23 +24,16 @@ pub struct Layout {
 pub fn geometry(width: i32, height: i32) -> Layout {
     if height < 240 {
         let top = super::super::screens::top_bar_h(height) + 6;
-        let avail_h = (height - FOOTER - top - 4).max(90);
         let gap = 8;
         let lw = (width - 2 * MARGIN - gap) / 2;
         let rx = MARGIN + lw + gap;
         let rw = width - 2 * MARGIN - gap - lw;
-        let bw3 = (lw - 18) / 3;
-        let bw2 = (rw - 16) / 2;
         return Layout {
             vol_slider: (MARGIN + 8, top + 28, lw - 16, 20),
-            vol_down: (MARGIN + 6, top + 58, bw3, 28),
-            vol_up: (MARGIN + 9 + bw3, top + 58, bw3, 28),
-            beep: (MARGIN + 12 + 2 * bw3, top + 58, bw3, 28),
+            beep: (MARGIN + 8, top + 58, lw - 16, 28),
             bright_slider: (rx + 8, top + 28, rw - 16, 20),
-            bright_down: (rx + 6, top + 54, bw2, 24),
-            bright_up: (rx + 10 + bw2, top + 54, bw2, 24),
-            clear_log: (rx + 6, top + avail_h - 28, bw2, 24),
-            reboot: (rx + 10 + bw2, top + avail_h - 28, bw2, 24),
+            clear_log: (rx + 6, top + 54, (rw - 16) / 2, 24),
+            reboot: (rx + 10 + (rw - 16) / 2, top + 54, (rw - 16) / 2, 24),
         };
     }
 
@@ -56,22 +45,16 @@ pub fn geometry(width: i32, height: i32) -> Layout {
     let audio_h = (avail_h * 44 / 100).clamp(84, 116);
     let btn_h = if audio_h >= 100 { 34 } else { 26 };
     let btn_y = y0 + audio_h - btn_h - 8;
-    let btn_w = (avail_w - 48) / 3;
     let sys_y = y0 + audio_h + 8;
     let sys_h = (avail_h - audio_h - 8).max(80);
-    let bright_btn_y = sys_y + 46;
     let sys_btn_y = sys_y + sys_h - btn_h - 8;
     let sys_btn_w = (avail_w - 36) / 2;
     let slider_w = avail_w - 52;
 
     Layout {
         vol_slider: (MARGIN + 36, y0 + 28, slider_w, 20),
-        vol_down: (MARGIN + 14, btn_y, btn_w, btn_h),
-        vol_up: (MARGIN + 14 + btn_w + 10, btn_y, btn_w, btn_h),
-        beep: (MARGIN + 14 + 2 * (btn_w + 10), btn_y, btn_w, btn_h),
+        beep: (MARGIN + 14, btn_y, avail_w - 28, btn_h),
         bright_slider: (MARGIN + 36, sys_y + 24, slider_w, 20),
-        bright_down: (MARGIN + 14, bright_btn_y, sys_btn_w, btn_h),
-        bright_up: (MARGIN + 14 + sys_btn_w + 10, bright_btn_y, sys_btn_w, btn_h),
         clear_log: (MARGIN + 14, sys_btn_y, sys_btn_w, btn_h),
         reboot: (MARGIN + 14 + sys_btn_w + 10, sys_btn_y, sys_btn_w, btn_h),
     }
@@ -92,12 +75,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         components::card(canvas, rx, top, rw, avail_h, "BRIGHT & SYS", theme::VIOLET, false);
         let vol_pct = frame.audio_vol.unwrap_or(0);
         components::slider(canvas, layout.vol_slider, vol_pct as u32, 0, 100, theme::BLUE, components::is_pressed(frame.press_pos, layout.vol_slider, 10));
-        components::button(canvas, layout.vol_down, "-10", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.vol_down, 3));
-        components::button(canvas, layout.vol_up, "+10", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.vol_up, 3));
         components::button(canvas, layout.beep, "BEEP", ButtonStyle::Primary, components::is_pressed(frame.press_pos, layout.beep, 3));
         components::slider(canvas, layout.bright_slider, frame.brightness as u32, 10, 100, theme::AMBER, components::is_pressed(frame.press_pos, layout.bright_slider, 10));
-        components::button(canvas, layout.bright_down, "-20%", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.bright_down, 3));
-        components::button(canvas, layout.bright_up, "+20%", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.bright_up, 3));
         components::button(canvas, layout.clear_log, "CLR", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.clear_log, 3));
         components::button(canvas, layout.reboot, if frame.reboot_armed { "OK?" } else { "RST" }, ButtonStyle::Danger, components::is_pressed(frame.press_pos, layout.reboot, 3));
         return;
@@ -143,20 +122,6 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 
     components::button(
         canvas,
-        layout.vol_down,
-        "VOL -10%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.vol_down, 4),
-    );
-    components::button(
-        canvas,
-        layout.vol_up,
-        "VOL +10%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.vol_up, 4),
-    );
-    components::button(
-        canvas,
         layout.beep,
         "BEEP",
         ButtonStyle::Primary,
@@ -188,21 +153,6 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         100,
         theme::AMBER,
         components::is_pressed(frame.press_pos, layout.bright_slider, 10),
-    );
-
-    components::button(
-        canvas,
-        layout.bright_down,
-        "BRI -20%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.bright_down, 4),
-    );
-    components::button(
-        canvas,
-        layout.bright_up,
-        "BRI +20%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.bright_up, 4),
     );
 
     components::button(
@@ -274,23 +224,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         return;
     }
     let layout = geometry(width, height);
-    if in_rect(x, y, layout.vol_down) {
-        #[cfg(feature = "drv-audio-es8311")]
-        if let Some(info) = crate::drivers::audio::info() {
-            let next = info.volume.saturating_sub(10);
-            if crate::drivers::audio::set_volume(next).is_ok() {
-                show_toast("Volume decreased");
-            }
-        }
-    } else if in_rect(x, y, layout.vol_up) {
-        #[cfg(feature = "drv-audio-es8311")]
-        if let Some(info) = crate::drivers::audio::info() {
-            let next = (info.volume + 10).min(100);
-            if crate::drivers::audio::set_volume(next).is_ok() {
-                show_toast("Volume increased");
-            }
-        }
-    } else if in_rect(x, y, layout.beep) {
+    if in_rect(x, y, layout.beep) {
         #[cfg(feature = "drv-audio-es8311")]
         {
             if crate::drivers::audio::play_tone(880, 120).is_ok() {
@@ -301,14 +235,6 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         }
         #[cfg(not(feature = "drv-audio-es8311"))]
         show_toast("No audio driver");
-    } else if in_rect(x, y, layout.bright_down) {
-        let next = super::super::brightness().saturating_sub(20).max(20);
-        super::super::set_brightness(next);
-        show_toast("Brightness decreased");
-    } else if in_rect(x, y, layout.bright_up) {
-        let next = (super::super::brightness() + 20).min(100);
-        super::super::set_brightness(next);
-        show_toast("Brightness increased");
     } else if in_rect(x, y, layout.clear_log) {
         log::clear();
         show_toast("Console log cleared");

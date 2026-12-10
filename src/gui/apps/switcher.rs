@@ -31,7 +31,7 @@ pub fn geometry(width: i32, height: i32) -> Layout {
     } else if width >= 460 {
         196
     } else {
-        148
+        (width - 40).clamp(148, 360)
     };
     let card_h = avail_h.clamp(64, 290);
     let card_y = top + (avail_h - card_h) / 2;
@@ -68,7 +68,7 @@ fn app_meta(screen: Screen) -> (&'static str, Icon, Color) {
         Screen::Theme => ("Theme", Icon::Brightness, theme::rgb(191, 90, 242)),
         Screen::Language => ("Language", Icon::Globe, theme::rgb(48, 176, 199)),
         Screen::Maps => ("Maps", Icon::Map, theme::rgb(48, 209, 88)),
-        Screen::Camera => ("Camera", Icon::Search, theme::rgb(58, 58, 60)),
+        Screen::Camera => ("Camera", Icon::Camera, theme::rgb(58, 58, 60)),
         Screen::Power => ("Power", Icon::Power, theme::rgb(48, 209, 88)),
         Screen::Alarm => ("Alarm", Icon::Bell, theme::rgb(255, 159, 10)),
         Screen::Settings => ("Settings", Icon::Control, theme::rgb(99, 99, 102)),
@@ -94,7 +94,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let _ = write!(hdr, "App Switcher ({})", count);
     let hdr_size = if width < 480 { 1 } else { 2 };
     canvas.text(MARGIN, super::super::screens::top_bar_h(height) + 10, hdr.as_str(), hdr_size, theme::text());
-    if width >= 480 {
+    if count > 1 && width < 480 {
+        canvas.text_right(
+            width - MARGIN,
+            super::super::screens::top_bar_h(height) + 10,
+            "Swipe L/R",
+            1,
+            theme::text_dim(),
+        );
+    } else if width >= 480 {
         canvas.text_right(
             width - MARGIN,
             super::super::screens::top_bar_h(height) + 14,
@@ -155,6 +163,7 @@ fn draw_app_card(
     frame: &Frame,
 ) {
     let (title, icon, accent) = app_meta(screen);
+    let compact = h < 100;
     let pressed = components::is_pressed(frame.press_pos, (x, y, w, h), 3);
     let p = theme::current();
 
@@ -163,31 +172,64 @@ fn draw_app_card(
     canvas.round_rect_stroke(x, y, w, h, 16, if pressed { accent } else { p.border });
 
     // Top bar inside card: icon + title + red close button (X)
-    canvas.round_rect(x + 10, y + 10, 26, 26, 7, accent);
+    let icon_size = if compact { 20 } else { 26 };
+    let header_inset = if compact { 6 } else { 10 };
+    canvas.round_rect(x + header_inset, y + header_inset, icon_size, icon_size, 7, accent);
     if icon == Icon::OsLogo {
-        icons::draw_os_logo(canvas, x + 15, y + 15, 16);
+        icons::draw_os_logo(
+            canvas,
+            x + header_inset + (icon_size - 16) / 2,
+            y + header_inset + (icon_size - 16) / 2,
+            16,
+        );
     } else {
-        icons::draw(canvas, x + 15, y + 15, icon, 1, theme::rgb(255, 255, 255));
+        icons::draw(
+            canvas,
+            x + header_inset + (icon_size - 16) / 2,
+            y + header_inset + (icon_size - 16) / 2,
+            icon,
+            1,
+            theme::rgb(255, 255, 255),
+        );
     }
-    canvas.text(x + 44, y + 19, truncate(title, 12), 1, p.text);
+    canvas.text(
+        x + if compact { 32 } else { 44 },
+        y + if compact { 12 } else { 19 },
+        truncate(title, if compact { 10 } else { 12 }),
+        1,
+        p.text,
+    );
 
-    let close_r = (x + w - 34, y + 10, 24, 24);
+    let close_size = if compact { 18 } else { 24 };
+    let close_r = (
+        x + w - close_size - if compact { 8 } else { 10 },
+        y + if compact { 6 } else { 10 },
+        close_size,
+        close_size,
+    );
     let close_p = components::is_pressed(frame.press_pos, close_r, 4);
     canvas.round_rect(
         close_r.0,
         close_r.1,
         close_r.2,
         close_r.3,
-        12,
+        close_size / 2,
         if close_p { theme::rgb(255, 110, 110) } else { theme::RED },
     );
-    canvas.text_center(close_r.0 + 12, close_r.1 + 8, "X", 1, theme::rgb(255, 255, 255));
+    canvas.text_center(
+        close_r.0 + close_size / 2,
+        close_r.1 + (close_size - 8) / 2,
+        "X",
+        1,
+        theme::rgb(255, 255, 255),
+    );
 
     // Mini preview body
-    let body_x = x + 10;
-    let body_y = y + 44;
-    let body_w = w - 20;
-    let body_h = (h - 72).max(40);
+    let body_inset = if compact { 6 } else { 10 };
+    let body_x = x + body_inset;
+    let body_y = y + if compact { 32 } else { 44 };
+    let body_w = w - 2 * body_inset;
+    let body_h = (h - if compact { 38 } else { 72 }).max(if compact { 20 } else { 40 });
     canvas.round_rect(body_x, body_y, body_w, body_h, 10, p.bg);
     canvas.round_rect_stroke(body_x, body_y, body_w, body_h, 10, p.border);
 
@@ -202,10 +244,14 @@ fn draw_app_card(
             } else {
                 let _ = write!(clk, "--:--");
             }
-            canvas.text_center(mid_x, mid_y - 12, clk.as_str(), 2, p.text);
+            canvas.text_center(mid_x, mid_y - if compact { 8 } else { 12 }, clk.as_str(), if compact { 1 } else { 2 }, p.text);
             let mut tz = FmtBuf::<16>::new();
             let _ = write!(tz, "UTC{:+}", time::tz_offset_hours());
-            canvas.text_center(mid_x, mid_y + 12, tz.as_str(), 1, accent);
+            if compact {
+                canvas.text_center(mid_x, mid_y + 6, tz.as_str(), 1, accent);
+            } else {
+                canvas.text_center(mid_x, mid_y + 12, tz.as_str(), 1, accent);
+            }
         }
         Screen::Dashboard | Screen::Tasks => {
             let pct = super::heap_percent(&frame.heap);
@@ -243,12 +289,26 @@ fn draw_app_card(
             canvas.text_center(mid_x, mid_y - 4, ip_s.as_str(), 1, theme::BLUE);
         }
         _ => {
-            canvas.text_center(mid_x, mid_y - 8, title, 2, accent);
-            canvas.text_center(mid_x, mid_y + 14, "Background", 1, p.text_faint);
+            canvas.text_center(
+                mid_x,
+                mid_y - 8,
+                title,
+                if compact { 1 } else { 2 },
+                accent,
+            );
+            canvas.text_center(
+                mid_x,
+                mid_y + if compact { 6 } else { 14 },
+                "Background",
+                1,
+                p.text_faint,
+            );
         }
     }
 
-    canvas.text_center(x + w / 2, y + h - 18, "Tap to open", 1, p.text_faint);
+    if !compact {
+        canvas.text_center(x + w / 2, y + h - 18, "Tap to open", 1, p.text_faint);
+    }
 }
 
 /// Find which background app card is at `(x, y)` and whether the close button was hit.

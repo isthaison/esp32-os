@@ -1,14 +1,19 @@
 //! USB Remote Control protocol over native `USB_DEVICE` (`UsbSerialJtag`) and USB-UART shell.
 
 use alloc::string::String;
+#[cfg(feature = "chip-esp32s3")]
 use alloc::vec::Vec;
 use core::fmt::Write;
 
+#[cfg(feature = "chip-esp32s3")]
 use esp_hal::Blocking;
+#[cfg(feature = "chip-esp32s3")]
 use esp_hal::peripherals::USB_DEVICE;
+#[cfg(feature = "chip-esp32s3")]
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
 
 use crate::board::BOARD;
+#[cfg(feature = "chip-esp32s3")]
 use crate::kernel::executor;
 use crate::kernel::heap;
 use crate::kernel::sync::Mutex;
@@ -25,16 +30,19 @@ static STATS: Mutex<RemoteStats> = Mutex::new(RemoteStats {
 });
 
 /// Initialise the native USB-Serial-JTAG remote control task.
+#[cfg(feature = "chip-esp32s3")]
 pub fn init(usb: USB_DEVICE<'static>) {
     let jtag = UsbSerialJtag::new(usb);
     STATS.with(|s| s.usb_ready = true);
     executor::spawn("usb-remote", usb_remote_task(jtag));
 }
 
+#[cfg(feature = "chip-esp32s3")]
 pub fn stats() -> (bool, u32) {
     STATS.with(|s| (s.usb_ready, s.rx_cmds))
 }
 
+#[cfg(feature = "chip-esp32s3")]
 async fn usb_remote_task(mut jtag: UsbSerialJtag<'static, Blocking>) {
     let mut line: Vec<u8> = Vec::with_capacity(128);
     loop {
@@ -58,6 +66,7 @@ async fn usb_remote_task(mut jtag: UsbSerialJtag<'static, Blocking>) {
     }
 }
 
+#[cfg(feature = "chip-esp32s3")]
 fn write_jtag(jtag: &mut UsbSerialJtag<'static, Blocking>, data: &[u8]) {
     for &b in data {
         let mut spins = 0u32;
@@ -95,14 +104,14 @@ pub fn handle_command(line: &str) -> String {
         "FRAME" => {
             #[cfg(feature = "has-display")]
             {
-                let mut rle: Vec<u8> = Vec::with_capacity(8192);
-                let (w, h) = crate::gui::encode_frame_rle_rgb565(&mut rle);
-                if w == 0 || h == 0 || rle.is_empty() {
+                let mut out = String::new();
+                out.push_str("                                ");
+                let (w, h) = crate::gui::encode_frame_rle_base64_rgb565(&mut out);
+                if w == 0 || h == 0 || out.len() <= 32 {
                     return String::from("{\"ok\":false,\"err\":\"no frame\"}");
                 }
-                let mut out = String::with_capacity(32 + rle.len() * 4 / 3 + 8);
-                let _ = write!(out, "FRAME565 {} {} ", w, h);
-                encode_base64(&rle, &mut out);
+                let header = alloc::format!("FRAME565 {} {} ", w, h);
+                out.replace_range(..32, &header);
                 out
             }
             #[cfg(not(feature = "has-display"))]
@@ -315,18 +324,4 @@ fn build_state_json() -> String {
         bri,
         vol
     )
-}
-
-fn encode_base64(input: &[u8], out: &mut String) {
-    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TBL[((n >> 18) & 63) as usize] as char);
-        out.push(TBL[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
-    }
 }

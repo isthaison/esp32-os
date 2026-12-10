@@ -174,6 +174,7 @@ struct UiState {
     wifi_enabled: bool,
     wifi_scanned: bool,
     wifi_kb_open: bool,
+    wifi_details_open: bool,
     wifi_kb_mode: u8,
     wifi_selected_ssid: [u8; 32],
     wifi_selected_len: usize,
@@ -219,6 +220,7 @@ impl UiState {
             wifi_enabled: false,
             wifi_scanned: false,
             wifi_kb_open: false,
+            wifi_details_open: false,
             wifi_kb_mode: 0,
             wifi_selected_ssid: [0; 32],
             wifi_selected_len: 0,
@@ -257,12 +259,13 @@ pub(self) static STATE: Mutex<UiState> = Mutex::new(UiState::new());
 static MIRROR_FRAME: Mutex<(usize, usize, alloc::vec::Vec<u16>)> =
     Mutex::new((0, 0, alloc::vec::Vec::new()));
 
-/// RLE-encode the latest 240x240 RGB565 frame (`[count, lo, hi]` triples) from PSRAM.
-pub fn encode_frame_rle_rgb565(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) {
+/// Base64-encode native-resolution RGB565 run-length data directly from PSRAM.
+pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize, usize) {
     MIRROR_FRAME.with(|m| {
         let w = m.0;
         let h = m.1;
         let n = (w * h).min(m.2.len());
+        let mut runs = 0usize;
         let mut i = 0usize;
         while i < n {
             let val = m.2[i];
@@ -270,21 +273,27 @@ pub fn encode_frame_rle_rgb565(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) 
             while i + (cnt as usize) < n && cnt < 255 && m.2[i + cnt as usize] == val {
                 cnt += 1;
             }
-            rle.push(cnt);
-            rle.push((val & 0xFF) as u8);
-            rle.push((val >> 8) as u8);
+            runs += 1;
+            i += cnt as usize;
+        }
+        out.reserve(runs.saturating_mul(4));
+        const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        i = 0;
+        while i < n {
+            let val = m.2[i];
+            let mut cnt = 1u8;
+            while i + (cnt as usize) < n && cnt < 255 && m.2[i + cnt as usize] == val {
+                cnt += 1;
+            }
+            let n = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
+            out.push(TBL[((n >> 18) & 63) as usize] as char);
+            out.push(TBL[((n >> 12) & 63) as usize] as char);
+            out.push(TBL[((n >> 6) & 63) as usize] as char);
+            out.push(TBL[(n & 63) as usize] as char);
             i += cnt as usize;
         }
         (w, h)
     })
-}
-
-#[inline]
-fn rgb565_luma(px: u16) -> u16 {
-    let r = (px >> 11) & 0x1F;
-    let g = (px >> 5) & 0x3F;
-    let b = px & 0x1F;
-    (r << 2) + (g << 2) + (b << 1)
 }
 
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
@@ -344,6 +353,9 @@ pub fn prev_screen() {
 pub fn set_screen(screen: Screen) {
     STATE.with(|state| {
         state.screen = screen;
+        if screen != Screen::Wifi {
+            state.wifi_details_open = false;
+        }
         if screen != Screen::Apps && screen != Screen::Switcher {
             // Move `screen` to the front of `recent_apps` (Most Recently Used).
             let mut pos = None;
@@ -471,6 +483,10 @@ pub fn status() -> (Screen, bool, u64) {
     STATE.with(|state| (state.screen, state.enabled, state.frames))
 }
 
+pub fn resolution() -> (usize, usize) {
+    STATE.with(|state| (state.width, state.height))
+}
+
 /// `(touch_ready, touch_down, touch_samples, touch_errors, last_touch)`.
 pub fn touch_debug() -> (bool, bool, u32, u32, Option<(u16, u16)>) {
     STATE.with(|state| {
@@ -497,26 +513,45 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
     acted
 }
 
-/// Forward a hardware/external keyboard event (e.g. USB-Serial/UART without BLE) to the active TextInput.
+/// Forward a BLE, USB-Serial, or UART keyboard event to the active TextInput.
 pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
-    let kb_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
-    if !kb_active {
+    let (wifi_active, maps_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::Maps,
+        )
+    });
+    if wifi_active {
+        apps::wifi::on_keyboard_event(ev);
+    } else if maps_active && apps::maps::search_input_active() {
+        apps::maps::on_search_keyboard_event(ev);
+    } else {
         return false;
     }
-    apps::wifi::on_keyboard_event(ev);
     mark_dirty();
     true
 }
 
 /// Type a string from an external non-BLE keyboard into the active TextInput.
 pub fn type_external_text(text: &str) -> bool {
-    let kb_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
-    if !kb_active {
+    let (wifi_active, maps_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::Maps,
+        )
+    });
+    let map_input_active = maps_active && apps::maps::search_input_active();
+    if !wifi_active && !map_input_active {
         return false;
     }
     for &b in text.as_bytes() {
         if (0x20..=0x7E).contains(&b) {
-            apps::wifi::on_keyboard_event(components::KeyboardEvent::Char(b));
+            let event = components::KeyboardEvent::Char(b);
+            if wifi_active {
+                apps::wifi::on_keyboard_event(event);
+            } else {
+                apps::maps::on_search_keyboard_event(event);
+            }
         }
     }
     mark_dirty();
@@ -525,16 +560,20 @@ pub fn type_external_text(text: &str) -> bool {
 
 /// Cancel/close the active TextInput from an external keyboard (`Esc`).
 pub fn cancel_external_input() -> bool {
-    let kb_active = STATE.with(|s| {
+    let (wifi_active, maps_active) = STATE.with(|s| {
         if s.screen == Screen::Wifi && s.wifi_kb_open {
             s.wifi_kb_open = false;
             s.dirty = true;
-            true
+            (true, false)
         } else {
-            false
+            (false, s.screen == Screen::Maps)
         }
     });
-    kb_active
+    let cancelled = wifi_active || (maps_active && apps::maps::cancel_search_input());
+    if cancelled {
+        mark_dirty();
+    }
+    cancelled
 }
 
 /// Inject a simulated swipe through the real `GestureTracker` pipeline (for automated self-tests).
@@ -902,9 +941,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     screens::draw(&mut canvas, &frame);
                 }
 
-                let step = if width >= 720 { 3 } else if width >= 360 { 2 } else { 1 };
-                let mw = (width / step).min(240);
-                let mh = (height / step).min(240);
+                let mw = width;
+                let mh = height;
                 MIRROR_FRAME.with(|m| {
                     m.0 = mw;
                     m.1 = mh;
@@ -913,33 +951,10 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                         m.2.resize(total, 0);
                     }
                     let mut idx = 0usize;
-                    let dark_mode = theme::mode() == theme::ThemeMode::Dark;
                     for dy in 0..mh {
-                        let y0 = dy * step;
-                        let row0 = y0 * width;
-                        let row1 = (y0 + 1).min(height - 1) * width;
+                        let row = dy * width;
                         for dx in 0..mw {
-                            let x0 = dx * step;
-                            let x1 = (x0 + 1).min(width - 1);
-                            let p0 = buffer[row0 + x0];
-                            if step == 1 {
-                                m.2[idx] = p0;
-                            } else {
-                                // Text-preserving 2x2 pick: keep sharp 1px glyph strokes intact.
-                                let p1 = buffer[row0 + x1];
-                                let p2 = buffer[row1 + x0];
-                                let p3 = buffer[row1 + x1];
-                                let mut best = p0;
-                                let mut best_luma = rgb565_luma(p0);
-                                for p in [p1, p2, p3] {
-                                    let l = rgb565_luma(p);
-                                    if (dark_mode && l > best_luma) || (!dark_mode && l < best_luma) {
-                                        best = p;
-                                        best_luma = l;
-                                    }
-                                }
-                                m.2[idx] = best;
-                            }
+                            m.2[idx] = buffer[row + dx];
                             idx += 1;
                         }
                     }
@@ -988,6 +1003,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_enabled,
         wifi_scanned,
         wifi_kb_open,
+        wifi_details_open,
         wifi_kb_mode,
         wifi_selected_ssid,
         wifi_selected_len,
@@ -1040,6 +1056,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.wifi_enabled,
             state.wifi_scanned,
             state.wifi_kb_open,
+            state.wifi_details_open,
             state.wifi_kb_mode,
             state.wifi_selected_ssid,
             state.wifi_selected_len,
@@ -1089,6 +1106,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_enabled: wifi_enabled_val,
         wifi_scanned,
         wifi_kb_open,
+        wifi_details_open,
         wifi_kb_mode,
         wifi_selected_ssid,
         wifi_selected_len,
@@ -1255,6 +1273,22 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             true
         }
         Screen::Bluetooth => {
+            #[cfg(feature = "drv-ble-s3")]
+            if let Some(list_rect) = apps::bluetooth::details_list_rect(width, height) {
+                if !in_rect(start_x, start_y, list_rect) {
+                    return false;
+                }
+                let count = apps::bluetooth::details_row_count();
+                let metrics = components::scroll_list_metrics(list_rect.3, count, 20, 2);
+                if metrics.max_scroll == 0 {
+                    return false;
+                }
+                STATE.with(|s| {
+                    s.ble_scroll = (s.ble_scroll - delta_y).clamp(0, metrics.max_scroll);
+                });
+                return true;
+            }
+
             let list_rect = apps::bluetooth::list_rect(width, height);
             if !in_rect(start_x, start_y, list_rect) {
                 return false;
@@ -1397,27 +1431,9 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         crate::drivers::ble_s3::set_enabled(on);
         crate::kernel::config::set_ble(on, disc);
         show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
-    } else if in_rect(x, y, layout.vol_down) {
-        #[cfg(feature = "drv-audio-es8311")]
-        if let Some(info) = crate::drivers::audio::info() {
-            let next = info.volume.saturating_sub(10);
-            let _ = crate::drivers::audio::set_volume(next);
-        }
-    } else if in_rect(x, y, layout.vol_up) {
-        #[cfg(feature = "drv-audio-es8311")]
-        if let Some(info) = crate::drivers::audio::info() {
-            let next = (info.volume + 10).min(100);
-            let _ = crate::drivers::audio::set_volume(next);
-        }
     } else if in_rect(x, y, layout.beep) {
         #[cfg(feature = "drv-audio-es8311")]
         let _ = crate::drivers::audio::play_tone(880, 120);
-    } else if in_rect(x, y, layout.bright_down) {
-        let next = brightness().saturating_sub(20).max(20);
-        set_brightness(next);
-    } else if in_rect(x, y, layout.bright_up) {
-        let next = (brightness() + 20).min(100);
-        set_brightness(next);
     } else if in_rect(x, y, layout.settings) {
         STATE.with(|s| {
             s.control_shade = false;

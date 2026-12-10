@@ -4,7 +4,9 @@
 //! Sub-board 3 (800x480 ST7262 + GT1151 @ 0x14), plus TCA9554 and ES8311 audio.
 
 use alloc::boxed::Box;
-use esp_hal::peripherals::{BT, DMA_CH0, DMA_CH1, FROM_CPU_INTR0, I2C0, I2S0, LCD_CAM, PSRAM, TIMG1, USB_DEVICE, WIFI};
+use esp_hal::peripherals::{
+    BT, DMA_CH0, DMA_CH1, FROM_CPU_INTR0, I2C0, I2S0, LCD_CAM, PSRAM, TIMG1, USB_DEVICE, WIFI,
+};
 
 use crate::drivers;
 use crate::gui;

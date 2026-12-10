@@ -140,6 +140,11 @@ pub fn request_http_get(host: &str, port: u16, path: &str) -> bool {
     queue_request(host, port, path, false, None)
 }
 
+/// Queue an asynchronous HTTPS/1.0 GET request.
+pub fn request_https_get(host: &str, port: u16, path: &str) -> bool {
+    queue_request(host, port, path, true, None)
+}
+
 /// Sync real UTC time from Google's HTTP Date header (`clients3.google.com/generate_204`).
 pub fn request_time_sync() -> bool {
     queue_request("clients3.google.com", 80, "/generate_204", false, None)

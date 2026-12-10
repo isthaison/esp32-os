@@ -75,6 +75,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         draw_keyboard(canvas, frame);
         return;
     }
+    if frame.wifi_details_open {
+        draw_connection_details(canvas, frame);
+        return;
+    }
 
     let width = canvas.width();
     let height = canvas.height();
@@ -145,6 +149,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         match conn_status {
             crate::drivers::wifi_s3::ConnectStatus::Connecting => ("CONNECTING", theme::AMBER),
             crate::drivers::wifi_s3::ConnectStatus::Connected => ("CONNECTED", theme::GREEN),
+            crate::drivers::wifi_s3::ConnectStatus::Disconnecting => ("DISCONNECTING", theme::AMBER),
             crate::drivers::wifi_s3::ConnectStatus::Failed => ("CONN FAILED", theme::RED),
             crate::drivers::wifi_s3::ConnectStatus::Idle => ("S3 READY", theme::GREEN),
         }
@@ -165,6 +170,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             }
             crate::drivers::wifi_s3::ConnectStatus::Connecting if !target.is_empty() => {
                 let _ = write!(buf, "Connecting to {}...", target);
+            }
+            crate::drivers::wifi_s3::ConnectStatus::Disconnecting if !target.is_empty() => {
+                let _ = write!(buf, "Disconnecting from {}...", target);
             }
             crate::drivers::wifi_s3::ConnectStatus::Failed if !target.is_empty() => {
                 let _ = write!(buf, "Failed: {} (tap AP to retry)", target);
@@ -296,6 +304,23 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         kb_touch(x, y, width, height, kb_state.1);
         return;
     }
+    if STATE.with(|s| s.wifi_details_open) {
+        let (back, disconnect) = details_buttons(width, height);
+        if in_rect(x, y, back) {
+            STATE.with(|s| s.wifi_details_open = false);
+        } else if in_rect(x, y, disconnect) {
+            #[cfg(feature = "drv-wifi-s3")]
+            if crate::drivers::wifi_s3::request_disconnect() {
+                STATE.with(|s| s.wifi_details_open = false);
+                show_toast("Disconnecting from Wi-Fi...");
+            } else {
+                show_toast("Wi-Fi is not connected");
+            }
+            #[cfg(not(feature = "drv-wifi-s3"))]
+            show_toast("Wi-Fi disconnect is unavailable");
+        }
+        return;
+    }
 
     let layout = geometry(width, height);
     if in_rect(x, y, layout.toggle) {
@@ -369,6 +394,17 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 let (aps, count) = crate::drivers::wifi_s3::aps();
                 if idx < count && aps[idx].ssid_len > 0 {
                     let ap = aps[idx];
+                    let (connected_ssid, connected_len) =
+                        crate::drivers::wifi_s3::connected_ssid();
+                    let active = crate::drivers::wifi_s3::connect_status()
+                        == crate::drivers::wifi_s3::ConnectStatus::Connected
+                        && connected_len > 0
+                        && ap.ssid_str()
+                            == core::str::from_utf8(&connected_ssid[..connected_len]).unwrap_or("");
+                    if active {
+                        STATE.with(|s| s.wifi_details_open = true);
+                        return;
+                    }
                     STATE.with(|s| {
                         s.wifi_selected_ssid = ap.ssid;
                         s.wifi_selected_len = ap.ssid_len as usize;
@@ -381,6 +417,116 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             }
         }
     }
+}
+
+fn details_buttons(width: i32, height: i32) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+    let compact = height < 240;
+    let button_h = if compact { 20 } else { 30 };
+    let gap = if compact { 8 } else { 12 };
+    let button_w = (width - 2 * MARGIN - gap) / 2;
+    let y = height - FOOTER - button_h - if compact { 4 } else { 12 };
+    (
+        (MARGIN, y, button_w, button_h),
+        (MARGIN + button_w + gap, y, button_w, button_h),
+    )
+}
+
+fn draw_connection_details(canvas: &mut Canvas, _frame: &Frame) {
+    #[cfg(feature = "drv-wifi-s3")]
+    {
+        let frame = _frame;
+        let width = canvas.width();
+        let height = canvas.height();
+        let compact = height < 240;
+        let top = super::super::screens::top_bar_h(height);
+        let title_y = top + if compact { 4 } else { 14 };
+        let (back, disconnect) = details_buttons(width, height);
+        let panel_y = title_y + if compact { 16 } else { 26 };
+        let panel_bottom = back.1 - if compact { 4 } else { 8 };
+        components::card(
+            canvas,
+            MARGIN,
+            panel_y,
+            width - 2 * MARGIN,
+            (panel_bottom - panel_y).max(44),
+            "CONNECTED NETWORK",
+            theme::GREEN,
+            false,
+        );
+        canvas.text(
+            MARGIN + 12,
+            title_y + 2,
+            "Wi-Fi details",
+            if compact { 1 } else { 2 },
+            theme::text(),
+        );
+
+        let row_h = if compact { 11 } else { 18 };
+        let row_x = MARGIN + 12;
+        let row_y = panel_y + if compact { 10 } else { 16 };
+        let value_x = row_x + if compact { 62 } else { 105 };
+        let max_chars = ((width - MARGIN - value_x - 8) / 6).max(8) as usize;
+        if let Some(info) = crate::drivers::wifi_s3::connection_info() {
+            let ssid = core::str::from_utf8(&info.ssid[..info.ssid_len as usize]).unwrap_or("");
+            let mut bssid = FmtBuf::<20>::new();
+            let _ = write!(
+                bssid,
+                "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                info.bssid[0], info.bssid[1], info.bssid[2],
+                info.bssid[3], info.bssid[4], info.bssid[5]
+            );
+            let mut channel = FmtBuf::<12>::new();
+            let _ = write!(channel, "{}", info.channel);
+            let mut rssi = FmtBuf::<12>::new();
+            match info.rssi {
+                Some(value) => { let _ = write!(rssi, "{} dBm", value); }
+                None => { let _ = write!(rssi, "Unknown"); }
+            }
+            let mut auth = FmtBuf::<24>::new();
+            let _ = write!(auth, "{:?}", info.auth);
+            let mut ip = FmtBuf::<20>::new();
+            match crate::drivers::net_s3::ip_addr() {
+                Some(address) => {
+                    let _ = write!(ip, "{}.{}.{}.{}", address[0], address[1], address[2], address[3]);
+                }
+                None => { let _ = write!(ip, "DHCP pending"); }
+            }
+            draw_detail_row(canvas, row_x, row_y, "SSID", truncate(ssid, max_chars), compact);
+            draw_detail_row(canvas, row_x, row_y + row_h, "BSSID", bssid.as_str(), compact);
+            draw_detail_row(canvas, row_x, row_y + 2 * row_h, "Channel", channel.as_str(), compact);
+            draw_detail_row(canvas, row_x, row_y + 3 * row_h, "Signal", rssi.as_str(), compact);
+            draw_detail_row(canvas, row_x, row_y + 4 * row_h, "Security", truncate(auth.as_str(), max_chars), compact);
+            draw_detail_row(canvas, row_x, row_y + 5 * row_h, "IP", ip.as_str(), compact);
+        } else {
+            canvas.text(
+                row_x,
+                row_y,
+                "Connection details unavailable",
+                1,
+                theme::text_dim(),
+            );
+        }
+        components::button(
+            canvas,
+            back,
+            "BACK",
+            ButtonStyle::Secondary,
+            components::is_pressed(frame.press_pos, back, 3),
+        );
+        components::button(
+            canvas,
+            disconnect,
+            "DISCONNECT",
+            ButtonStyle::Danger,
+            components::is_pressed(frame.press_pos, disconnect, 3),
+        );
+    }
+}
+
+#[cfg(feature = "drv-wifi-s3")]
+fn draw_detail_row(canvas: &mut Canvas, x: i32, y: i32, label: &str, value: &str, compact: bool) {
+    canvas.text(x, y, label, 1, theme::text_dim());
+    canvas.text(x + if compact { 62 } else { 105 }, y, value, 1, theme::text());
 }
 
 fn kb_cancel_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
@@ -508,7 +654,7 @@ fn kb_touch(x: i32, y: i32, width: i32, height: i32, mode: u8) {
         y,
         width,
         kb_top,
-        height - FOOTER - 12,
+        height - FOOTER - if compact { 2 } else { 12 },
         MARGIN,
         mode,
         "JOIN",

@@ -10,15 +10,20 @@
 //! - RST:    GPIO5
 //! - D0..D7: GPIO39, 40, 41, 42, 45, 46, 47, 48
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use esp_hal::delay::Delay;
-use esp_hal::gpio::{Level, Output, OutputConfig};
+use esp_hal::gpio::{DriveMode, Level, Output, OutputConfig};
+use esp_hal::ledc::channel::{self, Channel, ChannelIFace};
+use esp_hal::ledc::timer::{self, TimerIFace};
+use esp_hal::ledc::{Ledc, LSGlobalClkSource, LowSpeed};
 use esp_hal::peripherals::{
     GPIO5, GPIO6, GPIO7, GPIO8, GPIO9, GPIO15, GPIO38, GPIO39, GPIO40, GPIO41, GPIO42, GPIO45,
-    GPIO46, GPIO47, GPIO48, PSRAM,
+    GPIO46, GPIO47, GPIO48, LEDC, PSRAM,
 };
 use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
+use esp_hal::time::Rate;
 
 use crate::drivers::DisplayDevice;
 
@@ -26,7 +31,6 @@ const WIDTH: usize = 320;
 const HEIGHT: usize = 170;
 
 const PIN_PWR: u8 = 15;
-const PIN_BL: u8 = 38;
 const PIN_CS: u8 = 6;
 const PIN_DC: u8 = 7;
 const PIN_WR: u8 = 8;
@@ -50,7 +54,13 @@ const DATA_MASK_HI: u32 = (1 << (39 - 32))
 pub struct St7789I80Display {
     fb: Vec<u16>,
     brightness: u8,
+    backlight_enabled: bool,
+    _ledc: Ledc<'static>,
+    backlight_pwm: Channel<'static, LowSpeed>,
 }
+
+// SAFETY: This display exclusively owns its LEDC channel and is only moved to the GUI task.
+unsafe impl Send for St7789I80Display {}
 
 impl St7789I80Display {
     pub fn init(psram_periph: PSRAM<'static>) -> Result<Self, &'static str> {
@@ -76,7 +86,6 @@ impl St7789I80Display {
         let cfg = OutputConfig::default();
         unsafe {
             core::mem::forget(Output::new(GPIO15::steal(), Level::High, cfg)); // PWR_ON = HIGH
-            core::mem::forget(Output::new(GPIO38::steal(), Level::Low, cfg));  // BL = OFF during init
             core::mem::forget(Output::new(GPIO6::steal(), Level::High, cfg));  // CS
             core::mem::forget(Output::new(GPIO7::steal(), Level::High, cfg));  // DC
             core::mem::forget(Output::new(GPIO8::steal(), Level::High, cfg));  // WR
@@ -112,10 +121,47 @@ impl St7789I80Display {
         delay.delay_millis(20);
 
         let fb = vec![0u16; WIDTH * HEIGHT];
+
+        let mut ledc = Ledc::new(unsafe { LEDC::steal() });
+        ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
+        let mut timer = ledc.timer::<LowSpeed>(timer::Number::Timer0);
+        timer
+            .configure(timer::config::Config {
+                duty: timer::config::Duty::Duty10Bit,
+                clock_source: timer::LSClockSource::APBClk,
+                frequency: Rate::from_khz(20),
+            })
+            .map_err(|_| "backlight PWM timer initialization failed")?;
+        // The channel retains this timer reference for the display's lifetime.
+        let timer = Box::leak(Box::new(timer));
+        let mut backlight_pwm =
+            ledc.channel::<LowSpeed>(channel::Number::Channel0, unsafe { GPIO38::steal() });
+        backlight_pwm
+            .configure(channel::config::Config {
+                timer,
+                duty_pct: 0,
+                drive_mode: DriveMode::PushPull,
+            })
+            .map_err(|_| "backlight PWM channel initialization failed")?;
+
         Ok(Self {
             fb,
             brightness: 100,
+            backlight_enabled: false,
+            _ledc: ledc,
+            backlight_pwm,
         })
+    }
+
+    fn apply_backlight_brightness(&self) {
+        let pct = if self.backlight_enabled {
+            self.brightness
+        } else {
+            0
+        };
+        if let Err(err) = self.backlight_pwm.set_duty(pct) {
+            crate::kprintln!("display: backlight brightness update failed ({:?})", err);
+        }
     }
 
     fn flush_window(&self) {
@@ -154,12 +200,16 @@ impl DisplayDevice for St7789I80Display {
     }
 
     fn backlight_on(&mut self) {
-        gpio_set(PIN_BL, true);
+        self.backlight_enabled = true;
+        self.apply_backlight_brightness();
     }
 
     fn set_brightness(&mut self, pct: u8) {
-        self.brightness = pct.clamp(10, 100);
-        gpio_set(PIN_BL, self.brightness > 0);
+        let brightness = pct.clamp(10, 100);
+        if self.brightness != brightness {
+            self.brightness = brightness;
+            self.apply_backlight_brightness();
+        }
     }
 }
 

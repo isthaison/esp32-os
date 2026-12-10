@@ -26,8 +26,29 @@ fn geometry(width: i32, height: i32) -> Layout {
     let top = super::super::screens::top_bar_h(height) + if compact { 4 } else { 8 };
     let avail_h = (height - FOOTER - top - if compact { 4 } else { 6 }).max(90);
 
-    // Compact wide screens (e.g. LilyGO T-Display-S3 320x170) OR wide screens (>= 640px):
-    // 2-column side-by-side layout!
+    if compact && width < 400 {
+        let card = (MARGIN, top, width - 2 * MARGIN, avail_h);
+        let button_x = MARGIN + card.2 / 2 + 8;
+        let button_w = MARGIN + card.2 - 10 - button_x;
+        let button_h = 24;
+        let gap = 4;
+        let stack_h = 3 * button_h + 2 * gap;
+        let button_y = top + (avail_h - stack_h) / 2;
+        return Layout {
+            bat_card: card,
+            ctrl_card: (0, 0, 0, 0),
+            eco_btn: (button_x, button_y, button_w, button_h),
+            sleep_btn: (button_x, button_y + button_h + gap, button_w, button_h),
+            reboot_btn: (
+                button_x,
+                button_y + 2 * (button_h + gap),
+                button_w,
+                button_h,
+            ),
+        };
+    }
+
+    // Wide screens use a side-by-side battery and controls layout.
     if height < 240 || width >= 640 {
         let gap = 8;
         let lw = (width - 2 * MARGIN - gap) / 2;
@@ -86,7 +107,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 
     let l = geometry(canvas.width(), canvas.height());
     let (bx, by, bw, bh) = l.bat_card;
-    let bat_col = if st.charging {
+    let bat_col = if st.charging || !st.has_battery_adc {
         theme::BLUE
     } else if st.battery_pct >= 50 {
         theme::GREEN
@@ -96,11 +117,20 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         theme::RED
     };
 
+    if canvas.height() < 240 && canvas.width() < 400 {
+        draw_compact(canvas, frame, l, st, bat_col);
+        return;
+    }
+
     // 1. Battery & Charging Card
     components::card(canvas, bx, by, bw, bh, "BATTERY & POWER", bat_col, false);
 
     let mut pct_txt = FmtBuf::<12>::new();
-    let _ = write!(pct_txt, "{}%", st.battery_pct);
+    if st.has_battery_adc {
+        let _ = write!(pct_txt, "{}%", st.battery_pct);
+    } else {
+        let _ = write!(pct_txt, "USB");
+    }
     let pct_scale = if bh >= 130 { 3 } else { 2 };
     canvas.text(bx + 12, by + 30, pct_txt.as_str(), pct_scale, bat_col);
 
@@ -114,7 +144,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     canvas.text_right(bx + bw - 12, by + 36, state_lbl, 1, bat_col);
 
     let bar_y = by + if pct_scale == 3 { 64 } else { 52 };
-    if bar_y + 12 <= by + bh - 8 {
+    if st.has_battery_adc && bar_y + 12 <= by + bh - 8 {
         components::progress_bar(canvas, bx + 12, bar_y, bw - 24, 10, st.battery_pct, bat_col);
     }
 
@@ -170,6 +200,90 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         if armed { "CONFIRM REBOOT" } else { "REBOOT DEVICE" },
         ButtonStyle::Danger,
         components::is_pressed(frame.press_pos, l.reboot_btn, 3),
+    );
+}
+
+fn draw_compact(
+    canvas: &mut Canvas,
+    frame: &Frame,
+    layout: Layout,
+    status: power::PowerStatus,
+    battery_color: theme::Color,
+) {
+    let (x, y, w, h) = layout.bat_card;
+    let left_w = w / 2 - 18;
+    components::card(canvas, x, y, w, h, "BATTERY & POWER", battery_color, false);
+
+    let mut percent = FmtBuf::<12>::new();
+    if status.has_battery_adc {
+        let _ = write!(percent, "{}%", status.battery_pct);
+    } else {
+        let _ = write!(percent, "USB");
+    }
+    canvas.text(x + 12, y + 30, percent.as_str(), 2, battery_color);
+
+    let state = if status.charging {
+        "CHARGING"
+    } else if status.has_battery_adc {
+        "ON BATTERY"
+    } else {
+        "USB POWER"
+    };
+    canvas.text(x + 12, y + 50, state, 1, theme::text_dim());
+
+    if status.has_battery_adc {
+        components::progress_bar(
+            canvas,
+            x + 12,
+            y + 64,
+            left_w,
+            8,
+            status.battery_pct,
+            battery_color,
+        );
+    }
+
+    let mut value = FmtBuf::<16>::new();
+    if status.has_battery_adc {
+        let _ = write!(
+            value,
+            "{}.{:02}V",
+            status.battery_mv / 1000,
+            (status.battery_mv % 1000) / 10
+        );
+        components::info_row(canvas, x + 6, left_w + 12, y + 79, "VOLT", value.as_str());
+    } else {
+        components::info_row(canvas, x + 6, left_w + 12, y + 79, "SOURCE", "USB 5V");
+    }
+    value.reset();
+    let _ = write!(value, "{}%", frame.brightness);
+    components::info_row(canvas, x + 6, left_w + 12, y + 95, "LIGHT", value.as_str());
+
+    components::button(
+        canvas,
+        layout.eco_btn,
+        if status.power_save {
+            "ECO ON"
+        } else {
+            "ECO OFF"
+        },
+        ButtonStyle::Toggle(status.power_save),
+        components::is_pressed(frame.press_pos, layout.eco_btn, 3),
+    );
+    components::button(
+        canvas,
+        layout.sleep_btn,
+        "DISPLAY OFF",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.sleep_btn, 3),
+    );
+    let armed = REBOOT_ARM_UNTIL.with(|until| frame.now_ms < *until);
+    components::button(
+        canvas,
+        layout.reboot_btn,
+        if armed { "CONFIRM" } else { "REBOOT" },
+        ButtonStyle::Danger,
+        components::is_pressed(frame.press_pos, layout.reboot_btn, 3),
     );
 }
 

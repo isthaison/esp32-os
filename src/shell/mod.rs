@@ -216,6 +216,7 @@ fn cmd_help() {
          \x20 demo [n] [ms]     spawn n counter tasks (default 3, 1000 ms)\r\n\
          \x20 kill <id>         stop a task\r\n\
          \x20 ui [screen]      show the GUI: status|on|off|next|1-8\r\n\
+         \x20 remote <cmd>     remote control: PING|STATE|FRAME|SCREEN|TAP|SWIPE|KEY\r\n\
          \x20 kbd <cmd|text>   external keyboard input: <text>|bs|enter|esc\r\n\
          \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
          \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset\r\n\
@@ -882,26 +883,25 @@ fn cmd_lang(args: &[&str]) {
 }
 
 fn cmd_remote(args: &[&str]) {
-    #[cfg(feature = "chip-esp32s3")]
-    {
-        if args.len() <= 1 || args.get(1).copied() == Some("info") {
+    if args.len() <= 1 || args.get(1).copied() == Some("info") {
+        #[cfg(feature = "chip-esp32s3")]
+        {
             let (ready, rx) = crate::drivers::usb_remote::stats();
             console::print_fmt(format_args!(
                 "remote: usb_jtag={} rx_cmds={} (usage: remote <PING|STATE|SCREEN|TAP|SWIPE|BRI|VOL|THEME|BEEP>)\r\n",
                 ready, rx
             ));
-            return;
         }
-        let line = args[1..].join(" ");
-        let resp = crate::drivers::usb_remote::handle_command(&line);
-        console::write_str_blocking(&resp);
-        console::write_str_blocking("\r\n");
+        #[cfg(feature = "chip-esp32p4")]
+        console::print_fmt(format_args!(
+            "remote: shell transport ready (usage: remote <PING|STATE|FRAME|SCREEN|TAP|SWIPE|BRI|VOL|THEME|BEEP>)\r\n"
+        ));
+        return;
     }
-    #[cfg(not(feature = "chip-esp32s3"))]
-    {
-        let _ = args;
-        console::print_fmt(format_args!("remote: not implemented on this chip yet\r\n"));
-    }
+    let line = args[1..].join(" ");
+    let resp = crate::drivers::usb_remote::handle_command(&line);
+    console::write_str_blocking(&resp);
+    console::write_str_blocking("\r\n");
 }
 
 fn cmd_config(args: &[&str]) {

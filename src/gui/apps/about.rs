@@ -3,7 +3,7 @@
 use core::fmt::Write;
 
 use crate::board::BOARD;
-use crate::kernel::{NAME, VERSION};
+use crate::kernel::VERSION;
 
 use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, TextProps, TextStyle};
@@ -39,7 +39,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     icons::draw_os_logo(canvas, MARGIN, top, logo_sz);
 
     let text_x = MARGIN + logo_sz + 24;
-    canvas.text(text_x, top + 2, NAME, if compact { 4 } else { 5 }, theme::text());
+    icons::draw_os_wordmark(canvas, text_x, top + 2, if compact { 4 } else { 5 });
     components::text(
         canvas,
         text_x + 2,

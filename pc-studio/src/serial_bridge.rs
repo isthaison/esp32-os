@@ -63,6 +63,10 @@ pub fn decode_frame_rgba(line: &str, max_dim: usize) -> Result<DecodedFrame, Str
         .next()
         .and_then(|s| s.parse().ok())
         .ok_or("Invalid frame height")?;
+    let pixels = w.checked_mul(h).ok_or("Frame dimensions overflow")?;
+    if w == 0 || h == 0 || w > 2048 || h > 2048 || pixels > 4_194_304 {
+        return Err(format!("Unsupported frame dimensions: {w}x{h}"));
+    }
     let b64 = parts.next().ok_or("Missing base64 data")?.trim();
 
     let rle = base64::engine::general_purpose::STANDARD
@@ -161,14 +165,13 @@ pub fn encode_rgba_png(frame: &DecodedFrame) -> Result<Vec<u8>, String> {
 }
 
 struct ActiveSerial {
-    port_name: String,
     uart_mode: bool,
-    board_label: String,
     port: Box<dyn SerialPort>,
 }
 
 struct MultiSerial {
-    conns: BTreeMap<String, ActiveSerial>,
+    conns: BTreeMap<String, Arc<Mutex<ActiveSerial>>>,
+    board_info: BTreeMap<String, (String, bool)>,
     active: Option<String>,
 }
 
@@ -183,6 +186,7 @@ impl SerialBridge {
         Self {
             inner: Arc::new(Mutex::new(MultiSerial {
                 conns: BTreeMap::new(),
+                board_info: BTreeMap::new(),
                 active: None,
             })),
         }
@@ -192,22 +196,21 @@ impl SerialBridge {
     pub fn connected_info(&self) -> Option<(String, bool)> {
         let g = self.inner.lock().unwrap();
         let key = g.active.as_ref()?;
-        let s = g.conns.get(key)?;
-        Some((s.port_name.clone(), s.uart_mode))
+        let (_, uart_mode) = g.board_info.get(key)?;
+        Some((key.clone(), *uart_mode))
     }
 
     /// Return all connected boards as `(port, board_label, uart_mode, is_active)`.
     pub fn connected_boards(&self) -> Vec<(String, String, bool, bool)> {
         let g = self.inner.lock().unwrap();
-        g.conns
-            .values()
-            .map(|s| {
-                let is_act = g.active.as_deref() == Some(s.port_name.as_str());
+        g.board_info
+            .iter()
+            .map(|(port, (label, uart_mode))| {
                 (
-                    s.port_name.clone(),
-                    s.board_label.clone(),
-                    s.uart_mode,
-                    is_act,
+                    port.clone(),
+                    label.clone(),
+                    *uart_mode,
+                    g.active.as_deref() == Some(port.as_str()),
                 )
             })
             .collect()
@@ -226,15 +229,8 @@ impl SerialBridge {
     pub fn disconnect_port(&self, port_name: &str) {
         let mut g = self.inner.lock().unwrap();
         g.conns.remove(port_name);
+        g.board_info.remove(port_name);
         if g.active.as_deref() == Some(port_name) {
-            g.active = g.conns.keys().next().cloned();
-        }
-    }
-
-    pub fn disconnect(&self) {
-        let mut g = self.inner.lock().unwrap();
-        if let Some(act) = g.active.clone() {
-            g.conns.remove(&act);
             g.active = g.conns.keys().next().cloned();
         }
     }
@@ -242,6 +238,7 @@ impl SerialBridge {
     pub fn disconnect_all(&self) {
         let mut g = self.inner.lock().unwrap();
         g.conns.clear();
+        g.board_info.clear();
         g.active = None;
     }
 
@@ -264,30 +261,64 @@ impl SerialBridge {
         let _ = sp.write_all(b"PING\r\n");
         let _ = sp.flush();
         std::thread::sleep(Duration::from_millis(180));
-        let probe = read_available(&mut *sp);
+        let mut probe = read_available(&mut *sp);
         let uart_mode = !probe.contains("\"os\":\"esp32-os\"");
-        let board_label = extract_board_name(&probe)
-            .unwrap_or_else(|| if uart_mode { "UART Board".into() } else { "USB Board".into() });
+        if uart_mode {
+            let _ = sp.clear(serialport::ClearBuffer::Input);
+            let _ = sp.write_all(b"remote PING\r");
+            let _ = sp.flush();
+            std::thread::sleep(Duration::from_millis(180));
+            probe = read_available(&mut *sp);
+        }
+        let board_label = extract_board_name(&probe).unwrap_or_else(|| {
+            if uart_mode {
+                "UART Board".into()
+            } else {
+                "USB Board".into()
+            }
+        });
         let mode_str = if uart_mode { "UART" } else { "USB-JTAG" };
 
         let mut g = self.inner.lock().unwrap();
+        if g.conns.contains_key(port_name) {
+            g.active = Some(port_name.to_string());
+            return Ok(format!("Switched focus to {port_name}"));
+        }
         g.conns.insert(
             port_name.to_string(),
-            ActiveSerial {
-                port_name: port_name.to_string(),
+            Arc::new(Mutex::new(ActiveSerial {
                 uart_mode,
-                board_label: board_label.clone(),
                 port: sp,
-            },
+            })),
         );
+        g.board_info
+            .insert(port_name.to_string(), (board_label.clone(), uart_mode));
         g.active = Some(port_name.to_string());
         Ok(format!("Connected {port_name} ({board_label}, {mode_str})"))
     }
 
     pub fn send_remote(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
-        let mut g = self.inner.lock().unwrap();
-        let key = g.active.clone().ok_or("No active board connected")?;
-        let active = g.conns.get_mut(&key).ok_or("Active board missing")?;
+        let port_name = {
+            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            g.active.clone().ok_or("No active board connected")?
+        };
+        self.send_remote_to(&port_name, cmd, wait_ms)
+    }
+
+    pub fn send_remote_to(
+        &self,
+        port_name: &str,
+        cmd: &str,
+        wait_ms: u64,
+    ) -> Result<String, String> {
+        let conn = {
+            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            g.conns
+                .get(port_name)
+                .cloned()
+                .ok_or_else(|| format!("Board {port_name} is not connected"))?
+        };
+        let mut active = conn.lock().map_err(|_| "Serial port lock poisoned")?;
         let wire = if active.uart_mode {
             format!("remote {cmd}\r")
         } else {
@@ -304,9 +335,27 @@ impl SerialBridge {
     }
 
     pub fn send_shell(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
-        let mut g = self.inner.lock().unwrap();
-        let key = g.active.clone().ok_or("No active board connected")?;
-        let active = g.conns.get_mut(&key).ok_or("Active board missing")?;
+        let port_name = {
+            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            g.active.clone().ok_or("No active board connected")?
+        };
+        self.send_shell_to(&port_name, cmd, wait_ms)
+    }
+
+    pub fn send_shell_to(
+        &self,
+        port_name: &str,
+        cmd: &str,
+        wait_ms: u64,
+    ) -> Result<String, String> {
+        let conn = {
+            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            g.conns
+                .get(port_name)
+                .cloned()
+                .ok_or_else(|| format!("Board {port_name} is not connected"))?
+        };
+        let mut active = conn.lock().map_err(|_| "Serial port lock poisoned")?;
         let wire = format!("{cmd}\r");
         let _ = active.port.clear(serialport::ClearBuffer::Input);
         active
@@ -319,10 +368,23 @@ impl SerialBridge {
     }
 
     pub fn capture_frame(&self) -> Result<DecodedFrame, String> {
+        let port_name = {
+            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            g.active.clone().ok_or("Not connected")?
+        };
+        self.capture_frame_from(&port_name)
+    }
+
+    pub fn capture_frame_from(&self, port_name: &str) -> Result<DecodedFrame, String> {
         let line = {
-            let mut g = self.inner.lock().unwrap();
-            let key = g.active.clone().ok_or("Not connected")?;
-            let active = g.conns.get_mut(&key).ok_or("Not connected")?;
+            let conn = {
+                let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+                g.conns
+                    .get(port_name)
+                    .cloned()
+                    .ok_or_else(|| format!("Board {port_name} is not connected"))?
+            };
+            let mut active = conn.lock().map_err(|_| "Serial port lock poisoned")?;
             let wire = if active.uart_mode {
                 "remote FRAME\r"
             } else {
@@ -337,7 +399,9 @@ impl SerialBridge {
 
             let mut buf = String::new();
             let mut tmp = [0u8; 8192];
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut deadline = Instant::now() + Duration::from_secs(5);
+            let mut max_line_bytes = 65_536usize;
+            let mut transfer_deadline_set = false;
             let mut found = None;
             while Instant::now() < deadline {
                 match active.port.read(&mut tmp) {
@@ -345,10 +409,41 @@ impl SerialBridge {
                         buf.push_str(&String::from_utf8_lossy(&tmp[..n]));
                         let start = buf.find("FRAME565 ").or_else(|| buf.find("FRAME332 "));
                         if let Some(idx) = start {
+                            if !transfer_deadline_set {
+                                let mut fields = buf[idx..].splitn(4, ' ');
+                                let _tag = fields.next();
+                                let dimensions = fields
+                                    .next()
+                                    .and_then(|w| w.parse::<usize>().ok())
+                                    .zip(fields.next().and_then(|h| h.parse::<usize>().ok()));
+                                if let Some((w, h)) = dimensions {
+                                    let pixels = w.checked_mul(h).ok_or("Frame dimensions overflow")?;
+                                    if w == 0 || h == 0 || w > 2048 || h > 2048 || pixels > 4_194_304 {
+                                        return Err(format!("Unsupported frame dimensions: {w}x{h}"));
+                                    }
+                                    max_line_bytes = pixels.saturating_mul(4).saturating_add(128);
+                                    let transfer_secs = if active.uart_mode {
+                                        ((pixels.saturating_mul(4).saturating_mul(10) + 115_199)
+                                            / 115_200)
+                                            .saturating_add(10)
+                                    } else {
+                                        60
+                                    };
+                                    deadline = Instant::now()
+                                        + Duration::from_secs(transfer_secs.min(300) as u64);
+                                    transfer_deadline_set = true;
+                                }
+                            }
                             if let Some(rel_nl) = buf[idx..].find('\n') {
                                 found = Some(buf[idx..idx + rel_nl].trim().to_string());
                                 break;
                             }
+                        }
+                        if buf.len() > max_line_bytes {
+                            return Err(format!(
+                                "Frame response exceeded the {} byte limit",
+                                max_line_bytes
+                            ));
                         }
                     }
                     _ => std::thread::sleep(Duration::from_millis(8)),
@@ -361,7 +456,7 @@ impl SerialBridge {
                 )
             })?
         };
-        decode_frame_rgba(&line, 480)
+        decode_frame_rgba(&line, 0)
     }
 }
 
@@ -383,4 +478,33 @@ fn read_available(port: &mut dyn SerialPort) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_frame_rgba, extract_board_name};
+
+    #[test]
+    fn frame_decode_preserves_native_panel_dimensions() {
+        for (width, height) in [(320, 170), (800, 480), (1024, 600)] {
+            let frame = decode_frame_rgba(&format!("FRAME565 {width} {height} AQD4"), 0).unwrap();
+            assert_eq!((frame.width, frame.height), (width, height));
+            assert_eq!(&frame.rgba[..4], &[255, 0, 0, 255]);
+            assert_eq!(frame.rgba.len(), width * height * 4);
+        }
+    }
+
+    #[test]
+    fn frame_decode_rejects_unreasonable_dimensions() {
+        assert!(decode_frame_rgba("FRAME565 65535 65535 AQD4", 0).is_err());
+    }
+
+    #[test]
+    fn board_name_is_detected_from_shell_remote_ping_response() {
+        let response = "remote PING\r\n{\"ok\":true,\"os\":\"esp32-os\",\"board\":\"T-Display-S3\",\"chip\":\"ESP32-S3\"}\r\nesp32-os>";
+        assert_eq!(
+            extract_board_name(response).as_deref(),
+            Some("T-Display-S3")
+        );
+    }
 }

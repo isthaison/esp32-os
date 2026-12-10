@@ -1,6 +1,7 @@
 mod mcp;
 mod serial_bridge;
 
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -46,6 +47,9 @@ struct StudioApp {
     mcp_state: mcp::McpServerState,
     ports: Vec<PortEntry>,
     selected_port: String,
+    last_port_scan: Instant,
+    connecting_ports: Arc<Mutex<BTreeSet<String>>>,
+    profile_sync_key: Option<(String, String)>,
     tab: Tab,
     board: String,
     baud_rate: String,
@@ -53,8 +57,8 @@ struct StudioApp {
     auto_refresh: bool,
     last_frame_req: Instant,
     frame_busy: Arc<AtomicBool>,
-    pending_frame: Arc<Mutex<Option<DecodedFrame>>>,
-    texture: Option<TextureHandle>,
+    pending_frame: Arc<Mutex<Option<(String, DecodedFrame)>>>,
+    textures: std::collections::BTreeMap<String, TextureHandle>,
     drag_start: Option<Pos2>,
     shell_input: String,
     mcp_port_str: String,
@@ -93,6 +97,9 @@ impl StudioApp {
             mcp_state,
             ports,
             selected_port,
+            last_port_scan: Instant::now() - Duration::from_secs(3),
+            connecting_ports: Arc::new(Mutex::new(BTreeSet::new())),
+            profile_sync_key: None,
             tab: Tab::BuildFlash,
             board: "s3-lcd-ev-v1-5".into(),
             baud_rate: "921600".into(),
@@ -101,7 +108,7 @@ impl StudioApp {
             last_frame_req: Instant::now() - Duration::from_secs(2),
             frame_busy: Arc::new(AtomicBool::new(false)),
             pending_frame: Arc::new(Mutex::new(None)),
-            texture: None,
+            textures: std::collections::BTreeMap::new(),
             drag_start: None,
             shell_input: String::new(),
             mcp_port_str: mcp::DEFAULT_MCP_PORT.to_string(),
@@ -110,10 +117,7 @@ impl StudioApp {
             flash_progress: Arc::new(Mutex::new(FlashProgress::idle())),
         };
 
-        app.log(format!("Detected {} serial port(s).", app.ports.len()));
-        if !app.ports.is_empty() {
-            app.connect_selected();
-        }
+        app.refresh_ports();
         app
     }
 
@@ -122,7 +126,21 @@ impl StudioApp {
     }
 
     fn refresh_ports(&mut self) {
-        self.ports = serial_bridge::list_ports();
+        let ports = serial_bridge::list_ports();
+        let old_names: Vec<String> = self.ports.iter().map(|p| p.port.clone()).collect();
+        let new_names: Vec<String> = ports.iter().map(|p| p.port.clone()).collect();
+        let changed = old_names != new_names;
+        self.ports = ports;
+
+        let present: BTreeSet<&str> = self.ports.iter().map(|p| p.port.as_str()).collect();
+        for (port, _, _, _) in self.bridge.connected_boards() {
+            if !present.contains(port.as_str()) {
+                self.bridge.disconnect_port(&port);
+                self.textures.remove(&port);
+                self.log(format!("Board disconnected: {port}"));
+            }
+        }
+
         if !self.ports.iter().any(|p| p.port == self.selected_port) {
             if let Some(best) = self
                 .ports
@@ -133,40 +151,126 @@ impl StudioApp {
                 self.selected_port = best.port.clone();
             }
         }
-        self.log(format!("Detected {} serial port(s).", self.ports.len()));
+        self.last_port_scan = Instant::now();
+        if changed {
+            self.log(format!("Detected {} serial port(s).", self.ports.len()));
+        }
+        self.connect_all_boards();
     }
 
     fn connect_selected(&mut self) {
         let port = self.selected_port.clone();
-        let bridge = self.bridge.clone();
-        let state = self.mcp_state.clone();
-        std::thread::spawn(move || match bridge.connect(&port) {
-            Ok(msg) => state.log(msg),
-            Err(err) => state.log(err),
-        });
+        if self
+            .bridge
+            .connected_boards()
+            .iter()
+            .any(|(connected, _, _, _)| connected == &port)
+        {
+            self.bridge.select_active(&port);
+        } else {
+            self.connect_port_async(port);
+        }
     }
 
-    fn connect_all_boards(&mut self) {
-        let targets: Vec<String> = self
-            .ports
+    fn connect_port_async(&self, port: String) {
+        if self
+            .bridge
+            .connected_boards()
             .iter()
-            .filter(|p| p.kind == "USB" || p.kind == "UART")
-            .map(|p| p.port.clone())
-            .collect();
+            .any(|(connected, _, _, _)| connected == &port)
+        {
+            return;
+        }
+        let inserted = match self.connecting_ports.lock() {
+            Ok(mut pending) => pending.insert(port.clone()),
+            Err(_) => {
+                self.log("Could not track pending serial connection: lock poisoned.");
+                return;
+            }
+        };
+        if !inserted {
+            return;
+        }
         let bridge = self.bridge.clone();
         let state = self.mcp_state.clone();
+        let connecting = self.connecting_ports.clone();
         std::thread::spawn(move || {
-            for port in targets {
-                match bridge.connect(&port) {
-                    Ok(msg) => state.log(msg),
-                    Err(err) => state.log(err),
-                }
+            match bridge.connect(&port) {
+                Ok(msg) => state.log(msg),
+                Err(err) => state.log(err),
+            }
+            if let Ok(mut pending) = connecting.lock() {
+                pending.remove(&port);
+            } else {
+                state.log(format!("Could not clear pending connection for {port}: lock poisoned."));
             }
         });
     }
 
+    fn connect_all_boards(&mut self) {
+        let targets = self
+            .ports
+            .iter()
+            .filter(|p| p.kind == "USB" || p.kind == "UART")
+            .map(|p| p.port.clone())
+            .collect::<Vec<_>>();
+        for port in targets {
+            self.connect_port_async(port);
+        }
+    }
+
+    fn sync_selected_board(&mut self) {
+        let boards = self.bridge.connected_boards();
+        if boards.is_empty() {
+            self.profile_sync_key = None;
+            return;
+        }
+        if !boards
+            .iter()
+            .any(|(port, _, _, _)| port == &self.selected_port)
+        {
+            self.selected_port = boards[0].0.clone();
+        }
+        if let Some((port, label, _, _)) = boards
+            .iter()
+            .find(|(port, _, _, _)| port == &self.selected_port)
+        {
+            self.bridge.select_active(port);
+            let key = (port.clone(), label.clone());
+            if self.profile_sync_key.as_ref() != Some(&key) {
+                self.profile_sync_key = Some(key);
+                if let Some(profile) = board_profile_from_label(label) {
+                    self.board = profile.to_string();
+                    self.log(format!(
+                        "Detected {label} on {port}; selected firmware profile {profile}."
+                    ));
+                } else {
+                    self.log(format!(
+                        "Could not identify a firmware profile for {label} on {port}; select one manually."
+                    ));
+                }
+            }
+        }
+    }
+
+    fn activate_board_tab(&mut self, port: &str, label: &str) {
+        if self.bridge.select_active(port) {
+            self.selected_port = port.to_string();
+            self.profile_sync_key = None;
+            self.sync_selected_board();
+            self.trigger_frame_capture();
+            self.log(format!("Active board -> {port} ({label})"));
+        }
+    }
+
     fn trigger_frame_capture(&mut self) {
-        if self.bridge.connected_info().is_none() {
+        let port = self.selected_port.clone();
+        if !self
+            .bridge
+            .connected_boards()
+            .iter()
+            .any(|(connected, _, _, _)| connected == &port)
+        {
             return;
         }
         if self
@@ -181,9 +285,9 @@ impl StudioApp {
         let busy = self.frame_busy.clone();
         let slot = self.pending_frame.clone();
         std::thread::spawn(move || {
-            if let Ok(frame) = bridge.capture_frame() {
+            if let Ok(frame) = bridge.capture_frame_from(&port) {
                 if let Ok(mut g) = slot.lock() {
-                    *g = Some(frame);
+                    *g = Some((port, frame));
                 }
             }
             busy.store(false, Ordering::SeqCst);
@@ -191,13 +295,19 @@ impl StudioApp {
     }
 
     fn send_remote_async(&mut self, cmd: String) {
-        if self.bridge.connected_info().is_none() {
+        let port = self.selected_port.clone();
+        if !self
+            .bridge
+            .connected_boards()
+            .iter()
+            .any(|(connected, _, _, _)| connected == &port)
+        {
             self.log("Not connected to board.");
             return;
         }
         let bridge = self.bridge.clone();
         let state = self.mcp_state.clone();
-        std::thread::spawn(move || match bridge.send_remote(&cmd, 150) {
+        std::thread::spawn(move || match bridge.send_remote_to(&port, &cmd, 150) {
             Ok(resp) if !resp.is_empty() => state.log(resp),
             Err(e) => state.log(format!("Remote err: {e}")),
             _ => {}
@@ -208,13 +318,19 @@ impl StudioApp {
         if cmd.trim().is_empty() {
             return;
         }
-        if self.bridge.connected_info().is_none() {
+        let port = self.selected_port.clone();
+        if !self
+            .bridge
+            .connected_boards()
+            .iter()
+            .any(|(connected, _, _, _)| connected == &port)
+        {
             self.log("Not connected. Click Connect first.");
             return;
         }
         let bridge = self.bridge.clone();
         let state = self.mcp_state.clone();
-        std::thread::spawn(move || match bridge.send_shell(&cmd, 380) {
+        std::thread::spawn(move || match bridge.send_shell_to(&port, &cmd, 380) {
             Ok(resp) if !resp.is_empty() => state.log(resp),
             Err(e) => state.log(format!("Shell err: {e}")),
             _ => {}
@@ -230,6 +346,11 @@ impl StudioApp {
             self.log("Build/Flash already running...");
             return;
         }
+        let Some((feature, target, chip)) = firmware_profile(&self.board) else {
+            self.log(format!("Unknown board profile: {}", self.board));
+            self.build_running.store(false, Ordering::SeqCst);
+            return;
+        };
         let prev_port = self.bridge.connected_info().map(|(p, _)| p);
         if do_flash {
             self.bridge.disconnect_port(&self.selected_port);
@@ -263,24 +384,16 @@ impl StudioApp {
                 .unwrap_or_else(|_| "target".into());
             let rel_flag = if rel { " --release" } else { "" };
             let prof = if rel { "release" } else { "debug" };
-            let arch = if board.contains("s3") {
-                "xtensa-esp32s3-none-elf"
-            } else {
-                "riscv32imafc-unknown-none-elf"
-            };
-            let chip = if board.contains("s3") {
-                "esp32s3"
-            } else {
-                "esp32p4"
-            };
-            let elf = format!("{target_dir}\\{arch}\\{prof}\\esp32-os");
+            let elf = format!("{target_dir}\\{target}\\{prof}\\esp32-os");
 
             let mut parts = vec![
                 "$env:PATH = \"$env:USERPROFILE\\.cargo\\bin;$env:PATH\"".to_string(),
                 "if (Test-Path \"$env:USERPROFILE\\export-esp.ps1\") { . \"$env:USERPROFILE\\export-esp.ps1\" | Out-Null }".to_string(),
             ];
             if do_build {
-                parts.push(format!("cargo build-{board}{rel_flag} --target-dir \"{target_dir}\" 2>&1"));
+                parts.push(format!(
+                    "cargo build --target {target} --no-default-features --features {feature} --target-dir \"{target_dir}\"{rel_flag} 2>&1"
+                ));
                 parts.push("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }".into());
             }
             if do_flash {
@@ -345,14 +458,6 @@ impl StudioApp {
                             p.stage = format!("Failed (exit {rc})");
                         }
                     }
-                    if do_flash && rc == 0 {
-                        if let Some(p) = prev_port {
-                            std::thread::sleep(Duration::from_millis(1200));
-                            if let Ok(m) = bridge.connect(&p) {
-                                state.log(m);
-                            }
-                        }
-                    }
                 }
                 Err(e) => {
                     state.log(format!("Process failed: {e}"));
@@ -363,8 +468,96 @@ impl StudioApp {
                     }
                 }
             }
+            if do_flash {
+                std::thread::sleep(Duration::from_millis(1200));
+                match bridge.connect(&port) {
+                    Ok(msg) => state.log(msg),
+                    Err(err) => state.log(format!("Reconnect {port} failed: {err}")),
+                }
+                if let Some(active) = prev_port {
+                    bridge.select_active(&active);
+                }
+            }
             running.store(false, Ordering::SeqCst);
         });
+    }
+}
+
+pub(crate) fn firmware_profile(board: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match board {
+        "s3-devkitc-1" => Some(("board-s3-devkitc-1", "xtensa-esp32s3-none-elf", "esp32s3")),
+        "waveshare-s3-lcd-4-3" => Some((
+            "board-waveshare-s3-lcd-4-3",
+            "xtensa-esp32s3-none-elf",
+            "esp32s3",
+        )),
+        "s3-lcd-ev-v1-5" => Some((
+            "board-s3-lcd-ev-v1-5",
+            "xtensa-esp32s3-none-elf",
+            "esp32s3",
+        )),
+        "t-display-s3-touch" => Some((
+            "board-lilygo-t-display-s3-touch",
+            "xtensa-esp32s3-none-elf",
+            "esp32s3",
+        )),
+        "p4-function-ev" => Some((
+            "board-p4-function-ev",
+            "riscv32imafc-unknown-none-elf",
+            "esp32p4",
+        )),
+        _ => None,
+    }
+}
+
+pub(crate) fn board_profile_from_label(label: &str) -> Option<&'static str> {
+    let label = label.to_ascii_lowercase();
+    if label.contains("t-display-s3") {
+        Some("t-display-s3-touch")
+    } else if label.contains("s3-lcd-ev") {
+        Some("s3-lcd-ev-v1-5")
+    } else if label.contains("ws-s3-lcd") || label.contains("waveshare") {
+        Some("waveshare-s3-lcd-4-3")
+    } else if label.contains("s3-devkitc") {
+        Some("s3-devkitc-1")
+    } else if label.contains("p4-function-ev") {
+        Some("p4-function-ev")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::board_profile_from_label;
+
+    #[test]
+    fn detected_board_names_select_matching_firmware_profiles() {
+        assert_eq!(
+            board_profile_from_label("T-Display-S3"),
+            Some("t-display-s3-touch")
+        );
+        assert_eq!(
+            board_profile_from_label("S3-LCD-EV-1.5"),
+            Some("s3-lcd-ev-v1-5")
+        );
+        assert_eq!(
+            board_profile_from_label("WS-S3-LCD-4.3"),
+            Some("waveshare-s3-lcd-4-3")
+        );
+        assert_eq!(
+            board_profile_from_label("S3-DevKitC-1"),
+            Some("s3-devkitc-1")
+        );
+        assert_eq!(
+            board_profile_from_label("P4-Function-EV"),
+            Some("p4-function-ev")
+        );
+    }
+
+    #[test]
+    fn unknown_board_name_keeps_manual_profile_selection_available() {
+        assert_eq!(board_profile_from_label("Unknown BLE Board"), None);
     }
 }
 
@@ -433,24 +626,43 @@ fn extract_percent(line: &str) -> Option<u32> {
 
 impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.last_port_scan.elapsed() >= Duration::from_secs(2) {
+            self.refresh_ports();
+        }
+        self.sync_selected_board();
+
         // Upload any freshly decoded LCD frame to GPU texture.
         if let Ok(mut slot) = self.pending_frame.lock() {
-            if let Some(decoded) = slot.take() {
+            if let Some((port, decoded)) = slot.take() {
                 let img = ColorImage::from_rgba_unmultiplied(
                     [decoded.width, decoded.height],
                     &decoded.rgba,
                 );
-                self.texture = Some(ctx.load_texture(
-                    "esp32_lcd",
-                    img,
-                    TextureOptions::NEAREST,
-                ));
+                if self
+                    .bridge
+                    .connected_boards()
+                    .iter()
+                    .any(|(connected, _, _, _)| connected == &port)
+                {
+                    self.textures.insert(
+                        port.clone(),
+                        ctx.load_texture(
+                            format!("esp32_lcd_{port}"),
+                            img,
+                            TextureOptions::NEAREST,
+                        ),
+                    );
+                }
             }
         }
 
         // Auto-refresh live LCD mirror every 1.2s.
         if self.auto_refresh
-            && self.bridge.connected_info().is_some()
+            && self
+                .bridge
+                .connected_boards()
+                .iter()
+                .any(|(port, _, _, _)| port == &self.selected_port)
             && self.last_frame_req.elapsed() >= Duration::from_millis(1200)
         {
             self.trigger_frame_capture();
@@ -468,6 +680,7 @@ impl eframe::App for StudioApp {
                 ui.separator();
 
                 ui.label("Port:");
+                let old_port = self.selected_port.clone();
                 egui::ComboBox::from_id_salt("port_combo")
                     .selected_text(&self.selected_port)
                     .width(180.0)
@@ -477,6 +690,10 @@ impl eframe::App for StudioApp {
                             ui.selectable_value(&mut self.selected_port, p.port.clone(), lbl);
                         }
                     });
+                if self.selected_port != old_port {
+                    self.profile_sync_key = None;
+                    self.connect_selected();
+                }
 
                 if ui.button("Scan").clicked() {
                     self.refresh_ports();
@@ -492,7 +709,8 @@ impl eframe::App for StudioApp {
                 let boards = self.bridge.connected_boards();
                 if !boards.is_empty() && ui.button("Disconnect All").clicked() {
                     self.bridge.disconnect_all();
-                    self.texture = None;
+                    self.textures.clear();
+                    self.profile_sync_key = None;
                     self.log("Disconnected all boards.");
                 }
 
@@ -512,38 +730,26 @@ impl eframe::App for StudioApp {
                 });
             });
 
-            // Multi-Board Switcher Bar (switch active board with 1 click)
+            // Each connected board gets its own tab and retains its latest frame.
             let boards = self.bridge.connected_boards();
             if !boards.is_empty() {
                 ui.add_space(3.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Boards:").small().color(Color32::from_rgb(148, 163, 184)));
+                    ui.label(RichText::new("Board tabs:").small().color(Color32::from_rgb(148, 163, 184)));
                     for (port, label, uart, is_active) in boards {
                         let mode = if uart { "UART" } else { "USB" };
-                        let text = format!("● {port} ({label}, {mode})");
-                        let btn = egui::Button::new(
-                            RichText::new(text).color(if is_active {
-                                Color32::WHITE
-                            } else {
-                                Color32::from_rgb(180, 194, 210)
-                            }),
-                        )
-                        .fill(if is_active {
-                            Color32::from_rgb(14, 96, 89)
-                        } else {
-                            Color32::from_rgb(30, 41, 59)
-                        });
-                        if ui.add(btn).clicked() {
-                            if self.bridge.select_active(&port) {
-                                self.selected_port = port.clone();
-                                self.texture = None;
-                                self.trigger_frame_capture();
-                                self.log(format!("Active board -> {port} ({label})"));
-                            }
+                        if ui
+                            .selectable_label(is_active, format!("{label} · {port} ({mode})"))
+                            .clicked()
+                        {
+                            self.activate_board_tab(&port, &label);
                         }
                         if ui.small_button("×").on_hover_text(format!("Disconnect {port}")).clicked() {
                             self.bridge.disconnect_port(&port);
-                            self.texture = None;
+                            self.textures.remove(&port);
+                            if self.selected_port == port {
+                                self.profile_sync_key = None;
+                            }
                             self.log(format!("Disconnected {port}."));
                         }
                     }
@@ -553,12 +759,19 @@ impl eframe::App for StudioApp {
 
         // Left panel: Live 480x480 GUI Mirror
         egui::SidePanel::left("gui_mirror")
-            .resizable(false)
-            .min_width(500.0)
+            .resizable(true)
+            .default_width(500.0)
+            .min_width(340.0)
             .show(ctx, |ui| {
+                let texture = self.textures.get(&self.selected_port).cloned();
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("LIVE DEVICE GUI (480x480)")
+                        RichText::new(if let Some(tex) = &texture {
+                            let size = tex.size();
+                            format!("{} · LCD ({}x{})", self.selected_port, size[0], size[1])
+                        } else {
+                            format!("{} · LCD", self.selected_port)
+                        })
                             .strong()
                             .color(Color32::from_rgb(96, 165, 250)),
                     );
@@ -570,45 +783,44 @@ impl eframe::App for StudioApp {
                     });
                 });
 
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(480.0, 480.0), Sense::click_and_drag());
-                ui.painter().rect_filled(rect, 4.0, Color32::from_rgb(8, 12, 18));
-                let mut img_rect = rect;
-                if let Some(tex) = &self.texture {
-                    let sz = tex.size_vec2();
-                    let scale = (rect.width() / sz.x.max(1.0)).min(rect.height() / sz.y.max(1.0));
-                    let draw_size = sz * scale;
-                    img_rect = egui::Rect::from_center_size(rect.center(), draw_size);
-                    ui.painter().image(
-                        tex.id(),
-                        img_rect,
-                        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                } else {
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "Connect to board to mirror & control LCD",
-                        egui::FontId::proportional(15.0),
-                        Color32::from_rgb(120, 136, 156),
-                    );
-                }
-
-                // Mouse click -> TAP, drag -> SWIPE (normalized to active panel dimensions)
-                let map_pt = |p: Pos2| -> (i32, i32) {
-                    let nx = ((p.x - img_rect.left()) / img_rect.width().max(1.0)).clamp(0.0, 1.0);
-                    let ny = ((p.y - img_rect.top()) / img_rect.height().max(1.0)).clamp(0.0, 1.0);
-                    let (pw, ph) = if let Some(tex) = &self.texture {
-                        let s = tex.size_vec2();
-                        if (s.x - s.y).abs() > 20.0 {
-                            (320.0, 170.0)
+                let image_size = self
+                    .textures
+                    .get(&self.selected_port)
+                    .map(|texture| texture.size_vec2())
+                    .unwrap_or(Vec2::new(480.0, 480.0));
+                let (img_rect, resp) = egui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let (rect, resp) =
+                            ui.allocate_exact_size(image_size, Sense::click_and_drag());
+                        ui.painter()
+                            .rect_filled(rect, 4.0, Color32::from_rgb(8, 12, 18));
+                        if let Some(tex) = self.textures.get(&self.selected_port) {
+                            ui.painter().image(
+                                tex.id(),
+                                rect,
+                                egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
                         } else {
-                            (480.0, 480.0)
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "Connect to board to mirror & control LCD",
+                                egui::FontId::proportional(15.0),
+                                Color32::from_rgb(120, 136, 156),
+                            );
                         }
-                    } else {
-                        (480.0, 480.0)
-                    };
-                    ((nx * (pw - 1.0)) as i32, (ny * (ph - 1.0)) as i32)
+                        (rect, resp)
+                    })
+                    .inner;
+
+                // Native-pixel mapping keeps remote touch coordinates aligned with the LCD.
+                let map_pt = |p: Pos2| -> (i32, i32) {
+                    (
+                        (p.x - img_rect.left()).floor().clamp(0.0, image_size.x - 1.0) as i32,
+                        (p.y - img_rect.top()).floor().clamp(0.0, image_size.y - 1.0) as i32,
+                    )
                 };
 
                 if resp.drag_started() {

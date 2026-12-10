@@ -119,6 +119,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
 
 fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
     let (x, y, w, h) = rect;
+    let compact = h < 70;
     components::card(
         canvas,
         x,
@@ -130,8 +131,8 @@ fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
         components::is_pressed(frame.press_pos, rect, 4),
     );
 
-    let max_y = y + h - 10;
-    let mut row = y + 32;
+    let max_y = y + h - if compact { 6 } else { 10 };
+    let mut row = y + if compact { 28 } else { 32 };
 
     // Live clock big readout
     let mut clk = FmtBuf::<20>::new();
@@ -150,7 +151,7 @@ fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
     }
     let scale = if w >= 180 && h >= 120 { 2 } else { 1 };
     canvas.text(x + 12, row, clk.as_str(), scale, theme::text());
-    row += if scale == 2 { 22 } else { 14 };
+    row += if scale == 2 { 22 } else if compact { 10 } else { 14 };
 
     let mut date_buf = FmtBuf::<28>::new();
     if let Some(dt) = time::wall_datetime() {
@@ -200,6 +201,7 @@ fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
 
 fn memory_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
     let (x, y, w, h) = rect;
+    let compact = h < 70;
     components::card(
         canvas,
         x,
@@ -215,9 +217,40 @@ fn memory_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
     let percent = heap_percent(&frame.heap);
     let mut buf = FmtBuf::<24>::new();
     let _ = write!(buf, "{}%", percent);
-    let pct_scale = if h >= 130 && w >= 170 { 3 } else { 2 };
-    canvas.text(x + 12, y + 32, buf.as_str(), pct_scale, theme::level_color(percent));
-    canvas.text_right(x + w - 12, y + 38, "SRAM", 1, theme::text_faint());
+    let pct_scale = if h >= 130 && w >= 170 {
+        3
+    } else if compact {
+        1
+    } else {
+        2
+    };
+    canvas.text(
+        x + 12,
+        y + if compact { 29 } else { 32 },
+        buf.as_str(),
+        pct_scale,
+        theme::level_color(percent),
+    );
+    canvas.text_right(
+        x + w - 12,
+        y + if compact { 29 } else { 38 },
+        "SRAM",
+        1,
+        theme::text_faint(),
+    );
+
+    if compact {
+        components::progress_bar(
+            canvas,
+            x + 12,
+            y + 40,
+            w - 24,
+            5,
+            percent.min(100) as u8,
+            theme::level_color(percent),
+        );
+        return;
+    }
 
     let bar_y = y + if pct_scale == 3 { 64 } else { 54 };
     if bar_y + 10 <= max_y {
@@ -264,6 +297,7 @@ fn memory_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
 
 fn scheduler_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
     let (x, y, w, h) = rect;
+    let compact = h < 70;
     components::card(
         canvas,
         x,
@@ -274,6 +308,24 @@ fn scheduler_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
         theme::VIOLET,
         components::is_pressed(frame.press_pos, rect, 4),
     );
+
+    if compact {
+        if let Some(task) = frame.tasks.first() {
+            let row = y + 32;
+            canvas.round_rect(x + 12, row + 2, 5, 5, 2, theme::state_color(task.state));
+            canvas.text(
+                x + 22,
+                row,
+                truncate(task.name, ((w - 64) / 6).max(4) as usize),
+                1,
+                theme::text(),
+            );
+            canvas.text_right(x + w - 12, row, truncate(task.state, 4), 1, theme::text_dim());
+        } else {
+            canvas.text(x + 12, y + 32, "No tasks", 1, theme::text_dim());
+        }
+        return;
+    }
 
     let max_y = y + h - 20;
     let mut row = y + 32;
@@ -299,6 +351,7 @@ fn scheduler_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame
 
 fn devices_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
     let (x, y, w, h) = rect;
+    let compact = h < 70;
     components::card(
         canvas,
         x,
@@ -341,6 +394,27 @@ fn devices_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) 
     };
     #[cfg(not(feature = "drv-audio-es7210"))]
     let mic_txt = "OFF";
+
+    if compact {
+        let mut network = FmtBuf::<28>::new();
+        let _ = write!(
+            network,
+            "Wi {} BLE {}",
+            wifi_txt,
+            if frame.ble_enabled { "ON" } else { "OFF" }
+        );
+        let mut local = FmtBuf::<28>::new();
+        let _ = write!(
+            local,
+            "Touch {} Light {}%",
+            if frame.touch_ready { "OK" } else { "--" },
+            frame.brightness
+        );
+        let max_chars = ((w - 24) / 6).max(8) as usize;
+        canvas.text(x + 12, y + 31, truncate(network.as_str(), max_chars), 1, theme::text());
+        canvas.text(x + 12, y + 41, truncate(local.as_str(), max_chars), 1, theme::text_dim());
+        return;
+    }
 
     let rows: [(&str, &str); 6] = [
         ("TOUCH", if frame.touch_ready { "READY" } else { "NONE" }),

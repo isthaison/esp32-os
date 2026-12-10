@@ -69,6 +69,8 @@ pub enum Key {
     AllControls,
     Start,
     Exit,
+    Navigating,
+    StopNavigation,
     Swap,
     Next,
     WifiOn,
@@ -243,6 +245,14 @@ pub fn tr(key: Key) -> &'static str {
         (Language::En, Key::Exit) => "EXIT",
         (Language::Vi, Key::Exit) => "THOÁT",
         (Language::Zh, Key::Exit) => "退出",
+
+        (Language::En, Key::Navigating) => "NAVIGATING",
+        (Language::Vi, Key::Navigating) => "ĐANG DẪN ĐƯỜNG",
+        (Language::Zh, Key::Navigating) => "导航中",
+
+        (Language::En, Key::StopNavigation) => "STOP",
+        (Language::Vi, Key::StopNavigation) => "DỪNG",
+        (Language::Zh, Key::StopNavigation) => "结束导航",
 
         (Language::En, Key::Swap) => "SWAP",
         (Language::Vi, Key::Swap) => "ĐỔI A/B",

@@ -34,6 +34,9 @@ pub fn button(
     pressed: bool,
 ) {
     let (x, y, w, h) = rect;
+    if w <= 0 || h <= 0 {
+        return;
+    }
     let p = theme::current();
     let (fill, border, fg) = match style {
         ButtonStyle::Primary => {
@@ -78,6 +81,7 @@ pub fn button(
     canvas.round_rect(x, y, w, h, 10, fill);
     canvas.round_rect_stroke(x, y, w, h, 10, border);
     let dy = if pressed { 1 } else { 0 };
+    let label = truncate(label, ((w - 12) / 6).max(1) as usize);
     canvas.text_center(x + w / 2 + dy, y + (h - 8) / 2 + dy, label, 1, fg);
 }
 
@@ -103,7 +107,14 @@ pub fn card(
     );
     canvas.round_rect_stroke(x, y, w, h, 14, if pressed { accent } else { p.border });
     canvas.round_rect(x + 16, y + 17, 6, 6, 3, accent);
-    canvas.text_tracked(x + 30, y + 14, title, 1, p.text_dim, 1);
+    canvas.text_tracked(
+        x + 30,
+        y + 14,
+        truncate(title, ((w - 40) / 6).max(1) as usize),
+        1,
+        p.text_dim,
+        1,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -457,12 +468,17 @@ fn kb_rows(mode: u8) -> [&'static [&'static str]; 3] {
     }
 }
 
+fn kb_key_gap(top_y: i32, bottom_y: i32) -> i32 {
+    if bottom_y - top_y < 100 { 3 } else { 6 }
+}
+
 fn kb_key_h(top_y: i32, bottom_y: i32) -> i32 {
-    ((bottom_y - top_y - 18) / 4).clamp(18, 56)
+    let gap = kb_key_gap(top_y, bottom_y);
+    ((bottom_y - top_y - 3 * gap) / 4).clamp(12, 56)
 }
 
 fn kb_row_step(top_y: i32, bottom_y: i32) -> i32 {
-    kb_key_h(top_y, bottom_y) + 6
+    kb_key_h(top_y, bottom_y) + kb_key_gap(top_y, bottom_y)
 }
 
 fn kb_row_key_rect(

@@ -50,6 +50,7 @@ pub struct Frame {
     pub wifi_enabled: bool,
     pub wifi_scanned: bool,
     pub wifi_kb_open: bool,
+    pub wifi_details_open: bool,
     pub wifi_kb_mode: u8,
     pub wifi_selected_ssid: [u8; 32],
     pub wifi_selected_len: usize,
@@ -106,11 +107,13 @@ pub fn splash(canvas: &mut Canvas) {
     canvas.fill(theme::bg());
     if compact {
         icons::draw_os_logo(canvas, cx - 26, cy - 52, 52);
-        canvas.text_center(cx, cy + 8, "esp32-os", 2, theme::text());
+        let wordmark_w = Canvas::text_width("esp32-os", 2);
+        icons::draw_os_wordmark(canvas, cx - wordmark_w / 2, cy + 8, 2);
         canvas.text_center(cx, cy + 32, "starting...", 1, theme::text_dim());
     } else {
         icons::draw_os_logo(canvas, cx - 44, cy - 94, 88);
-        canvas.text_center(cx, cy + 22, "esp32-os", 4, theme::text());
+        let wordmark_w = Canvas::text_width("esp32-os", 4);
+        icons::draw_os_wordmark(canvas, cx - wordmark_w / 2, cy + 22, 4);
         canvas.text_center(cx, cy + 74, "starting the display ...", 1, theme::text_dim());
     }
 }
@@ -281,12 +284,8 @@ pub struct ShadeLayout {
     pub wifi: (i32, i32, i32, i32),
     pub ble: (i32, i32, i32, i32),
     pub vol_slider: (i32, i32, i32, i32),
-    pub vol_down: (i32, i32, i32, i32),
-    pub vol_up: (i32, i32, i32, i32),
     pub beep: (i32, i32, i32, i32),
     pub bright_slider: (i32, i32, i32, i32),
-    pub bright_down: (i32, i32, i32, i32),
-    pub bright_up: (i32, i32, i32, i32),
     pub settings: (i32, i32, i32, i32),
     pub close: (i32, i32, i32, i32),
 }
@@ -297,22 +296,17 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
         let px = (width - pw) / 2;
         let py = 6;
         let ph = (height - 12).clamp(130, 160);
-        let lw = (pw - 24) / 2;
-        let rx = px + 10 + lw + 6;
-        let rw = pw - 16 - lw - 6;
+        let half_w = (pw - 24) / 2;
+        let button_w = (pw - 32) / 3;
         return ShadeLayout {
             panel: (px, py, pw, ph),
-            wifi: (px + 8, py + 28, (lw - 4) / 2, 24),
-            ble: (px + 12 + (lw - 4) / 2, py + 28, (lw - 4) / 2, 24),
-            vol_slider: (px + 8, py + 58, lw, 18),
-            vol_down: (px + 8, py + 82, (lw - 8) / 3, 24),
-            vol_up: (px + 12 + (lw - 8) / 3, py + 82, (lw - 8) / 3, 24),
-            beep: (px + 16 + 2 * ((lw - 8) / 3), py + 82, (lw - 8) / 3, 24),
-            bright_slider: (rx, py + 28, rw, 18),
-            bright_down: (rx, py + 52, (rw - 6) / 2, 24),
-            bright_up: (rx + (rw - 6) / 2 + 6, py + 52, (rw - 6) / 2, 24),
-            settings: (rx, py + 82, (rw - 6) / 2, 24),
-            close: (rx + (rw - 6) / 2 + 6, py + 82, (rw - 6) / 2, 24),
+            wifi: (px + 8, py + 28, half_w, 24),
+            ble: (px + 16 + half_w, py + 28, half_w, 24),
+            vol_slider: (px + 8, py + 58, pw - 16, 18),
+            beep: (px + 8, py + 106, button_w, 24),
+            bright_slider: (px + 8, py + 82, pw - 16, 18),
+            settings: (px + 16 + button_w, py + 106, button_w, 24),
+            close: (px + 24 + 2 * button_w, py + 106, button_w, 24),
         };
     }
 
@@ -321,21 +315,16 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
     let py = 14;
     let ph = (height - 28).min(276);
     let w2 = (pw - 36) / 2;
-    let w3 = (pw - 44) / 3;
     let row_h = if ph >= 260 { 34 } else { 28 };
     ShadeLayout {
         panel: (px, py, pw, ph),
         wifi: (px + 14, py + 40, w2, row_h),
         ble: (px + 14 + w2 + 8, py + 40, w2, row_h),
         vol_slider: (px + 14, py + 46 + row_h, pw - 28, 22),
-        vol_down: (px + 14, py + 72 + row_h, w3, row_h),
-        vol_up: (px + 14 + w3 + 8, py + 72 + row_h, w3, row_h),
-        beep: (px + 14 + 2 * (w3 + 8), py + 72 + row_h, w3, row_h),
+        beep: (px + 14, py + 72 + row_h, pw - 28, row_h),
         bright_slider: (px + 14, py + 78 + 2 * row_h, pw - 28, 22),
-        bright_down: (px + 14, py + 104 + 2 * row_h, w2, row_h),
-        bright_up: (px + 14 + w2 + 8, py + 104 + 2 * row_h, w2, row_h),
-        settings: (px + 14, py + 114 + 3 * row_h, w2, row_h),
-        close: (px + 14 + w2 + 8, py + 114 + 3 * row_h, w2, row_h),
+        settings: (px + 14, py + 104 + 2 * row_h, w2, row_h),
+        close: (px + 14 + w2 + 8, py + 104 + 2 * row_h, w2, row_h),
     }
 }
 
@@ -379,20 +368,6 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
 
     components::button(
         canvas,
-        layout.vol_down,
-        "VOL -10%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.vol_down, 3),
-    );
-    components::button(
-        canvas,
-        layout.vol_up,
-        "VOL +10%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.vol_up, 3),
-    );
-    components::button(
-        canvas,
         layout.beep,
         "BEEP",
         ButtonStyle::Primary,
@@ -408,21 +383,6 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         theme::AMBER,
         components::is_pressed(frame.press_pos, layout.bright_slider, 10),
     );
-    components::button(
-        canvas,
-        layout.bright_down,
-        "BRI -20%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.bright_down, 3),
-    );
-    components::button(
-        canvas,
-        layout.bright_up,
-        "BRI +20%",
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.bright_up, 3),
-    );
-
     components::button(
         canvas,
         layout.settings,

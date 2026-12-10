@@ -10,6 +10,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::serial_bridge::{self, SerialBridge};
+use crate::firmware_profile;
 
 pub const DEFAULT_MCP_PORT: u16 = 8765;
 
@@ -60,6 +61,10 @@ impl McpServerState {
                     "type": "object",
                     "properties": {
                         "mode": { "type": "string", "enum": ["usb", "uart", "auto"] },
+                        "board": {
+                            "type": "string",
+                            "enum": ["s3-devkitc-1", "waveshare-s3-lcd-4-3", "s3-lcd-ev-v1-5", "t-display-s3-touch", "p4-function-ev"]
+                        },
                         "port": { "type": "string" },
                         "release": { "type": "boolean" },
                         "skip_build": { "type": "boolean" }
@@ -74,7 +79,8 @@ impl McpServerState {
                     "type": "object",
                     "properties": {
                         "command": { "type": "string" },
-                        "wait_ms": { "type": "integer" }
+                        "wait_ms": { "type": "integer" },
+                        "port": { "type": "string", "description": "Connected board COM port; defaults to the active board" }
                     },
                     "required": ["command"],
                     "additionalProperties": false
@@ -82,15 +88,20 @@ impl McpServerState {
             },
             {
                 "name": "device_state",
-                "description": "Query live JSON telemetry from esp32-os (remote STATE).",
-                "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+                "description": "Query live JSON telemetry from a connected esp32-os board (remote STATE). Optionally target a specific connected COM port.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "port": { "type": "string", "description": "Connected board COM port, e.g. COM5; defaults to the active board" } },
+                    "additionalProperties": false
+                }
             },
             {
                 "name": "ui_interact",
-                "description": "Control ESP32-OS GUI remotely: tap, swipe, screen, key, key_enter, key_bs, key_esc.",
+                "description": "Control a connected ESP32-OS GUI remotely: tap, swipe, screen, key, key_enter, key_bs, key_esc. Optionally target a specific connected COM port.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
+                        "port": { "type": "string", "description": "Connected board COM port; defaults to the active board" },
                         "action": { "type": "string", "enum": ["tap", "swipe", "screen", "key", "key_enter", "key_bs", "key_esc"] },
                         "x": { "type": "integer" },
                         "y": { "type": "integer" },
@@ -105,10 +116,11 @@ impl McpServerState {
             },
             {
                 "name": "capture_screen",
-                "description": "Capture a live 480x480 PNG screenshot of the ESP32-S3 LCD via FRAME332.",
+                "description": "Capture a native-resolution PNG screenshot of a connected board LCD. Optionally target a specific connected COM port.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
+                        "port": { "type": "string", "description": "Connected board COM port; defaults to the active board" },
                         "save_path": { "type": "string" }
                     },
                     "additionalProperties": false
@@ -173,9 +185,9 @@ impl McpServerState {
         }
     }
 
-    fn ensure_connected(&self) -> Result<(), String> {
-        if self.bridge.connected_info().is_some() {
-            return Ok(());
+    fn ensure_connected(&self) -> Result<String, String> {
+        if let Some((port, _)) = self.bridge.connected_info() {
+            return Ok(port);
         }
         let ports = serial_bridge::list_ports();
         let best = ports
@@ -186,7 +198,31 @@ impl McpServerState {
             .ok_or("No ESP32-S3 COM port detected")?;
         let msg = self.bridge.connect(&best.port)?;
         self.log(format!("[MCP] {msg}"));
-        Ok(())
+        Ok(best.port.clone())
+    }
+
+    fn ensure_port_connected(&self, port: &str) -> Result<String, String> {
+        if self
+            .bridge
+            .connected_boards()
+            .iter()
+            .any(|(connected, _, _, _)| connected == port)
+        {
+            return Ok(port.to_string());
+        }
+        if !serial_bridge::list_ports().iter().any(|entry| entry.port == port) {
+            return Err(format!("Serial port {port} is not available"));
+        }
+        let msg = self.bridge.connect(port)?;
+        self.log(format!("[MCP] {msg}"));
+        Ok(port.to_string())
+    }
+
+    fn target_port(&self, args: &Value) -> Result<String, String> {
+        match args.get("port").and_then(|v| v.as_str()) {
+            Some(port) => self.ensure_port_connected(port),
+            None => self.ensure_connected(),
+        }
     }
 
     fn call_tool(&self, name: &str, args: &Value) -> (Value, bool) {
@@ -196,7 +232,8 @@ impl McpServerState {
                 let active = self.bridge.connected_info().map(|(p, _)| p);
                 let txt = serde_json::to_string_pretty(&json!({
                     "ports": ports,
-                    "connected_port": active
+                    "connected_port": active,
+                    "connected_boards": self.bridge.connected_boards()
                 }))
                 .unwrap_or_default();
                 (json!([{ "type": "text", "text": txt }]), false)
@@ -206,6 +243,12 @@ impl McpServerState {
                     .get("board")
                     .and_then(|v| v.as_str())
                     .unwrap_or("s3-lcd-ev-v1-5");
+                let Some((feature, target, _chip)) = firmware_profile(board) else {
+                    return (
+                        json!([{ "type": "text", "text": format!("Unknown board profile: {board}") }]),
+                        true,
+                    );
+                };
                 let rel = args
                     .get("release")
                     .and_then(|v| v.as_bool())
@@ -217,7 +260,7 @@ impl McpServerState {
                 let ps = format!(
                     "$env:PATH = \"$env:USERPROFILE\\.cargo\\bin;$env:PATH\"; \
                      if (Test-Path \"$env:USERPROFILE\\export-esp.ps1\") {{ . \"$env:USERPROFILE\\export-esp.ps1\" | Out-Null }}; \
-                     cargo build-{board}{rel_flag} --target-dir \"{target_dir}\""
+                     cargo build --target {target} --no-default-features --features {feature} --target-dir \"{target_dir}\"{rel_flag}"
                 );
                 match Command::new("powershell")
                     .args(["-NoProfile", "-Command", &ps])
@@ -238,10 +281,27 @@ impl McpServerState {
             }
             "flash_firmware" => {
                 let prev_port = self.bridge.connected_info().map(|(p, _)| p);
-                self.bridge.disconnect();
+                let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("usb");
+                let board = args
+                    .get("board")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("s3-lcd-ev-v1-5");
+                if firmware_profile(board).is_none() {
+                    return (
+                        json!([{ "type": "text", "text": format!("Unknown board profile: {board}") }]),
+                        true,
+                    );
+                }
+                let flash_port = args
+                    .get("port")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+                    .or_else(|| prev_port.clone());
+                if let Some(port) = &flash_port {
+                    self.bridge.disconnect_port(port);
+                }
                 std::thread::sleep(Duration::from_millis(200));
 
-                let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("usb");
                 let mut cmd = Command::new("powershell");
                 cmd.args([
                     "-NoProfile",
@@ -251,9 +311,11 @@ impl McpServerState {
                     &self.repo_root.join("tools").join("flash.ps1").to_string_lossy(),
                     "-Mode",
                     mode,
+                    "-Board",
+                    board,
                 ])
                 .current_dir(&self.repo_root);
-                if let Some(p) = args.get("port").and_then(|v| v.as_str()) {
+                if let Some(p) = flash_port.as_deref() {
                     cmd.args(["-Port", p]);
                 }
                 if args.get("release").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -264,9 +326,14 @@ impl McpServerState {
                 }
 
                 let res = cmd.output();
-                if let Some(p) = prev_port {
+                if let Some(p) = &flash_port {
                     std::thread::sleep(Duration::from_millis(800));
-                    let _ = self.bridge.connect(&p);
+                    if let Err(e) = self.bridge.connect(p) {
+                        self.log(format!("[MCP] Reconnect {p} failed: {e}"));
+                    }
+                }
+                if let Some(active) = prev_port {
+                    self.bridge.select_active(&active);
                 }
                 match res {
                     Ok(out) => {
@@ -284,27 +351,30 @@ impl McpServerState {
             "serial_command" => {
                 let cmd = args.get("command").and_then(|v| v.as_str()).unwrap_or("");
                 let wait_ms = args.get("wait_ms").and_then(|v| v.as_u64()).unwrap_or(450);
-                if let Err(e) = self.ensure_connected() {
-                    return (json!([{ "type": "text", "text": e }]), true);
-                }
-                match self.bridge.send_shell(cmd, wait_ms) {
+                let port = match self.target_port(args) {
+                    Ok(port) => port,
+                    Err(e) => return (json!([{ "type": "text", "text": e }]), true),
+                };
+                match self.bridge.send_shell_to(&port, cmd, wait_ms) {
                     Ok(out) => (json!([{ "type": "text", "text": out }]), false),
                     Err(e) => (json!([{ "type": "text", "text": e }]), true),
                 }
             }
             "device_state" => {
-                if let Err(e) = self.ensure_connected() {
-                    return (json!([{ "type": "text", "text": e }]), true);
-                }
-                match self.bridge.send_remote("STATE", 260) {
+                let port = match self.target_port(args) {
+                    Ok(port) => port,
+                    Err(e) => return (json!([{ "type": "text", "text": e }]), true),
+                };
+                match self.bridge.send_remote_to(&port, "STATE", 260) {
                     Ok(out) => (json!([{ "type": "text", "text": out }]), false),
                     Err(e) => (json!([{ "type": "text", "text": e }]), true),
                 }
             }
             "ui_interact" => {
-                if let Err(e) = self.ensure_connected() {
-                    return (json!([{ "type": "text", "text": e }]), true);
-                }
+                let port = match self.target_port(args) {
+                    Ok(port) => port,
+                    Err(e) => return (json!([{ "type": "text", "text": e }]), true),
+                };
                 let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("");
                 let wire = match action {
                     "tap" => format!(
@@ -332,18 +402,19 @@ impl McpServerState {
                     "key_esc" => "KEY_ESC".into(),
                     other => return (json!([{ "type": "text", "text": format!("Unknown action: {other}") }]), true),
                 };
-                match self.bridge.send_remote(&wire, 220) {
+                match self.bridge.send_remote_to(&port, &wire, 220) {
                     Ok(out) => (json!([{ "type": "text", "text": out }]), false),
                     Err(e) => (json!([{ "type": "text", "text": e }]), true),
                 }
             }
             "capture_screen" => {
-                if let Err(e) = self.ensure_connected() {
-                    return (json!([{ "type": "text", "text": e }]), true);
-                }
+                let port = match self.target_port(args) {
+                    Ok(port) => port,
+                    Err(e) => return (json!([{ "type": "text", "text": e }]), true),
+                };
                 match self
                     .bridge
-                    .capture_frame()
+                    .capture_frame_from(&port)
                     .and_then(|f| serial_bridge::encode_rgba_png(&f))
                 {
                     Ok(png_bytes) => {
@@ -353,7 +424,7 @@ impl McpServerState {
                         let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
                         (
                             json!([
-                                { "type": "text", "text": format!("Captured 480x480 PNG ({} bytes)", png_bytes.len()) },
+                                { "type": "text", "text": format!("Captured native-resolution PNG ({} bytes)", png_bytes.len()) },
                                 { "type": "image", "data": b64, "mimeType": "image/png" }
                             ]),
                             false,

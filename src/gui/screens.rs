@@ -152,7 +152,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let island_bg = if ringing {
         theme::RED
     } else {
-        theme::rgb(8, 10, 14)
+        theme::surface_hi()
     };
     canvas.round_rect(ix, iy, island_w, ih, ih / 2, island_bg);
     canvas.round_rect_stroke(
@@ -170,10 +170,10 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     } else if width >= 640 {
         let mut lbl = FmtBuf::<24>::new();
         let _ = write!(lbl, "esp32-os | {}", BOARD.short_name);
-        canvas.text_center(width / 2, text_y, lbl.as_str(), 1, theme::text_dim());
+        canvas.text_center(width / 2, text_y, lbl.as_str(), 1, theme::text());
     } else {
         canvas.round_rect(ix + 7, iy + (ih - 6) / 2, 6, 6, 3, theme::accent());
-        canvas.text_center(width / 2 + 4, text_y, "esp32-os", 1, theme::text_dim());
+        canvas.text_center(width / 2 + 4, text_y, "esp32-os", 1, theme::text());
     }
 
     // Right: Wi-Fi, Bluetooth, and iPhone-style Battery Icon synced with drivers::power

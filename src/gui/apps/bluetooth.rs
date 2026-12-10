@@ -9,6 +9,8 @@ use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{STATE, in_rect, mark_dirty, show_toast};
 
+const COMPACT_CONTROL_W: i32 = 88;
+
 #[cfg(feature = "drv-ble-s3")]
 static DETAIL_ADDR: crate::kernel::sync::Mutex<Option<[u8; 6]>> =
     crate::kernel::sync::Mutex::new(None);
@@ -23,7 +25,7 @@ pub fn geometry(width: i32, height: i32) -> Layout {
     if height < 240 {
         let top = super::super::screens::top_bar_h(height) + 4;
         let avail_h = (height - FOOTER - top - 4).max(90);
-        let lw = 112;
+        let lw = COMPACT_CONTROL_W;
         let bh = ((avail_h - 14) / 3).clamp(24, 32);
         return Layout {
             toggle: (MARGIN + 4, top + 4, lw - 8, bh),
@@ -49,7 +51,7 @@ pub fn list_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
     if height < 240 {
         let top = super::super::screens::top_bar_h(height) + 4;
         let avail_h = (height - FOOTER - top - 4).max(90);
-        let rx = MARGIN + 118;
+        let rx = MARGIN + COMPACT_CONTROL_W + 6;
         let rw = (width - rx - MARGIN).max(120);
         return (rx + 6, top + 24, rw - 12, (avail_h - 28).max(40));
     }
@@ -76,22 +78,98 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if height < 240 {
         let top = super::super::screens::top_bar_h(height) + 4;
         let avail_h = (height - FOOTER - top - 4).max(90);
-        let rx = MARGIN + 118;
+        let rx = MARGIN + COMPACT_CONTROL_W + 6;
         let rw = (width - rx - MARGIN).max(120);
-        components::card(canvas, MARGIN, top, 112, avail_h, "", theme::VIOLET, false);
+        components::card(
+            canvas,
+            MARGIN,
+            top,
+            COMPACT_CONTROL_W,
+            avail_h,
+            "",
+            theme::VIOLET,
+            false,
+        );
         components::card(canvas, rx, top, rw, avail_h, "BLE DEVICES", theme::BLUE, false);
-        components::button(canvas, layout.toggle, if frame.ble_enabled { "BLE: ON" } else { "BLE: OFF" }, ButtonStyle::Toggle(frame.ble_enabled), components::is_pressed(frame.press_pos, layout.toggle, 3));
-        components::button(canvas, layout.discoverable, if frame.ble_discoverable { "DISC: ON" } else { "DISC: OFF" }, ButtonStyle::Toggle(frame.ble_discoverable), components::is_pressed(frame.press_pos, layout.discoverable, 3));
-        components::button(canvas, layout.scan, "SCAN BLE", ButtonStyle::Primary, components::is_pressed(frame.press_pos, layout.scan, 3));
+        components::button(
+            canvas,
+            layout.toggle,
+            if frame.ble_enabled { "BLE: ON" } else { "BLE: OFF" },
+            ButtonStyle::Toggle(frame.ble_enabled),
+            components::is_pressed(frame.press_pos, layout.toggle, 3),
+        );
+        components::button(
+            canvas,
+            layout.discoverable,
+            if frame.ble_discoverable {
+                "DISC: ON"
+            } else {
+                "DISC: OFF"
+            },
+            ButtonStyle::Toggle(frame.ble_discoverable),
+            components::is_pressed(frame.press_pos, layout.discoverable, 3),
+        );
+        #[cfg(feature = "drv-ble-s3")]
+        let scanning = crate::drivers::ble_s3::is_scanning();
+        #[cfg(not(feature = "drv-ble-s3"))]
+        let scanning = false;
+        components::button(
+            canvas,
+            layout.scan,
+            if scanning { "SCANNING" } else { "SCAN BLE" },
+            ButtonStyle::Primary,
+            components::is_pressed(frame.press_pos, layout.scan, 3),
+        );
         let lr = list_rect(width, height);
         #[cfg(feature = "drv-ble-s3")]
         {
             let (devs, count) = crate::drivers::ble_s3::devices();
             let connection = crate::drivers::ble_s3::connection_state();
-            components::scroll_list(canvas, lr, count, 24, 2, frame.ble_scroll, frame.press_pos, |canvas, row_rect, idx, pressed| {
-                let d = &devs[idx];
-                draw_device_row(canvas, row_rect, *d, connection, pressed);
-            });
+            let mut summary = FmtBuf::<16>::new();
+            if scanning {
+                let _ = write!(summary, "SCANNING");
+            } else if count > 0 {
+                let _ = write!(summary, "{} FOUND", count);
+            } else {
+                let _ = write!(summary, "READY");
+            }
+            canvas.text_right(rx + rw - 8, top + 14, summary.as_str(), 1, theme::BLUE);
+            if count == 0 {
+                let message = if !frame.ble_enabled {
+                    "BLE disabled"
+                } else if scanning {
+                    "Scanning..."
+                } else if frame.ble_scanned {
+                    "No devices found"
+                } else {
+                    "Tap SCAN BLE"
+                };
+                components::text(
+                    canvas,
+                    lr.0 + 4,
+                    lr.1 + 6,
+                    message,
+                    TextProps::new(if scanning {
+                        TextStyle::Accent
+                    } else {
+                        TextStyle::Muted
+                    }),
+                );
+            } else {
+                components::scroll_list(
+                    canvas,
+                    lr,
+                    count,
+                    24,
+                    2,
+                    frame.ble_scroll,
+                    frame.press_pos,
+                    |canvas, row_rect, idx, pressed| {
+                        let d = &devs[idx];
+                        draw_device_row(canvas, row_rect, *d, connection, pressed, true);
+                    },
+                );
+            }
         }
         return;
     }
@@ -276,7 +354,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     frame.press_pos,
                     |canvas, row_rect, i, pressed| {
                         let d = devs[i];
-                        draw_device_row(canvas, row_rect, d, connection, pressed);
+                        draw_device_row(canvas, row_rect, d, connection, pressed, false);
                     },
                 );
             }
@@ -359,7 +437,7 @@ fn draw_device_details(canvas: &mut Canvas, frame: &Frame, addr: [u8; 6]) {
         .iter()
         .find(|device| device.addr == addr)
         .copied();
-    let info_y = top + if compact { 28 } else { 38 };
+    let info_y = top + if compact { 24 } else { 38 };
     if let Some(device) = device {
         canvas.text(
             MARGIN + 2,
@@ -403,15 +481,26 @@ fn draw_device_details(canvas: &mut Canvas, frame: &Frame, addr: [u8; 6]) {
     let snapshot = crate::drivers::ble_s3::gatt_snapshot();
     let row_count = details_row_count();
     let mut gatt_status = FmtBuf::<48>::new();
-    let _ = write!(
-        gatt_status,
-        "GATT {} services / {} chars / {} descriptors{}",
-        snapshot.service_count,
-        snapshot.characteristic_count,
-        snapshot.descriptor_count,
-        if snapshot.truncated { " (limit)" } else { "" }
-    );
-    let status_y = top + if compact { 60 } else { 76 };
+    if compact {
+        let _ = write!(
+            gatt_status,
+            "GATT {}S/{}C/{}D{}",
+            snapshot.service_count,
+            snapshot.characteristic_count,
+            snapshot.descriptor_count,
+            if snapshot.truncated { "*" } else { "" }
+        );
+    } else {
+        let _ = write!(
+            gatt_status,
+            "GATT {} services / {} chars / {} descriptors{}",
+            snapshot.service_count,
+            snapshot.characteristic_count,
+            snapshot.descriptor_count,
+            if snapshot.truncated { " (limit)" } else { "" }
+        );
+    }
+    let status_y = top + if compact { 54 } else { 76 };
     canvas.text(
         MARGIN + 2,
         status_y,
@@ -727,7 +816,7 @@ pub fn details_list_rect(width: i32, height: i32) -> Option<(i32, i32, i32, i32)
         addr.map(|_| {
             let top = super::super::screens::top_bar_h(height) + if height < 240 { 4 } else { 8 };
             if height < 240 {
-                (MARGIN, top + 82, width - 2 * MARGIN, height - FOOTER - top - 84)
+                (MARGIN, top + 72, width - 2 * MARGIN, height - FOOTER - top - 74)
             } else {
                 (MARGIN, top + 112, width - 2 * MARGIN, height - FOOTER - top - 126)
             }
@@ -765,8 +854,10 @@ fn draw_device_row(
     device: crate::drivers::ble_s3::BleDeviceEntry,
     connection: crate::drivers::ble_s3::BleConnectionState,
     pressed: bool,
+    compact: bool,
 ) {
-    let (status, color, selected) = connection_label(connection, device.addr, device.rssi);
+    let (status, color, selected) =
+        connection_label(connection, device.addr, device.rssi, compact);
     components::list_row(
         canvas,
         rect,
@@ -801,6 +892,7 @@ fn connection_label(
     state: crate::drivers::ble_s3::BleConnectionState,
     addr: [u8; 6],
     rssi: i8,
+    compact: bool,
 ) -> (FmtBuf<12>, super::super::theme::Color, bool) {
     use crate::drivers::ble_s3::BleConnectionState;
 
@@ -811,7 +903,7 @@ fn connection_label(
             (label, theme::BLUE, true)
         }
         BleConnectionState::Connected { addr: target, .. } if target == addr => {
-            let _ = write!(label, "CONNECTED");
+            let _ = write!(label, "{}", if compact { "LINK" } else { "CONNECTED" });
             (label, theme::GREEN, true)
         }
         BleConnectionState::Disconnecting { addr: target, .. } if target == addr => {

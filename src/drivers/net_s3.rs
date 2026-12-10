@@ -292,6 +292,8 @@ async fn net_task(mut phy: WifiPhy) {
                         iface.update_ip_addrs(|addrs| addrs.clear());
                         let _ = iface.routes_mut().remove_default_ipv4_route();
                         NET.with(|n| n.ip = None);
+                        #[cfg(feature = "has-display")]
+                        crate::gui::mark_dirty();
                     }
                 }
             }

@@ -20,9 +20,9 @@ use super::theme;
 /// Number of heap-usage samples kept for the sparkline.
 pub const HISTORY: usize = 48;
 
-pub const MARGIN: i32 = 20;
-pub const TOP_BAR: i32 = 64;
-pub const FOOTER: i32 = 40;
+pub const MARGIN: i32 = 14;
+pub const TOP_BAR: i32 = 34;
+pub const FOOTER: i32 = 22;
 
 /// Everything a screen needs to render one frame.
 pub struct Frame {
@@ -53,6 +53,11 @@ pub struct Frame {
     pub wifi_scroll: i32,
     pub tasks_scroll: i32,
     pub ble_scroll: i32,
+    pub apps_scroll: i32,
+    pub settings_scroll: i32,
+    pub switcher_scroll: i32,
+    pub recent_apps: [Screen; 8],
+    pub recent_len: usize,
     pub ble_enabled: bool,
     pub ble_discoverable: bool,
     pub ble_scanned: bool,
@@ -62,6 +67,7 @@ pub struct Frame {
 
 /// Draw the current screen plus the persistent chrome (top bar, footer, toast).
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
+    apps::alarm::poll_alarm(frame.now_ms);
     canvas.fill(theme::bg());
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
@@ -69,6 +75,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if frame.control_shade {
         draw_control_shade(canvas, frame);
     }
+    apps::alarm::draw_ringing_overlay(canvas, frame);
     if frame.toast_len > 0 {
         if let Ok(msg) = core::str::from_utf8(&frame.toast_msg[..frame.toast_len]) {
             let tw = Canvas::text_width(msg, 1) + 24;
@@ -94,29 +101,59 @@ pub fn splash(canvas: &mut Canvas) {
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     canvas.fill_rect(0, 0, width, TOP_BAR, theme::chrome());
-    canvas.hline(0, TOP_BAR - 1, width, theme::border());
 
-    let span = width as u64 + 200;
-    let phase = (frame.now_ms / 12 % span) as i32 - 100;
-    canvas.hline(phase, 0, 110, theme::accent());
-    canvas.hline(phase + 8, 0, 56, theme::accent_dark());
+    // Left: iPhone-style live clock (HH:MM or hh:MM AM/PM)
+    let mut clock = FmtBuf::<16>::new();
+    match crate::kernel::time::wall_hms() {
+        Some((h, m, _)) => crate::kernel::time::format_clock(&mut clock, h, m, None),
+        None => {
+            let seconds = frame.now_ms / 1000;
+            let _ = write!(clock, "{:02}:{:02}", (seconds / 3600) % 24, (seconds / 60) % 60);
+        }
+    };
+    let clk_scale = if width >= 420 { 2 } else { 1 };
+    let clk_y = if clk_scale == 2 { 10 } else { 13 };
+    canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, theme::text());
 
-    icons::draw_os_logo(canvas, MARGIN, 18, 32);
+    // Center: iPhone Dynamic Island status pill
+    let island_w = if width >= 640 {
+        164
+    } else if width >= 400 {
+        118
+    } else {
+        86
+    };
+    let ix = (width - island_w) / 2;
+    let iy = 6;
+    let ih = 22;
+    let ringing = apps::alarm::is_ringing();
+    let island_bg = if ringing {
+        theme::RED
+    } else {
+        theme::rgb(8, 10, 14)
+    };
+    canvas.round_rect(ix, iy, island_w, ih, ih / 2, island_bg);
+    canvas.round_rect_stroke(
+        ix,
+        iy,
+        island_w,
+        ih,
+        ih / 2,
+        if ringing { theme::rgb(255, 255, 255) } else { theme::border() },
+    );
 
-    canvas.text(MARGIN + 44, 18, "esp32-os", 2, theme::text());
-    canvas.text(MARGIN + 44, 40, BOARD.short_name, 1, theme::text_dim());
-
-    if width >= 640 {
-        canvas.text_center(width / 2, 20, BOARD.chip, 1, theme::text_dim());
-        let panel_desc = if cfg!(feature = "chip-esp32p4") {
-            "MIPI-DSI 2-lane"
-        } else {
-            "RGB565 LCD_CAM"
-        };
-        canvas.text_center(width / 2, 34, panel_desc, 1, theme::text_faint());
+    if ringing {
+        canvas.text_center(width / 2, iy + 7, "ALARM", 1, theme::rgb(255, 255, 255));
+    } else if width >= 640 {
+        let mut lbl = FmtBuf::<24>::new();
+        let _ = write!(lbl, "esp32-os | {}", BOARD.short_name);
+        canvas.text_center(width / 2, iy + 7, lbl.as_str(), 1, theme::text_dim());
+    } else {
+        canvas.round_rect(ix + 9, iy + 8, 6, 6, 3, theme::accent());
+        canvas.text_center(width / 2 + 4, iy + 7, "esp32-os", 1, theme::text_dim());
     }
 
-    // Status icons: Wi-Fi signal bars & Bluetooth indicator.
+    // Right: Wi-Fi, Bluetooth, and iOS-style RAM pill
     #[cfg(feature = "drv-wifi-s3")]
     let wifi_connected =
         crate::drivers::wifi_s3::connect_status() == crate::drivers::wifi_s3::ConnectStatus::Connected;
@@ -130,80 +167,58 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     } else {
         theme::text_faint()
     };
-    let wx = width - MARGIN - 246;
-    icons::draw(canvas, wx, 22, Icon::Wifi, 1, wifi_col);
-
     let bt_col = if frame.ble_enabled {
         theme::BLUE
     } else {
         theme::text_faint()
     };
-    let bx = width - MARGIN - 216;
-    canvas.round_rect(bx, 18, 22, 22, 6, theme::surface_hi());
-    canvas.round_rect_stroke(bx, 18, 22, 22, 6, bt_col);
-    icons::draw(canvas, bx + 3, 21, Icon::Bluetooth, 1, bt_col);
 
     let percent = apps::heap_percent(&frame.heap);
-    let mut value = FmtBuf::<8>::new();
-    let _ = write!(value, "{}%", percent);
-    canvas.text_right(
-        width - MARGIN - 134,
-        14,
-        value.as_str(),
-        2,
-        theme::level_color(percent),
-    );
-    canvas.text_right(width - MARGIN - 134, 38, "HEAP", 1, theme::text_faint());
+    let mut ram_txt = FmtBuf::<8>::new();
+    let _ = write!(ram_txt, "{}%", percent);
+    let cap_w = 38;
+    let cap_x = width - MARGIN - cap_w;
+    canvas.round_rect(cap_x, 8, cap_w, 18, 6, theme::surface_hi());
+    canvas.round_rect_stroke(cap_x, 8, cap_w, 18, 6, theme::level_color(percent));
+    canvas.text_center(cap_x + cap_w / 2, 13, ram_txt.as_str(), 1, theme::level_color(percent));
 
-    let mut clock = FmtBuf::<16>::new();
-    let (h, m, s, lbl, lbl_col) = match crate::kernel::time::wall_hms() {
-        Some((h, m, s)) => (h, m, s, "TIME", theme::accent()),
-        None => {
-            let seconds = frame.now_ms / 1000;
-            (
-                ((seconds / 3600) % 24) as u8,
-                ((seconds / 60) % 60) as u8,
-                (seconds % 60) as u8,
-                "UPTIME",
-                theme::text_faint(),
-            )
-        }
-    };
-    let _ = write!(clock, "{:02}:{:02}:{:02}", h, m, s);
-    canvas.text_right(width - MARGIN, 14, clock.as_str(), 2, theme::text());
-    canvas.text_right(width - MARGIN, 38, lbl, 1, lbl_col);
+    let bx = cap_x - 22;
+    icons::draw(canvas, bx, 9, Icon::Bluetooth, 1, bt_col);
+    let wx = bx - 22;
+    icons::draw(canvas, wx, 9, Icon::Wifi, 1, wifi_col);
+}
+
+pub fn footer_dot_step(width: i32) -> i32 {
+    if width < 440 {
+        10
+    } else if width < 640 {
+        12
+    } else {
+        16
+    }
 }
 
 fn footer(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let y = canvas.height() - FOOTER;
-    canvas.fill_rect(0, y, width, FOOTER, theme::chrome());
-    canvas.hline(0, y, width, theme::border());
+    canvas.fill_rect(0, y, width, FOOTER, theme::bg());
 
-    let key = theme::accent();
-    let hint = theme::text_dim();
+    // Minimal iPhone Home Indicator pill centered at bottom
+    let pill_w = (width / 3).clamp(96, 150);
+    canvas.round_rect((width - pill_w) / 2, y + 11, pill_w, 5, 2, theme::text_dim());
 
-    let mut x = MARGIN;
-    canvas.round_rect(x, y + 10, 44, 18, 5, theme::surface_hi());
-    canvas.text(x + 4, y + 14, "SWIPE", 1, key);
-    x += 52;
-    if width < 640 {
-        canvas.text(x, y + 14, "L/R | UP: APPS | DN: CTRL", 1, hint);
-    } else {
-        canvas.text(x, y + 14, "L/R pages | up: apps | down: ctrl", 1, hint);
-    }
-
-    let pill_w = 104;
-    canvas.round_rect((width - pill_w) / 2, y + 32, pill_w, 4, 2, theme::text_dim());
-
-    let mut dot = width - MARGIN - Screen::ALL.len() as i32 * 20;
-    for screen in Screen::ALL {
-        if screen == frame.screen {
-            canvas.round_rect(dot, y + 14, 16, 6, 3, theme::accent());
-        } else {
-            canvas.round_rect(dot + 3, y + 15, 10, 4, 2, theme::text_faint());
+    // Subtle page indicator dots on the right for wide screens (>= 640px)
+    if width >= 640 {
+        let step = footer_dot_step(width);
+        let mut dot = width - MARGIN - Screen::ALL.len() as i32 * step;
+        for screen in Screen::ALL {
+            if screen == frame.screen {
+                canvas.round_rect(dot, y + 11, 10, 4, 2, theme::accent());
+            } else {
+                canvas.round_rect(dot + 3, y + 11, 4, 4, 2, theme::text_faint());
+            }
+            dot += step;
         }
-        dot += 20;
     }
 }
 

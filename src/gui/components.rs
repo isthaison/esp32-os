@@ -402,6 +402,31 @@ pub fn scroll_list<F>(
     }
 }
 
+/// Hit-test a touch `(tx, ty)` inside a `scroll_list` and return the tapped item index.
+pub fn scroll_list_hit(
+    tx: i32,
+    ty: i32,
+    rect: (i32, i32, i32, i32),
+    item_count: usize,
+    row_h: i32,
+    gap: i32,
+    scroll_px: i32,
+) -> Option<usize> {
+    let (x, y, w, h) = rect;
+    if tx < x || tx >= x + w || ty < y || ty >= y + h || item_count == 0 {
+        return None;
+    }
+    let metrics = scroll_list_metrics(h, item_count, row_h, gap);
+    let scroll = scroll_px.clamp(0, metrics.max_scroll);
+    let rel_y = ty - y + scroll;
+    let idx = (rel_y / metrics.row_step) as usize;
+    if idx < item_count && (rel_y % metrics.row_step) <= row_h {
+        Some(idx)
+    } else {
+        None
+    }
+}
+
 // ── Reusable On-Screen Keyboard Component ───────────────────────────────────
 
 #[derive(Clone, Copy)]

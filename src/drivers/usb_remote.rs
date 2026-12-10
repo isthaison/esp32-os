@@ -95,13 +95,13 @@ pub fn handle_command(line: &str) -> String {
         "FRAME" => {
             #[cfg(feature = "has-display")]
             {
-                let mut rle: Vec<u8> = Vec::with_capacity(4096);
-                let (w, h) = crate::gui::encode_frame_rle_rgb332(&mut rle);
+                let mut rle: Vec<u8> = Vec::with_capacity(8192);
+                let (w, h) = crate::gui::encode_frame_rle_rgb565(&mut rle);
                 if w == 0 || h == 0 || rle.is_empty() {
                     return String::from("{\"ok\":false,\"err\":\"no frame\"}");
                 }
-                let mut out = String::with_capacity(32 + rle.len() * 4 / 3);
-                let _ = write!(out, "FRAME332 {} {} ", w, h);
+                let mut out = String::with_capacity(32 + rle.len() * 4 / 3 + 8);
+                let _ = write!(out, "FRAME565 {} {} ", w, h);
                 encode_base64(&rle, &mut out);
                 out
             }

@@ -176,6 +176,20 @@ impl MapState {
 
 static MAP: Mutex<MapState> = Mutex::new(MapState::new());
 
+/// Release cached PSRAM map tiles and reset active navigation when closed from App Switcher.
+pub fn close_app() {
+    MAP.with(|m| {
+        m.tiles.clear();
+        m.tiles.shrink_to_fit();
+        m.navigating = false;
+        m.route_active = false;
+        m.picker_open = false;
+        m.pan_x = 0;
+        m.pan_y = 0;
+        m.net_job = NetJob::None;
+    });
+}
+
 fn latlon_to_world_px(lat_mdeg: i32, lon_mdeg: i32, z: u8) -> (i64, i64) {
     let n = 256i64 << z;
     let lon_f = lon_mdeg as f64 / 1_000_000.0;

@@ -12,7 +12,9 @@ param(
     [ValidateSet("auto", "usb", "uart")]
     [string]$Mode = "auto",
     [string]$Board = "s3-lcd-ev-v1-5",
+    [int]$Baud = 921600,
     [switch]$Release,
+    [switch]$SkipBuild,
     [switch]$Monitor
 )
 
@@ -62,21 +64,25 @@ $targetDir = Join-Path $env:LOCALAPPDATA "esp32-os-target"
 $profileDir = if ($Release) { "release" } else { "debug" }
 $elfPath = Join-Path $targetDir "xtensa-esp32s3-none-elf\$profileDir\esp32-os"
 
-Write-Host "[1/3] Building esp32-os (board-$Board, $profileDir)..." -ForegroundColor Cyan
-$cargoArgs = @("build-$Board", "--target-dir", $targetDir)
-if ($Release) { $cargoArgs += "--release" }
-& cargo @cargoArgs
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "[ERROR] Build failed with exit code $LASTEXITCODE" -ForegroundColor Red
-    exit $LASTEXITCODE
+if (-not $SkipBuild) {
+    Write-Host "[1/3] Building esp32-os (board-$Board, $profileDir)..." -ForegroundColor Cyan
+    $cargoArgs = @("build-$Board", "--target-dir", $targetDir)
+    if ($Release) { $cargoArgs += "--release" }
+    & cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ERROR] Build failed with exit code $LASTEXITCODE" -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+    $elfInfo = Get-Item $elfPath
+    Write-Host ("[1/3] Build OK ({0:N1} s) -> {1} ({2:N0} bytes)" -f $sw.Elapsed.TotalSeconds, $elfPath, $elfInfo.Length) -ForegroundColor Green
+} else {
+    Write-Host "[1/3] Skipping build (-SkipBuild)." -ForegroundColor Yellow
 }
 
-$elfInfo = Get-Item $elfPath
-Write-Host ("[1/3] Build OK ({0:N1} s) -> {1} ({2:N0} bytes)" -f $sw.Elapsed.TotalSeconds, $elfPath, $elfInfo.Length) -ForegroundColor Green
-
-Write-Host "[2/3] Flashing to $Port..." -ForegroundColor Cyan
+$flashStart = $sw.Elapsed.TotalSeconds
+Write-Host "[2/3] Flashing to $Port @ $Baud baud..." -ForegroundColor Cyan
 $espflash = Join-Path $env:USERPROFILE ".cargo\bin\espflash.exe"
-$flashArgs = @("flash", "--chip", "esp32s3", "--port", $Port)
+$flashArgs = @("flash", "--chip", "esp32s3", "--port", $Port, "--baud", "$Baud")
 if ($Monitor) {
     $flashArgs += "--monitor"
 } else {
@@ -91,4 +97,5 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $sw.Stop()
-Write-Host ("[3/3] Done! Build + Flash completed in {0:N1} s on {1}." -f $sw.Elapsed.TotalSeconds, $Port) -ForegroundColor Green
+$flashSec = $sw.Elapsed.TotalSeconds - $flashStart
+Write-Host ("[3/3] Done! Flash: {0:N1} s | Total: {1:N1} s on {2}." -f $flashSec, $sw.Elapsed.TotalSeconds, $Port) -ForegroundColor Green

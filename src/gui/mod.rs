@@ -41,13 +41,17 @@ pub enum Screen {
     Theme,
     Language,
     Maps,
+    Alarm,
+    Settings,
+    TimeSettings,
     About,
     Apps,
+    Switcher,
 }
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 10] = [
+    pub const ALL: [Screen; 14] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
@@ -56,8 +60,12 @@ impl Screen {
         Screen::Theme,
         Screen::Language,
         Screen::Maps,
+        Screen::Alarm,
+        Screen::Settings,
+        Screen::TimeSettings,
         Screen::About,
         Screen::Apps,
+        Screen::Switcher,
     ];
 
     /// Zero-based position in [`Screen::ALL`].
@@ -71,8 +79,12 @@ impl Screen {
             Screen::Theme => 5,
             Screen::Language => 6,
             Screen::Maps => 7,
-            Screen::About => 8,
-            Screen::Apps => 9,
+            Screen::Alarm => 8,
+            Screen::Settings => 9,
+            Screen::TimeSettings => 10,
+            Screen::About => 11,
+            Screen::Apps => 12,
+            Screen::Switcher => 13,
         }
     }
 
@@ -87,8 +99,12 @@ impl Screen {
             Screen::Theme => "theme",
             Screen::Language => "language",
             Screen::Maps => "maps",
+            Screen::Alarm => "alarm",
+            Screen::Settings => "settings",
+            Screen::TimeSettings => "time",
             Screen::About => "about",
             Screen::Apps => "apps",
+            Screen::Switcher => "switcher",
         }
     }
 
@@ -108,14 +124,18 @@ impl Screen {
         match text {
             "1" | "dash" | "dashboard" | "home" => Some(Screen::Dashboard),
             "2" | "tasks" | "ps" => Some(Screen::Tasks),
-            "3" | "ctrl" | "control" | "settings" => Some(Screen::Control),
+            "3" | "ctrl" | "control" => Some(Screen::Control),
             "4" | "wifi" | "net" | "network" => Some(Screen::Wifi),
             "5" | "bt" | "ble" | "bluetooth" => Some(Screen::Bluetooth),
             "6" | "theme" | "dark" | "light" => Some(Screen::Theme),
             "7" | "lang" | "language" => Some(Screen::Language),
             "8" | "map" | "maps" | "nav" => Some(Screen::Maps),
-            "9" | "about" | "info" => Some(Screen::About),
-            "10" | "apps" | "launcher" => Some(Screen::Apps),
+            "9" | "alarm" | "clock" => Some(Screen::Alarm),
+            "10" | "settings" | "prefs" => Some(Screen::Settings),
+            "11" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
+            "12" | "about" | "info" => Some(Screen::About),
+            "13" | "apps" | "launcher" => Some(Screen::Apps),
+            "14" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
             _ => None,
         }
     }
@@ -152,6 +172,11 @@ struct UiState {
     wifi_scroll: i32,
     tasks_scroll: i32,
     ble_scroll: i32,
+    apps_scroll: i32,
+    settings_scroll: i32,
+    switcher_scroll: i32,
+    recent_apps: [Screen; 8],
+    recent_len: usize,
     ble_enabled: bool,
     ble_discoverable: bool,
     ble_scanned: bool,
@@ -162,7 +187,7 @@ struct UiState {
 impl UiState {
     const fn new() -> Self {
         Self {
-            screen: Screen::Dashboard,
+            screen: Screen::Apps,
             enabled: true,
             dirty: true,
             width: 480,
@@ -192,6 +217,11 @@ impl UiState {
             wifi_scroll: 0,
             tasks_scroll: 0,
             ble_scroll: 0,
+            apps_scroll: 0,
+            settings_scroll: 0,
+            switcher_scroll: 0,
+            recent_apps: [Screen::Dashboard; 8],
+            recent_len: 0,
             ble_enabled: false,
             ble_discoverable: false,
             ble_scanned: false,
@@ -214,11 +244,11 @@ pub(self) fn show_toast(msg: &str) {
 }
 
 pub(self) static STATE: Mutex<UiState> = Mutex::new(UiState::new());
-static MIRROR_FRAME: Mutex<(usize, usize, [u8; 120 * 120])> =
-    Mutex::new((0, 0, [0u8; 120 * 120]));
+static MIRROR_FRAME: Mutex<(usize, usize, alloc::vec::Vec<u16>)> =
+    Mutex::new((0, 0, alloc::vec::Vec::new()));
 
-/// RLE-encode the latest 120x120 RGB332 frame directly from static memory (zero stack buffer).
-pub fn encode_frame_rle_rgb332(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) {
+/// RLE-encode the latest 240x240 RGB565 frame (`[count, lo, hi]` triples) from PSRAM.
+pub fn encode_frame_rle_rgb565(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) {
     MIRROR_FRAME.with(|m| {
         let w = m.0;
         let h = m.1;
@@ -231,11 +261,20 @@ pub fn encode_frame_rle_rgb332(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) 
                 cnt += 1;
             }
             rle.push(cnt);
-            rle.push(val);
+            rle.push((val & 0xFF) as u8);
+            rle.push((val >> 8) as u8);
             i += cnt as usize;
         }
         (w, h)
     })
+}
+
+#[inline]
+fn rgb565_luma(px: u16) -> u16 {
+    let r = (px >> 11) & 0x1F;
+    let g = (px >> 5) & 0x3F;
+    let b = px & 0x1F;
+    (r << 2) + (g << 2) + (b << 1)
 }
 
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
@@ -291,12 +330,100 @@ pub fn prev_screen() {
     });
 }
 
-/// Jump to a specific screen.
+/// Jump to a specific screen and track open apps in MRU background stack.
 pub fn set_screen(screen: Screen) {
     STATE.with(|state| {
         state.screen = screen;
+        if screen != Screen::Apps && screen != Screen::Switcher {
+            // Move `screen` to the front of `recent_apps` (Most Recently Used).
+            let mut pos = None;
+            for i in 0..state.recent_len {
+                if state.recent_apps[i] == screen {
+                    pos = Some(i);
+                    break;
+                }
+            }
+            if let Some(idx) = pos {
+                for i in (1..=idx).rev() {
+                    state.recent_apps[i] = state.recent_apps[i - 1];
+                }
+                state.recent_apps[0] = screen;
+            } else {
+                let new_len = (state.recent_len + 1).min(state.recent_apps.len());
+                for i in (1..new_len).rev() {
+                    state.recent_apps[i] = state.recent_apps[i - 1];
+                }
+                state.recent_apps[0] = screen;
+                state.recent_len = new_len;
+            }
+        }
+        if screen == Screen::Switcher {
+            state.switcher_scroll = 0;
+        }
         state.dirty = true;
     });
+}
+
+/// Close an app from background, freeing its cached resources.
+pub fn close_app(screen: Screen) {
+    match screen {
+        Screen::Maps => apps::maps::close_app(),
+        Screen::Alarm => apps::alarm::stop_ringing(),
+        Screen::Wifi => STATE.with(|s| {
+            s.wifi_kb_open = false;
+            s.wifi_scroll = 0;
+        }),
+        Screen::Bluetooth => STATE.with(|s| s.ble_scroll = 0),
+        Screen::Tasks => STATE.with(|s| s.tasks_scroll = 0),
+        Screen::Settings => STATE.with(|s| s.settings_scroll = 0),
+        _ => {}
+    }
+
+    let (width, height, rem) = STATE.with(|s| {
+        let mut idx = None;
+        for i in 0..s.recent_len {
+            if s.recent_apps[i] == screen {
+                idx = Some(i);
+                break;
+            }
+        }
+        if let Some(pos) = idx {
+            for i in pos..s.recent_len.saturating_sub(1) {
+                s.recent_apps[i] = s.recent_apps[i + 1];
+            }
+            s.recent_len = s.recent_len.saturating_sub(1);
+        }
+        let max_s = apps::switcher::max_scroll(s.width as i32, s.height as i32, s.recent_len);
+        s.switcher_scroll = s.switcher_scroll.clamp(0, max_s);
+        s.dirty = true;
+        (s.width, s.height, s.recent_len)
+    });
+    let _ = (width, height);
+    crate::kprintln!("os: closed background app '{}' (remaining={})", screen.name(), rem);
+    let mut msg = canvas::FmtBuf::<32>::new();
+    let _ = core::fmt::Write::write_fmt(&mut msg, format_args!("Closed {}", screen.name()));
+    show_toast(msg.as_str());
+}
+
+/// Close all background apps and free cached resources.
+pub fn close_all_apps() {
+    let (list, len) = STATE.with(|s| (s.recent_apps, s.recent_len));
+    for i in 0..len {
+        let scr = list[i];
+        match scr {
+            Screen::Maps => apps::maps::close_app(),
+            Screen::Alarm => apps::alarm::stop_ringing(),
+            _ => {}
+        }
+    }
+    STATE.with(|s| {
+        s.recent_len = 0;
+        s.switcher_scroll = 0;
+        s.wifi_kb_open = false;
+        s.dirty = true;
+    });
+    crate::kprintln!("os: closed all background apps");
+    show_toast("Closed all apps");
 }
 
 /// Request an immediate GUI redraw on the next tick.
@@ -564,26 +691,87 @@ impl GestureTracker {
             return false;
         }
 
-        let top_bar_zone = self.start_y < 88;
-        let home_bar_zone = self.start_y >= height as i32 - 96;
+        let top_bar_zone = self.start_y < 54;
+        let home_bar_zone = self.start_y >= height as i32 - 64;
+        let left_edge_zone = self.start_x < 36;
 
-        // Priority 0: Swipe down from top Status Bar opens slide-down Control Center.
-        if top_bar_zone && dy >= 36 && dy.abs() * 3 >= dx.abs() * 2 {
+        // Priority 0: Swipe down from top Status Bar / Dynamic Island opens iOS Control Center.
+        if top_bar_zone && dy >= 32 && dy.abs() * 3 >= dx.abs() * 2 {
             STATE.with(|s| s.control_shade = true);
             self.triggered = true;
             return true;
         }
 
-        // Priority 1: Bottom-edge Home Bar swipe up ALWAYS opens Apps / returns to Dashboard.
-        if home_bar_zone && dy <= -32 && dy.abs() * 3 >= dx.abs() * 2 {
+        // Priority 1: Bottom-edge iOS Home Indicator swipe up:
+        // - From SpringBoard Home -> opens iPhone App Switcher (recent background apps)
+        // - Long swipe up (dy <= -120) from any app -> opens App Switcher
+        // - Short/medium swipe up from any app -> returns to SpringBoard Home
+        if home_bar_zone && dy <= -28 && dy.abs() * 3 >= dx.abs() * 2 {
             let current = STATE.with(|state| state.screen);
-            set_screen(if current == Screen::Apps {
-                Screen::Dashboard
+            if current == Screen::Apps || (current != Screen::Switcher && dy <= -120) {
+                set_screen(Screen::Switcher);
             } else {
-                Screen::Apps
-            });
+                set_screen(Screen::Apps);
+            }
             self.triggered = true;
             return true;
+        }
+
+        // Priority 1a: In App Switcher, swipe UP on a card closes that app from background,
+        // and horizontal swipe scrolls between open app cards.
+        if STATE.with(|s| s.screen == Screen::Switcher) {
+            if !home_bar_zone && dy <= -40 && dy.abs() > dx.abs() {
+                let (recent, len, scroll) = STATE.with(|s| (s.recent_apps, s.recent_len, s.switcher_scroll));
+                if apps::switcher::try_swipe_close(
+                    self.start_x,
+                    self.start_y,
+                    width as i32,
+                    height as i32,
+                    &recent[..len],
+                    scroll,
+                ) {
+                    self.triggered = true;
+                    return true;
+                }
+            }
+            if dx.abs() >= 24 && dx.abs() > dy.abs() {
+                let (len, cur_scroll) = STATE.with(|s| (s.recent_len, s.switcher_scroll));
+                let max_s = apps::switcher::max_scroll(width as i32, height as i32, len);
+                if max_s > 0 {
+                    let l = apps::switcher::geometry(width as i32, height as i32);
+                    let step = l.card_w + l.gap;
+                    let next = if dx < 0 {
+                        (cur_scroll + step).min(max_s)
+                    } else {
+                        (cur_scroll - step).max(0)
+                    };
+                    STATE.with(|s| s.switcher_scroll = next);
+                    self.triggered = true;
+                    return true;
+                }
+            }
+        }
+
+        // Priority 1b: Left-edge iOS Back Swipe pops hierarchically (Sub-settings -> Settings -> Home).
+        if left_edge_zone && dx >= 36 && dx.abs() > dy.abs() {
+            let current = STATE.with(|state| state.screen);
+            let parent = match current {
+                Screen::Wifi
+                | Screen::Bluetooth
+                | Screen::TimeSettings
+                | Screen::Control
+                | Screen::Theme
+                | Screen::Language
+                | Screen::Tasks
+                | Screen::About => Screen::Settings,
+                Screen::Apps => Screen::Apps,
+                _ => Screen::Apps,
+            };
+            if parent != current {
+                set_screen(parent);
+                self.triggered = true;
+                return true;
+            }
         }
 
         // Priority 2: Drag-scroll inside a scrollable list (only when clearly vertical and above Home Bar).
@@ -596,23 +784,18 @@ impl GestureTracker {
             return true;
         }
 
-        // Priority 3: Swipe up from lower half on non-scrolling screens opens Apps / Dashboard.
+        // Priority 3: Swipe up from lower half on non-scrolling screens returns to SpringBoard Home.
         if self.start_y >= height as i32 / 2 && dy <= -SWIPE_THRESHOLD && dy.abs() > dx.abs() {
-            let current = STATE.with(|state| state.screen);
-            set_screen(if current == Screen::Apps {
-                Screen::Dashboard
-            } else {
-                Screen::Apps
-            });
+            set_screen(Screen::Apps);
             self.triggered = true;
             return true;
         }
 
-        // Priority 4: Swipe down on Apps screen returns to Dashboard.
+        // Priority 4: Swipe down on SpringBoard opens Control Center.
         if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() {
             let current = STATE.with(|state| state.screen);
             if current == Screen::Apps {
-                set_screen(Screen::Dashboard);
+                STATE.with(|s| s.control_shade = true);
                 self.triggered = true;
                 return true;
             }
@@ -709,22 +892,44 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     screens::draw(&mut canvas, &frame);
                 }
 
-                let step = if width >= 480 { 4 } else if width >= 240 { 2 } else { 1 };
-                let mw = (width / step).min(120);
-                let mh = (height / step).min(120);
+                let step = if width >= 720 { 3 } else if width >= 360 { 2 } else { 1 };
+                let mw = (width / step).min(240);
+                let mh = (height / step).min(240);
                 MIRROR_FRAME.with(|m| {
                     m.0 = mw;
                     m.1 = mh;
+                    let total = mw * mh;
+                    if m.2.len() != total {
+                        m.2.resize(total, 0);
+                    }
                     let mut idx = 0usize;
+                    let dark_mode = theme::mode() == theme::ThemeMode::Dark;
                     for dy in 0..mh {
-                        let row = (dy * step) * width;
+                        let y0 = dy * step;
+                        let row0 = y0 * width;
+                        let row1 = (y0 + 1).min(height - 1) * width;
                         for dx in 0..mw {
-                            let px = buffer[row + dx * step];
-                            // Convert RGB565 -> RGB332 (RRRGGGBB)
-                            let r3 = ((px >> 13) & 0x07) as u8;
-                            let g3 = ((px >> 8) & 0x07) as u8;
-                            let b2 = ((px >> 3) & 0x03) as u8;
-                            m.2[idx] = (r3 << 5) | (g3 << 2) | b2;
+                            let x0 = dx * step;
+                            let x1 = (x0 + 1).min(width - 1);
+                            let p0 = buffer[row0 + x0];
+                            if step == 1 {
+                                m.2[idx] = p0;
+                            } else {
+                                // Text-preserving 2x2 pick: keep sharp 1px glyph strokes intact.
+                                let p1 = buffer[row0 + x1];
+                                let p2 = buffer[row1 + x0];
+                                let p3 = buffer[row1 + x1];
+                                let mut best = p0;
+                                let mut best_luma = rgb565_luma(p0);
+                                for p in [p1, p2, p3] {
+                                    let l = rgb565_luma(p);
+                                    if (dark_mode && l > best_luma) || (!dark_mode && l < best_luma) {
+                                        best = p;
+                                        best_luma = l;
+                                    }
+                                }
+                                m.2[idx] = best;
+                            }
                             idx += 1;
                         }
                     }
@@ -781,6 +986,11 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_scroll,
         tasks_scroll,
         ble_scroll,
+        apps_scroll,
+        settings_scroll,
+        switcher_scroll,
+        recent_apps,
+        recent_len,
         ble_enabled,
         ble_discoverable,
         ble_scanned,
@@ -828,6 +1038,11 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.wifi_scroll,
             state.tasks_scroll,
             state.ble_scroll,
+            state.apps_scroll,
+            state.settings_scroll,
+            state.switcher_scroll,
+            state.recent_apps,
+            state.recent_len,
             state.ble_enabled,
             state.ble_discoverable,
             state.ble_scanned,
@@ -872,6 +1087,11 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_scroll,
         tasks_scroll,
         ble_scroll,
+        apps_scroll,
+        settings_scroll,
+        switcher_scroll,
+        recent_apps,
+        recent_len,
         ble_enabled,
         ble_discoverable,
         ble_scanned,
@@ -886,22 +1106,49 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
-    let footer_y = height as i32 - 40;
+    let footer_y = height as i32 - screens::FOOTER - 6;
     let current = STATE.with(|state| state.screen);
 
     if y >= footer_y {
-        let dot_start = width as i32 - 20 - Screen::ALL.len() as i32 * 20;
-        if x >= dot_start {
-            let index = ((x - dot_start) / 20) as usize;
-            if let Some(screen) = Screen::ALL.get(index) {
-                set_screen(*screen);
+        if width >= 640 {
+            let step = screens::footer_dot_step(width as i32);
+            let dot_start = width as i32 - screens::MARGIN - Screen::ALL.len() as i32 * step;
+            if x >= dot_start {
+                let index = ((x - dot_start) / step) as usize;
+                if let Some(screen) = Screen::ALL.get(index) {
+                    set_screen(*screen);
+                }
+                return;
             }
-        } else {
-            next_screen();
         }
+        // Tapping the iPhone Home Indicator returns cleanly to SpringBoard Home.
+        set_screen(Screen::Apps);
         return;
     }
 
+    if apps::alarm::on_overlay_touch(x, y, width as i32) {
+        return;
+    }
+
+    // Tapping the top Dynamic Island toggles iPhone App Switcher from any screen.
+    if y < screens::TOP_BAR && x >= (width as i32 / 2 - 70) && x <= (width as i32 / 2 + 70) {
+        set_screen(if current == Screen::Switcher {
+            Screen::Apps
+        } else {
+            Screen::Switcher
+        });
+        return;
+    }
+
+    let (apps_scroll, settings_scroll, switcher_scroll, recent_apps, recent_len) = STATE.with(|s| {
+        (
+            s.apps_scroll,
+            s.settings_scroll,
+            s.switcher_scroll,
+            s.recent_apps,
+            s.recent_len,
+        )
+    });
     match current {
         Screen::Dashboard => apps::dashboard::on_touch(x, y, width as i32, height as i32),
         Screen::Tasks => apps::tasks::on_touch(x, y, width as i32, height as i32),
@@ -911,7 +1158,18 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         Screen::Theme => apps::theme_app::on_touch(x, y, width as i32, height as i32),
         Screen::Language => apps::language::on_touch(x, y, width as i32, height as i32),
         Screen::Maps => apps::maps::on_touch(x, y, width as i32, height as i32),
-        Screen::Apps => apps::launcher::on_touch(x, y, width as i32, height as i32),
+        Screen::Alarm => apps::alarm::on_touch(x, y, width as i32, height as i32),
+        Screen::Settings => apps::settings::on_touch(x, y, width as i32, height as i32, settings_scroll),
+        Screen::TimeSettings => apps::time_settings::on_touch(x, y, width as i32, height as i32),
+        Screen::Apps => apps::launcher::on_touch(x, y, width as i32, height as i32, apps_scroll),
+        Screen::Switcher => apps::switcher::on_touch(
+            x,
+            y,
+            width as i32,
+            height as i32,
+            &recent_apps[..recent_len],
+            switcher_scroll,
+        ),
         Screen::About => {}
     }
 }
@@ -996,6 +1254,35 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             }
             STATE.with(|s| {
                 s.ble_scroll = (s.ble_scroll - delta_y).clamp(0, metrics.max_scroll);
+            });
+            true
+        }
+        Screen::Apps => {
+            let list_rect = apps::launcher::list_rect(width, height);
+            if !in_rect(start_x, start_y, list_rect) {
+                return false;
+            }
+            let max_s = apps::launcher::max_scroll(width, height);
+            if max_s == 0 {
+                return false;
+            }
+            STATE.with(|s| {
+                s.apps_scroll = (s.apps_scroll - delta_y).clamp(0, max_s);
+            });
+            true
+        }
+        Screen::Settings => {
+            let list_rect = apps::settings::list_rect(width, height);
+            if !in_rect(start_x, start_y, list_rect) {
+                return false;
+            }
+            let rh = apps::settings::row_height(height);
+            let metrics = components::scroll_list_metrics(list_rect.3, apps::settings::ITEM_COUNT, rh, 6);
+            if metrics.max_scroll == 0 {
+                return false;
+            }
+            STATE.with(|s| {
+                s.settings_scroll = (s.settings_scroll - delta_y).clamp(0, metrics.max_scroll);
             });
             true
         }

@@ -1,4 +1,4 @@
-//! Dashboard app: system overview, memory sparkline, scheduler, devices & console mirror.
+//! Responsive System Dashboard: adapts cleanly across 320x240, 480x320, 480x480, 800x480, and 1024x600.
 
 use core::fmt::Write;
 
@@ -13,106 +13,188 @@ use super::super::theme;
 use super::super::{Screen, set_screen};
 use super::{heap_percent, kib};
 
-pub fn draw(canvas: &mut Canvas, frame: &Frame) {
-    let top = TOP_BAR + 12;
-    let gap = 10;
-    let avail_w = canvas.width() - 2 * MARGIN;
+struct Layout {
+    clock_net: (i32, i32, i32, i32),
+    memory: (i32, i32, i32, i32),
+    scheduler: (i32, i32, i32, i32),
+    devices: (i32, i32, i32, i32),
+    console: Option<(i32, i32, i32, i32)>,
+}
 
-    if canvas.width() < 640 {
-        let card_w = (avail_w - gap) / 2;
-        let card_h = 112;
-        system_card(canvas, MARGIN, top, card_w, card_h, frame);
-        memory_card(canvas, MARGIN + card_w + gap, top, card_w, card_h, frame);
-        scheduler_card(canvas, MARGIN, top + card_h + gap, card_w, card_h, frame);
-        devices_card(
-            canvas,
-            MARGIN + card_w + gap,
-            top + card_h + gap,
-            card_w,
-            card_h,
-            frame,
-        );
-        let console_y = top + 2 * (card_h + gap);
-        let console_h = (canvas.height() - FOOTER - 10 - console_y).max(80);
-        console_card(canvas, MARGIN, console_y, avail_w, console_h, frame);
+fn geometry(width: i32, height: i32) -> Layout {
+    let top = TOP_BAR + 8;
+    let gap = if width < 400 { 6 } else { 8 };
+    let avail_w = (width - 2 * MARGIN).max(160);
+    let avail_h = (height - FOOTER - top - 6).max(120);
+
+    // Wide displays (>= 640px, e.g. 800x480, 1024x600): 4 cards across top + full-width console below.
+    if width >= 640 {
+        let card_w = (avail_w - 3 * gap) / 4;
+        let show_console = avail_h >= 240;
+        let card_h = if show_console {
+            (avail_h * 52 / 100).clamp(140, 210)
+        } else {
+            avail_h
+        };
+        let c0 = (MARGIN, top, card_w, card_h);
+        let c1 = (MARGIN + card_w + gap, top, card_w, card_h);
+        let c2 = (MARGIN + 2 * (card_w + gap), top, card_w, card_h);
+        let c3 = (MARGIN + 3 * (card_w + gap), top, avail_w - 3 * (card_w + gap), card_h);
+        let console = if show_console {
+            let cy = top + card_h + gap;
+            let ch = (avail_h - card_h - gap).max(70);
+            Some((MARGIN, cy, avail_w, ch))
+        } else {
+            None
+        };
+        return Layout {
+            clock_net: c0,
+            memory: c1,
+            scheduler: c2,
+            devices: c3,
+            console,
+        };
+    }
+
+    // Medium / Square / Compact displays (< 640px, e.g. 480x480, 480x320, 320x240):
+    // 2x2 widget grid + optional console below when height allows.
+    let card_w = (avail_w - gap) / 2;
+    let right_w = avail_w - card_w - gap;
+    let show_console = avail_h >= 300;
+    let card_h = if show_console {
+        (avail_h * 34 / 100).clamp(96, 146)
     } else {
-        let card_w = (avail_w - 3 * 12) / 4;
-        let card_h = if canvas.height() >= 560 { 196 } else { 158 };
-        system_card(canvas, MARGIN, top, card_w, card_h, frame);
-        memory_card(canvas, MARGIN + card_w + 12, top, card_w, card_h, frame);
-        scheduler_card(canvas, MARGIN + 2 * (card_w + 12), top, card_w, card_h, frame);
-        devices_card(canvas, MARGIN + 3 * (card_w + 12), top, card_w, card_h, frame);
+        (avail_h - gap) / 2
+    };
+    let row2_y = top + card_h + gap;
+    let row2_h = if show_console {
+        card_h
+    } else {
+        (avail_h - card_h - gap).max(60)
+    };
 
-        let console_y = top + card_h + 12;
-        let console_h = canvas.height() - FOOTER - 12 - console_y;
-        console_card(canvas, MARGIN, console_y, avail_w, console_h, frame);
+    let console = if show_console {
+        let cy = row2_y + row2_h + gap;
+        let ch = (top + avail_h - cy).max(64);
+        Some((MARGIN, cy, avail_w, ch))
+    } else {
+        None
+    };
+
+    Layout {
+        clock_net: (MARGIN, top, card_w, card_h),
+        memory: (MARGIN + card_w + gap, top, right_w, card_h),
+        scheduler: (MARGIN, row2_y, card_w, row2_h),
+        devices: (MARGIN + card_w + gap, row2_y, right_w, row2_h),
+        console,
+    }
+}
+
+pub fn draw(canvas: &mut Canvas, frame: &Frame) {
+    let l = geometry(canvas.width(), canvas.height());
+    clock_net_card(canvas, l.clock_net, frame);
+    memory_card(canvas, l.memory, frame);
+    scheduler_card(canvas, l.scheduler, frame);
+    devices_card(canvas, l.devices, frame);
+    if let Some(c) = l.console {
+        console_card(canvas, c, frame);
     }
 }
 
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
-    let top = TOP_BAR + 12;
-    let avail_w = width - 40;
-    if width < 640 {
-        let card_w = (avail_w - 10) / 2;
-        let card_h = 112;
-        if super::super::in_rect(x, y, (20, top, card_w, card_h)) {
+    let l = geometry(width, height);
+    if super::super::in_rect(x, y, l.clock_net) {
+        set_screen(Screen::TimeSettings);
+    } else if super::super::in_rect(x, y, l.memory) || super::super::in_rect(x, y, l.scheduler) {
+        set_screen(Screen::Tasks);
+    } else if super::super::in_rect(x, y, l.devices) {
+        set_screen(Screen::Control);
+    } else if let Some(c) = l.console {
+        if super::super::in_rect(x, y, c) {
             set_screen(Screen::About);
-        } else if super::super::in_rect(x, y, (20 + card_w + 10, top, card_w, card_h))
-            || super::super::in_rect(x, y, (20, top + card_h + 10, card_w, card_h))
-        {
-            set_screen(Screen::Tasks);
-        } else if super::super::in_rect(x, y, (20 + card_w + 10, top + card_h + 10, card_w, card_h))
-        {
-            set_screen(Screen::Control);
-        }
-    } else {
-        let card_w = (avail_w - 36) / 4;
-        let card_h = if height >= 560 { 196 } else { 158 };
-        if super::super::in_rect(x, y, (20, top, card_w, card_h)) {
-            set_screen(Screen::About);
-        } else if super::super::in_rect(x, y, (20 + card_w + 12, top, card_w * 2 + 12, card_h)) {
-            set_screen(Screen::Tasks);
-        } else if super::super::in_rect(x, y, (20 + 3 * (card_w + 12), top, card_w, card_h)) {
-            set_screen(Screen::Control);
         }
     }
 }
 
-fn system_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
+fn clock_net_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
+    let (x, y, w, h) = rect;
     components::card(
         canvas,
         x,
         y,
         w,
         h,
-        "SYSTEM",
+        "SYSTEM & TIME",
         theme::accent(),
-        components::is_pressed(frame.press_pos, (x, y, w, h), 4),
+        components::is_pressed(frame.press_pos, rect, 4),
     );
 
-    let mut buffer = FmtBuf::<24>::new();
-    let mut row = y + 44;
+    let max_y = y + h - 10;
+    let mut row = y + 32;
 
-    components::info_row(canvas, x, w, row, "CHIP", BOARD.chip);
-    row += 24;
-    components::info_row(canvas, x, w, row, "BOARD", BOARD.short_name);
-    row += 24;
-    components::info_row(canvas, x, w, row, "CONSOLE", BOARD.console.as_str());
-    row += 24;
+    // Live clock big readout
+    let mut clk = FmtBuf::<20>::new();
+    match time::wall_hms() {
+        Some((hh, mm, ss)) => {
+            if w >= 190 && time::use_24h() {
+                time::format_clock(&mut clk, hh, mm, Some(ss));
+            } else {
+                time::format_clock(&mut clk, hh, mm, None);
+            }
+        }
+        None => {
+            let s = frame.now_ms / 1000;
+            let _ = write!(clk, "{:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
+        }
+    }
+    let scale = if w >= 180 && h >= 120 { 2 } else { 1 };
+    canvas.text(x + 12, row, clk.as_str(), scale, theme::text());
+    row += if scale == 2 { 22 } else { 14 };
 
-    let _ = write!(buffer, "{} Hz", time::TICK_HZ);
-    components::info_row(canvas, x, w, row, "TICK", buffer.as_str());
-    row += 24;
+    let mut tz_buf = FmtBuf::<24>::new();
+    let _ = write!(
+        tz_buf,
+        "UTC{:+} | {}",
+        time::tz_offset_hours(),
+        if time::use_24h() { "24H" } else { "12H" }
+    );
+    if row + 10 <= max_y {
+        canvas.text(x + 12, row, tz_buf.as_str(), 1, theme::accent());
+        row += 16;
+    }
 
-    buffer.reset();
-    let _ = write!(buffer, "{} alive / {}", frame.alive, frame.tasks.len());
-    components::info_row(canvas, x, w, row, "TASKS", buffer.as_str());
-    row += 24;
+    if row + 12 <= max_y {
+        let mut ip_buf = FmtBuf::<24>::new();
+        #[cfg(feature = "drv-wifi-s3")]
+        {
+            if let Some(ip) = crate::drivers::net_s3::ip_addr() {
+                let _ = write!(ip_buf, "{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
+            } else {
+                let _ = write!(ip_buf, "Offline");
+            }
+        }
+        #[cfg(not(feature = "drv-wifi-s3"))]
+        {
+            let _ = write!(ip_buf, "Offline");
+        }
+        components::info_row(canvas, x, w, row, "IP", ip_buf.as_str());
+        row += 16;
+    }
 
-    components::info_row(canvas, x, w, row, "PLANES", "1");
+    if row + 12 <= max_y {
+        components::info_row(canvas, x, w, row, "CHIP", truncate(BOARD.chip, 12));
+        row += 16;
+    }
+
+    if row + 12 <= max_y {
+        let mut t_buf = FmtBuf::<16>::new();
+        let _ = write!(t_buf, "{}/{}", frame.alive, frame.tasks.len());
+        components::info_row(canvas, x, w, row, "TASKS", t_buf.as_str());
+    }
 }
 
-fn memory_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
+fn memory_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
+    let (x, y, w, h) = rect;
     components::card(
         canvas,
         x,
@@ -121,59 +203,62 @@ fn memory_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fram
         h,
         "MEMORY",
         theme::BLUE,
-        components::is_pressed(frame.press_pos, (x, y, w, h), 4),
+        components::is_pressed(frame.press_pos, rect, 4),
     );
 
+    let max_y = y + h - 10;
     let percent = heap_percent(&frame.heap);
-    let mut buffer = FmtBuf::<24>::new();
-    let _ = write!(buffer, "{}%", percent);
-    canvas.text(
-        x + 18,
-        y + 42,
-        buffer.as_str(),
-        3,
-        theme::level_color(percent),
-    );
-    canvas.text_right(x + w - 18, y + 48, "heap in use", 1, theme::text_faint());
+    let mut buf = FmtBuf::<24>::new();
+    let _ = write!(buf, "{}%", percent);
+    let pct_scale = if h >= 130 && w >= 170 { 3 } else { 2 };
+    canvas.text(x + 12, y + 32, buf.as_str(), pct_scale, theme::level_color(percent));
+    canvas.text_right(x + w - 12, y + 38, "SRAM", 1, theme::text_faint());
 
-    components::progress_bar(
-        canvas,
-        x + 18,
-        y + 92,
-        w - 36,
-        10,
-        percent.min(100) as u8,
-        theme::level_color(percent),
-    );
-
-    let mut row = y + 114;
-    buffer.reset();
-    kib(&mut buffer, frame.heap.used);
-    components::info_row(canvas, x, w, row, "USED", buffer.as_str());
-    row += 20;
-    buffer.reset();
-    kib(&mut buffer, frame.heap.free);
-    components::info_row(canvas, x, w, row, "FREE", buffer.as_str());
-    if h >= 190 {
-        row += 20;
-        buffer.reset();
-        kib(&mut buffer, frame.heap.peak_used);
-        components::info_row(canvas, x, w, row, "PEAK", buffer.as_str());
+    let bar_y = y + if pct_scale == 3 { 64 } else { 54 };
+    if bar_y + 10 <= max_y {
+        components::progress_bar(
+            canvas,
+            x + 12,
+            bar_y,
+            w - 24,
+            8,
+            percent.min(100) as u8,
+            theme::level_color(percent),
+        );
     }
 
-    let samples = &frame.history[..frame.history_len];
-    canvas.sparkline(
-        x + 18,
-        y + 158,
-        w - 36,
-        24,
-        samples,
-        theme::BLUE.shade(180),
-        theme::divider(),
-    );
+    let mut row = bar_y + 16;
+    if row + 12 <= max_y {
+        buf.reset();
+        kib(&mut buf, frame.heap.used);
+        components::info_row(canvas, x, w, row, "USED", buf.as_str());
+        row += 15;
+    }
+    if row + 12 <= max_y {
+        buf.reset();
+        kib(&mut buf, frame.heap.free);
+        components::info_row(canvas, x, w, row, "FREE", buf.as_str());
+        row += 15;
+    }
+
+    // Sparkline only when there is enough vertical room inside the card
+    let spark_h = (max_y - row - 4).min(26);
+    if spark_h >= 14 {
+        let samples = &frame.history[..frame.history_len];
+        canvas.sparkline(
+            x + 12,
+            row + 2,
+            w - 24,
+            spark_h,
+            samples,
+            theme::BLUE.shade(180),
+            theme::divider(),
+        );
+    }
 }
 
-fn scheduler_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
+fn scheduler_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
+    let (x, y, w, h) = rect;
     components::card(
         canvas,
         x,
@@ -182,35 +267,33 @@ fn scheduler_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &F
         h,
         "SCHEDULER",
         theme::VIOLET,
-        components::is_pressed(frame.press_pos, (x, y, w, h), 4),
+        components::is_pressed(frame.press_pos, rect, 4),
     );
 
-    canvas.text(x + 44, y + 44, "ID", 1, theme::text_faint());
-    canvas.text(x + 66, y + 44, "TASK", 1, theme::text_faint());
-    canvas.text_right(x + w - 18, y + 44, "POLLS", 1, theme::text_faint());
+    let max_y = y + h - 20;
+    let mut row = y + 32;
+    let name_chars = ((w - 84) / 6).clamp(6, 14) as usize;
 
-    let mut row = y + 62;
-    for task in frame.tasks.iter().take(5) {
-        let mut id = FmtBuf::<8>::new();
-        let _ = write!(id, "{}", task.id);
-        canvas.text_right(x + 56, row, id.as_str(), 1, theme::text_dim());
-
-        canvas.round_rect(x + 66, row + 3, 5, 5, 2, theme::state_color(task.state));
-        canvas.text(x + 78, row, truncate(task.name, 12), 1, theme::text());
+    for task in frame.tasks.iter() {
+        if row + 12 > max_y {
+            break;
+        }
+        canvas.round_rect(x + 12, row + 2, 5, 5, 2, theme::state_color(task.state));
+        canvas.text(x + 22, row, truncate(task.name, name_chars), 1, theme::text());
 
         let mut polls = FmtBuf::<12>::new();
         let _ = write!(polls, "{}", task.polls);
-        canvas.text_right(x + w - 18, row, polls.as_str(), 1, theme::text_dim());
-
-        row += 21;
+        canvas.text_right(x + w - 12, row, polls.as_str(), 1, theme::text_dim());
+        row += 16;
     }
 
-    let mut summary = FmtBuf::<32>::new();
-    let _ = write!(summary, "{} spawned | {} total", frame.spawned, frame.tasks.len());
-    canvas.text(x + 18, y + h - 24, summary.as_str(), 1, theme::text_faint());
+    let mut summary = FmtBuf::<28>::new();
+    let _ = write!(summary, "{} alive | {} total", frame.alive, frame.tasks.len());
+    canvas.text(x + 12, y + h - 16, summary.as_str(), 1, theme::text_faint());
 }
 
-fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
+fn devices_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
+    let (x, y, w, h) = rect;
     components::card(
         canvas,
         x,
@@ -218,117 +301,91 @@ fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fra
         w,
         h,
         "DEVICES",
-        theme::BLUE,
-        components::is_pressed(frame.press_pos, (x, y, w, h), 4),
+        theme::GREEN,
+        components::is_pressed(frame.press_pos, rect, 4),
     );
-    let speaker = if frame.audio_vol.is_some() {
-        "READY"
+
+    #[cfg(feature = "drv-wifi-s3")]
+    let wifi_txt = if crate::drivers::wifi_s3::connect_status()
+        == crate::drivers::wifi_s3::ConnectStatus::Connected
+    {
+        "ONLINE"
+    } else if frame.wifi_enabled {
+        "ON"
     } else {
-        "NO DRIVER"
+        "OFF"
     };
+    #[cfg(not(feature = "drv-wifi-s3"))]
+    let wifi_txt = "OFF";
+
+    let mut bri = FmtBuf::<8>::new();
+    let _ = write!(bri, "{}%", frame.brightness);
+
+    let mut vol = FmtBuf::<8>::new();
+    if let Some(v) = frame.audio_vol {
+        let _ = write!(vol, "{}%", v);
+    } else {
+        let _ = write!(vol, "OFF");
+    }
+
     #[cfg(feature = "drv-audio-es7210")]
-    let mic = if crate::drivers::es7210::is_ready() {
+    let mic_txt = if crate::drivers::es7210::is_ready() {
         "READY"
     } else {
-        "NO DRIVER"
+        "OFF"
     };
     #[cfg(not(feature = "drv-audio-es7210"))]
-    let mic = if frame.audio_vol.is_some() && cfg!(feature = "chip-esp32p4") {
-        "READY"
-    } else {
-        "NO DRIVER"
-    };
-    let rows = [
-        (
-            "TOUCH",
-            if frame.touch_ready {
-                "READY"
-            } else {
-                "NO INPUT"
-            },
-        ),
-        ("SPEAKER", speaker),
-        ("MICROPHONE", mic),
-        (
-            "DISPLAY",
-            if cfg!(feature = "has-display") {
-                "READY"
-            } else {
-                "NONE"
-            },
-        ),
-        (
-            "IO EXP",
-            if cfg!(any(feature = "drv-tca9554", feature = "drv-ch422g")) {
-                "READY"
-            } else {
-                "NONE"
-            },
-        ),
-        (
-            "WI-FI",
-            if cfg!(feature = "drv-wifi-s3") || cfg!(feature = "chip-esp32p4") {
-                if frame.wifi_enabled {
-                    "READY"
-                } else {
-                    "OFF"
-                }
-            } else if frame.wifi_enabled {
-                "ON (NO DRV)"
-            } else {
-                "OFF"
-            },
-        ),
-        (
-            "BLUETOOTH",
-            if frame.ble_enabled {
-                if cfg!(feature = "chip-esp32p4") {
-                    "READY"
-                } else {
-                    "ON (NO DRV)"
-                }
-            } else {
-                "OFF"
-            },
-        ),
+    let mic_txt = "OFF";
+
+    let rows: [(&str, &str); 6] = [
+        ("TOUCH", if frame.touch_ready { "READY" } else { "NONE" }),
+        ("WI-FI", wifi_txt),
+        ("BLE", if frame.ble_enabled { "READY" } else { "OFF" }),
+        ("AUDIO", vol.as_str()),
+        ("LIGHT", bri.as_str()),
+        ("MIC", mic_txt),
     ];
 
-    let max_rows = ((h - 44) / 18).max(0) as usize;
-    let mut row_y = y + 36;
-    for (label, value) in rows.into_iter().take(max_rows) {
-        canvas.text(x + 14, row_y, label, 1, theme::text_faint());
-        let color = if value == "READY" {
-            theme::GREEN
-        } else {
-            theme::AMBER
-        };
-        canvas.text_right(x + w - 12, row_y, value, 1, color);
-        row_y += 18;
+    let max_y = y + h - 10;
+    let mut row = y + 32;
+    let step = if h >= 140 { 20 } else { 16 };
+    for (k, v) in rows {
+        if row + 10 > max_y {
+            break;
+        }
+        components::info_row(canvas, x, w, row, k, v);
+        row += step;
     }
 }
 
-fn console_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
-    components::card(canvas, x, y, w, h, "CONSOLE", theme::GREEN, false);
-    canvas.text_right(x + w - 18, y + 14, "serial mirror", 1, theme::text_faint());
+fn console_card(canvas: &mut Canvas, rect: (i32, i32, i32, i32), frame: &Frame) {
+    let (x, y, w, h) = rect;
+    components::card(
+        canvas,
+        x,
+        y,
+        w,
+        h,
+        "CONSOLE",
+        theme::AMBER,
+        components::is_pressed(frame.press_pos, rect, 4),
+    );
 
-    let line_height = 14;
-    let visible = ((h - 48) / line_height) as usize;
-    let max_chars = ((w - 36) / 8) as usize;
+    let line_h = 13;
+    let top_y = y + 30;
+    let max_lines = ((h - 38) / line_h).max(1) as usize;
+    let max_chars = ((w - 28) / 6).max(20) as usize;
 
-    log::with_recent(visible, |lines| {
-        let mut line_y = y + 40;
-        let mut end_x = x + 18;
-
-        for (index, line) in lines.iter().enumerate() {
-            let text = core::str::from_utf8(line).unwrap_or("<binary>");
-            let newest = index + 1 == lines.len();
-            let color = if newest { theme::text() } else { theme::text_dim() };
-            end_x = canvas.text(x + 18, line_y, truncate(text, max_chars), 1, color);
-            line_y += line_height;
-        }
-
-        if end_x < x + w - 24 && (frame.now_ms / 500) % 2 == 0 {
-            canvas.fill_rect(end_x + 2, line_y - line_height + 1, 6, 8, theme::accent());
+    log::with_recent(max_lines, |lines| {
+        let mut row = top_y;
+        for line in lines {
+            if row + 10 > y + h - 6 {
+                break;
+            }
+            if let Ok(text) = core::str::from_utf8(line) {
+                canvas.text(x + 12, row, truncate(text, max_chars), 1, theme::text_dim());
+            }
+            row += line_h;
         }
     });
 }

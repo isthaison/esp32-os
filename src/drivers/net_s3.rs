@@ -140,6 +140,11 @@ pub fn request_http_get(host: &str, port: u16, path: &str) -> bool {
     queue_request(host, port, path, false, None)
 }
 
+/// Sync real UTC time from Google's HTTP Date header (`clients3.google.com/generate_204`).
+pub fn request_time_sync() -> bool {
+    queue_request("clients3.google.com", 80, "/generate_204", false, None)
+}
+
 /// Queue an asynchronous HTTPS (TLS 1.3) POST request.
 pub fn request_https_post(
     host: &str,
@@ -271,6 +276,10 @@ async fn net_task(mut phy: WifiPhy) {
                             octets[2],
                             octets[3]
                         );
+                        // Auto-sync real-time UTC clock from Internet server on first DHCP lease.
+                        if !crate::kernel::time::is_wall_synced() {
+                            let _ = request_time_sync();
+                        }
                         #[cfg(feature = "has-display")]
                         crate::gui::mark_dirty();
                     }
@@ -461,9 +470,53 @@ async fn net_task(mut phy: WifiPhy) {
 
 fn strip_http_headers(raw: &[u8]) -> Vec<u8> {
     if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+        sync_clock_from_http_headers(&raw[..pos]);
         raw[pos + 4..].to_vec()
     } else {
         raw.to_vec()
+    }
+}
+
+/// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync UTC wall clock.
+fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
+    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
+        return;
+    };
+    for line in hdr.lines() {
+        let trimmed = line.trim();
+        let rest = if let Some(r) = trimmed.strip_prefix("Date:") {
+            r
+        } else if let Some(r) = trimmed.strip_prefix("date:") {
+            r
+        } else {
+            continue;
+        };
+        // Find HH:MM:SS token inside e.g. "Thu, 10 Dec 2026 07:17:43 GMT"
+        for tok in rest.split_whitespace() {
+            let b = tok.as_bytes();
+            if b.len() == 8 && b[2] == b':' && b[5] == b':' {
+                let d = |i: usize| b[i].wrapping_sub(b'0');
+                if d(0) <= 9 && d(1) <= 9 && d(3) <= 9 && d(4) <= 9 && d(6) <= 9 && d(7) <= 9 {
+                    let hh = d(0) * 10 + d(1);
+                    let mm = d(3) * 10 + d(4);
+                    let ss = d(6) * 10 + d(7);
+                    if hh < 24 && mm < 60 && ss < 60 {
+                        let first_sync = !crate::kernel::time::is_wall_synced();
+                        crate::kernel::time::set_utc_hms(hh, mm, ss);
+                        if first_sync {
+                            let tz = crate::kernel::time::tz_offset_hours();
+                            if let Some((lh, lm, ls)) = crate::kernel::time::wall_hms() {
+                                crate::kprintln!(
+                                    "time: synced from server {:02}:{:02}:{:02} UTC -> {:02}:{:02}:{:02} (UTC{:+})",
+                                    hh, mm, ss, lh, lm, ls, tz
+                                );
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+        }
     }
 }
 

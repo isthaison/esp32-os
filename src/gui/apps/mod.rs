@@ -4,14 +4,18 @@
 //! handlers so new apps can be added without growing a monolith.
 
 pub mod about;
+pub mod alarm;
 pub mod bluetooth;
 pub mod control;
 pub mod dashboard;
 pub mod language;
 pub mod launcher;
 pub mod maps;
+pub mod settings;
+pub mod switcher;
 pub mod tasks;
 pub mod theme_app;
+pub mod time_settings;
 pub mod wifi;
 
 use super::Screen;
@@ -31,8 +35,12 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::Theme => theme_app::draw(canvas, frame),
         Screen::Language => language::draw(canvas, frame),
         Screen::Maps => maps::draw(canvas, frame),
+        Screen::Alarm => alarm::draw(canvas, frame),
+        Screen::Settings => settings::draw(canvas, frame),
+        Screen::TimeSettings => time_settings::draw(canvas, frame),
         Screen::About => about::draw(canvas, frame),
         Screen::Apps => launcher::draw(canvas, frame),
+        Screen::Switcher => switcher::draw(canvas, frame),
     }
 }
 

@@ -1,18 +1,34 @@
-//! Board profiles.
+//! Board profiles and per-board hardware bring-up.
 //!
-//! The kernel itself is board-agnostic; everything that differs between boards
-//! lives here: which console to use, which pins carry UART0, and what the
-//! board's LED/button/flash/PSRAM configuration looks like.
+//! Each supported board lives in its own module under `src/boards/`:
+//! - `espressif_s3_devkitc_1`
+//! - `waveshare_s3_lcd_4_3`
+//! - `espressif_s3_lcd_ev_v1_5`
+//! - `espressif_p4_function_ev`
 //!
-//! Boards are selected at build time with Cargo features:
-//!
-//! ```text
-//! cargo build-s3   # --features board-s3-devkitc-1
-//! cargo build-p4   # --features board-p4-function-ev
-//! ```
-//!
-//! Each board feature also enables the matching chip feature, so enabling two
-//! boards (or two chips) is rejected with a compile error in `main.rs`.
+//! Adding a new board from any manufacturer only requires:
+//! 1. Adding a feature in `Cargo.toml` that enables its chip + `drv-*` capabilities.
+//! 2. Creating a new file in `src/boards/` with `pub const BOARD: Board` and `bring_up`.
+
+#[cfg(feature = "board-s3-devkitc-1")]
+mod espressif_s3_devkitc_1;
+#[cfg(feature = "board-s3-devkitc-1")]
+pub use espressif_s3_devkitc_1::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-waveshare-s3-lcd-4-3")]
+mod waveshare_s3_lcd_4_3;
+#[cfg(feature = "board-waveshare-s3-lcd-4-3")]
+pub use waveshare_s3_lcd_4_3::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-s3-lcd-ev-v1-5")]
+mod espressif_s3_lcd_ev_v1_5;
+#[cfg(feature = "board-s3-lcd-ev-v1-5")]
+pub use espressif_s3_lcd_ev_v1_5::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-p4-function-ev")]
+mod espressif_p4_function_ev;
+#[cfg(feature = "board-p4-function-ev")]
+pub use espressif_p4_function_ev::{BOARD, bring_up_board};
 
 /// Which serial peripheral carries the console.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,7 +68,7 @@ pub struct DisplayProfile {
     pub reset: u8,
 }
 
-/// 16-bit RGB565 parallel LCD wired to `LCD_CAM` (e.g. Waveshare ESP32-S3-Touch-LCD-4.3).
+/// 16-bit RGB565 parallel LCD wired to `LCD_CAM` (ESP32-S3).
 #[cfg(feature = "chip-esp32s3")]
 #[derive(Clone, Copy)]
 pub struct RgbDisplayProfile {
@@ -85,7 +101,7 @@ pub struct TouchProfile {
 }
 
 /// Onboard ES8311 I2S audio codec + speaker PA.
-#[cfg(feature = "chip-esp32p4")]
+#[cfg(feature = "drv-audio-es8311")]
 #[derive(Clone, Copy)]
 pub struct AudioProfile {
     /// 7-bit I2C address of the ES8311 codec (0x18).
@@ -151,7 +167,7 @@ pub struct Board {
     pub rgb_display: Option<RgbDisplayProfile>,
     /// Touch controller, if the board has one.
     pub touch: Option<TouchProfile>,
-    #[cfg(feature = "chip-esp32p4")]
+    #[cfg(feature = "drv-audio-es8311")]
     /// Onboard I2S audio codec (speaker + mic), if the board has one.
     pub audio: Option<AudioProfile>,
     #[cfg(feature = "chip-esp32p4")]
@@ -160,107 +176,3 @@ pub struct Board {
     /// Free-form notes shown by the `board` shell command.
     pub notes: &'static str,
 }
-
-#[cfg(feature = "board-s3-devkitc-1")]
-pub const BOARD: Board = Board {
-    name: "ESP32-S3-DevKitC-1",
-    short_name: "S3-DevKitC-1",
-    manufacturer: "Espressif",
-    chip: "ESP32-S3",
-    console: ConsoleKind::Uart,
-    uart: Some(UartPins { tx: 43, rx: 44 }),
-    led: Some(LedKind::Rgb(48)),
-    button: Some(0),
-    flash_mb: 16,
-    psram_mb: 8,
-    display: None,
-    rgb_display: None,
-    touch: None,
-    notes: "N16R8 module; BOOT button on GPIO0, RGB LED on GPIO48",
-};
-
-#[cfg(feature = "board-waveshare-s3-lcd-4-3")]
-pub const BOARD: Board = Board {
-    name: "Waveshare ESP32-S3-Touch-LCD-4.3",
-    short_name: "WS-S3-LCD-4.3",
-    manufacturer: "Waveshare",
-    chip: "ESP32-S3",
-    console: ConsoleKind::UsbSerialJtag,
-    uart: Some(UartPins { tx: 43, rx: 44 }),
-    led: None,
-    button: None,
-    flash_mb: 16,
-    psram_mb: 8,
-    display: None,
-    rgb_display: Some(RgbDisplayProfile {
-        width: 800,
-        height: 480,
-        pclk_mhz: 16,
-        vsync: 3,
-        hsync: 46,
-        de: 5,
-        pclk: 7,
-        // B3..B7, G2..G7, R3..R7 per Waveshare ESP32-S3-Touch-LCD-4.3 schematic.
-        data: [14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 21, 1, 2, 42, 41, 40],
-        hsw: 4,
-        hbp: 8,
-        hfp: 8,
-        vsw: 4,
-        vbp: 8,
-        vfp: 8,
-    }),
-    touch: Some(TouchProfile {
-        sda: 8,
-        scl: 9,
-        address: 0x5D,
-    }),
-    notes: "4.3\" 800x480 16-bit RGB LCD (LCD_CAM); CH422G I2C expander + GT911 touch (GPIO8/9); 8MB Octal PSRAM",
-};
-
-#[cfg(feature = "board-p4-function-ev")]
-pub const BOARD: Board = Board {
-    name: "ESP32-P4-Function-EV-Board",
-    short_name: "P4-Function-EV",
-    manufacturer: "Espressif",
-    chip: "ESP32-P4",
-    // The board exposes two USB-C ports: "USB-UART" (CP2102N bridge wired to
-    // UART0) and "USB-JTAG" (the chip's native USB-Serial-JTAG). The kernel
-    // console defaults to UART0 so it works with the CP2102N port, which is
-    // also the port used for flashing.
-    console: ConsoleKind::Uart,
-    uart: Some(UartPins { tx: 37, rx: 38 }),
-    led: None,
-    button: None,
-    flash_mb: 16,
-    psram_mb: 32,
-    display: Some(DisplayProfile {
-        width: 1024,
-        height: 600,
-        backlight: 26,
-        reset: 27,
-    }),
-    touch: Some(TouchProfile {
-        sda: 7,
-        scl: 8,
-        address: 0x5D,
-    }),
-    audio: Some(AudioProfile {
-        codec_addr: 0x18,
-        mclk: 13,
-        bclk: 12,
-        ws: 10,
-        dout: 9,
-        din: 11,
-        pa_ctrl: Some(53),
-    }),
-    c6: Some(C6Profile {
-        clk: 18,
-        cmd: 19,
-        d0: 14,
-        d1: 15,
-        d2: 16,
-        d3: 17,
-        reset: 54,
-    }),
-    notes: "USB-UART on CP2102N; 7\" MIPI-DSI panel with GT911 touch (I2C GPIO7/8); ES8311 audio; ESP32-C6 coprocessor",
-};

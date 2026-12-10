@@ -1,0 +1,49 @@
+//! Modular GUI applications.
+//!
+//! Each OS screen lives in its own module with both `draw` and `on_touch`
+//! handlers so new apps can be added without growing a monolith.
+
+pub mod about;
+pub mod bluetooth;
+pub mod control;
+pub mod dashboard;
+pub mod launcher;
+pub mod tasks;
+pub mod wifi;
+
+use super::Screen;
+use super::canvas::{Canvas, FmtBuf};
+use super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use crate::kernel::heap::Stats;
+use core::fmt::Write;
+
+/// Dispatch rendering for the active screen.
+pub fn draw(canvas: &mut Canvas, frame: &Frame) {
+    match frame.screen {
+        Screen::Dashboard => dashboard::draw(canvas, frame),
+        Screen::Tasks => tasks::draw(canvas, frame),
+        Screen::Control => control::draw(canvas, frame),
+        Screen::Wifi => wifi::draw(canvas, frame),
+        Screen::Bluetooth => bluetooth::draw(canvas, frame),
+        Screen::About => about::draw(canvas, frame),
+        Screen::Apps => launcher::draw(canvas, frame),
+    }
+}
+
+pub fn heap_percent(stats: &Stats) -> u32 {
+    if stats.total == 0 {
+        0
+    } else {
+        (stats.used * 100 / stats.total) as u32
+    }
+}
+
+/// Format a byte count as KiB with one decimal (no allocation).
+pub fn kib(buffer: &mut FmtBuf<24>, bytes: usize) {
+    let tenths = (bytes as u64 * 10 + 512) / 1024;
+    let _ = write!(buffer, "{}.{} KiB", tenths / 10, tenths % 10);
+}
+
+pub const fn layout_margins() -> (i32, i32, i32) {
+    (MARGIN, TOP_BAR, FOOTER)
+}

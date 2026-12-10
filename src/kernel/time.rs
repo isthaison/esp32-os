@@ -9,7 +9,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::sync::atomic::Ordering;
 use core::task::{Context, Poll, Waker};
-use portable_atomic::AtomicU64;
+use portable_atomic::{AtomicBool, AtomicU64};
 
 use super::sync::Mutex;
 
@@ -118,8 +118,34 @@ impl Future for Sleep {
     }
 }
 
+static WALL_OFFSET_SECS: AtomicU64 = AtomicU64::new(0);
+static WALL_SYNCED: AtomicBool = AtomicBool::new(false);
+
 /// Override the wall-clock offset (used to keep `millis()` monotonic across
 /// deep sleeps once we add power management).
 pub fn set_boot_millis(offset: u64) {
     BOOT_MILLIS.store(offset, Ordering::Relaxed);
+}
+
+/// Set the real-time wall clock to `hour:minute:second` (24-hour).
+pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
+    let target = (hour as u64 % 24) * 3600 + (minute as u64 % 60) * 60 + (second as u64 % 60);
+    let up_secs = (millis() / 1000) % 86_400;
+    let offset = (target + 86_400 - up_secs) % 86_400;
+    WALL_OFFSET_SECS.store(offset, Ordering::Relaxed);
+    WALL_SYNCED.store(true, Ordering::Release);
+}
+
+/// Clear the synced wall clock (falls back to uptime).
+pub fn clear_wall_time() {
+    WALL_SYNCED.store(false, Ordering::Release);
+}
+
+/// Current real-time `(hour, minute, second)` if synced.
+pub fn wall_hms() -> Option<(u8, u8, u8)> {
+    if !WALL_SYNCED.load(Ordering::Acquire) {
+        return None;
+    }
+    let secs = ((millis() / 1000) + WALL_OFFSET_SECS.load(Ordering::Relaxed)) % 86_400;
+    Some(((secs / 3600) as u8, ((secs / 60) % 60) as u8, (secs % 60) as u8))
 }

@@ -119,9 +119,9 @@ impl fmt::Write for Console {
 /// Copy one transmitted byte into the GUI's console mirror (if compiled in).
 #[inline]
 fn mirror(byte: u8) {
-    #[cfg(feature = "chip-esp32p4")]
+    #[cfg(feature = "has-display")]
     crate::gui::log::push_byte(byte);
-    #[cfg(not(feature = "chip-esp32p4"))]
+    #[cfg(not(feature = "has-display"))]
     let _ = byte;
 }
 

@@ -1,0 +1,140 @@
+//! Espressif ESP32-P4-Function-EV-Board (7" 1024x600 MIPI-DSI + GT911 + ES8311 + ESP32-C6).
+
+use alloc::boxed::Box;
+use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0, MIPI_DSI, PSRAM, VDMA_CH0};
+
+use crate::drivers;
+use crate::gui;
+
+use super::{AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, TouchProfile, UartPins};
+
+pub const BOARD: Board = Board {
+    name: "ESP32-P4-Function-EV-Board",
+    short_name: "P4-Function-EV",
+    manufacturer: "Espressif",
+    chip: "ESP32-P4",
+    console: ConsoleKind::Uart,
+    uart: Some(UartPins { tx: 37, rx: 38 }),
+    led: None,
+    button: None,
+    flash_mb: 16,
+    psram_mb: 32,
+    display: Some(DisplayProfile {
+        width: 1024,
+        height: 600,
+        backlight: 26,
+        reset: 27,
+    }),
+    touch: Some(TouchProfile {
+        sda: 7,
+        scl: 8,
+        address: 0x5D,
+    }),
+    audio: Some(AudioProfile {
+        codec_addr: 0x18,
+        mclk: 13,
+        bclk: 12,
+        ws: 10,
+        dout: 9,
+        din: 11,
+        pa_ctrl: Some(53),
+    }),
+    c6: Some(C6Profile {
+        clk: 18,
+        cmd: 19,
+        d0: 14,
+        d1: 15,
+        d2: 16,
+        d3: 17,
+        reset: 54,
+    }),
+    notes: "USB-UART on CP2102N; 7\" MIPI-DSI panel with GT911 touch (I2C GPIO7/8); ES8311 audio; ESP32-C6 coprocessor",
+};
+
+pub fn bring_up_board(flush_console: fn()) {
+    let profile = BOARD
+        .display
+        .expect("the ESP32-P4 board profile must declare its panel");
+    kprintln!(
+        "display: initialising {}x{} MIPI-DSI panel...",
+        profile.width,
+        profile.height
+    );
+    flush_console();
+
+    if let Some(touch_cfg) = BOARD.touch {
+        if let Err(reason) =
+            drivers::i2c_bus::init(unsafe { I2C0::steal() }, touch_cfg.sda, touch_cfg.scl, 400)
+        {
+            kprintln!("i2c0: init failed ({})", reason);
+        }
+    }
+
+    match drivers::display::Display::init(
+        unsafe { PSRAM::steal() },
+        unsafe { MIPI_DSI::steal() },
+        unsafe { VDMA_CH0::steal() },
+        profile,
+    ) {
+        Ok(display) => {
+            let touch: Option<Box<dyn drivers::TouchDevice>> = match BOARD.touch {
+                Some(profile) => match drivers::touch::Touch::init(profile) {
+                    Ok(touch) => {
+                        kprintln!(
+                            "touch: GT911 ready on I2C GPIO{}/GPIO{}",
+                            profile.sda,
+                            profile.scl
+                        );
+                        Some(Box::new(touch))
+                    }
+                    Err(reason) => {
+                        kprintln!("touch: unavailable ({})", reason);
+                        None
+                    }
+                },
+                None => None,
+            };
+            gui::start(Box::new(display), touch);
+            kprintln!("display: video streaming from PSRAM framebuffers");
+        }
+        Err(reason) => kprintln!(
+            "display: unavailable ({}); continuing with the serial console",
+            reason
+        ),
+    }
+    flush_console();
+
+    if let Some(audio_cfg) = BOARD.audio {
+        match drivers::audio::init(
+            unsafe { I2S0::steal() },
+            unsafe { DMA_CH0::steal() },
+            audio_cfg,
+        ) {
+            Ok(info) => kprintln!(
+                "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
+                info.chip_id[0],
+                info.chip_id[1],
+                info.sample_rate,
+                info.volume
+            ),
+            Err(reason) => kprintln!("audio: unavailable ({})", reason),
+        }
+    }
+
+    if let Some(c6_cfg) = BOARD.c6 {
+        kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
+        flush_console();
+        match drivers::c6_link::init(c6_cfg) {
+            Ok(card) => kprintln!(
+                "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
+                card.rca,
+                card.manfid,
+                card.prodid,
+                card.bus_width,
+                card.clock_khz
+            ),
+            Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
+        }
+    }
+    flush_console();
+}

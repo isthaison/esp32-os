@@ -51,7 +51,13 @@ fn enable_interrupts() {
     // SAFETY: called once during boot, after the timer handler is installed.
     unsafe {
         #[cfg(feature = "chip-esp32s3")]
-        esp_hal::xtensa_lx::interrupt::enable();
+        {
+            esp_hal::xtensa_lx::interrupt::enable();
+            // Mask Xtensa internal CCOMPARE0/1/2 timer interrupts (bits 6, 15, 16)
+            // *after* `enable()` so CCOUNT wrap-around at ~17.9 s does not fire an
+            // unhandled Level-5 interrupt.
+            esp_hal::xtensa_lx::interrupt::disable_mask((1 << 6) | (1 << 15) | (1 << 16));
+        }
 
         #[cfg(feature = "chip-esp32p4")]
         esp_hal::riscv::interrupt::enable();

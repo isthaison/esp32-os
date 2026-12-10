@@ -1,27 +1,80 @@
-//! 16-bit RGB565 parallel LCD (`LCD_CAM` DPI) driver for the Waveshare ESP32-S3-Touch-LCD-4.3.
+//! 16-bit RGB565 parallel LCD (`LCD_CAM` DPI) driver for ESP32-S3 boards.
 
-use esp_hal::dma::{DmaDescriptor, DmaTxBuf};
+use esp_hal::dma::{
+    BurstConfig, DmaDescriptor, DmaTxBuffer, ExternalBurstConfig, Preparation,
+};
 use esp_hal::gpio::{AnyPin, Level};
-use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, Format, FrameTiming};
+use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, DpiTransfer, Format, FrameTiming};
 use esp_hal::lcd_cam::lcd::{ClockMode, Phase, Polarity};
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::peripherals::{DMA_CH0, LCD_CAM, PSRAM};
-use esp_hal::psram::{Psram, PsramConfig};
+use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
 use esp_hal::time::Rate;
 
 use crate::board::RgbDisplayProfile;
+#[cfg(feature = "drv-ch422g")]
 use crate::drivers::ch422g;
 
-pub const WIDTH: usize = 800;
-pub const HEIGHT: usize = 480;
 pub const BYTES_PER_PIXEL: usize = 2;
-pub const FRAMEBUFFER_BYTES: usize = WIDTH * HEIGHT * BYTES_PER_PIXEL;
 
-/// Initialised Waveshare 4.3" 800x480 RGB565 panel.
-pub struct S3RgbDisplay {
-    dpi: Dpi<'static, esp_hal::Blocking>,
+/// Number of DMA descriptors needed for an 800x480 RGB565 frame (768 KiB / 4092 B = 188).
+const DMA_DESC_COUNT: usize = 200;
+static mut DMA_DESCRIPTORS: [DmaDescriptor; DMA_DESC_COUNT] = [DmaDescriptor::EMPTY; DMA_DESC_COUNT];
+
+const DMA_CHUNK_SIZE: usize = 4032;
+
+struct PsramFrameBuf {
+    descriptors: &'static mut [DmaDescriptor],
     fb: &'static mut [u8],
 }
+
+unsafe impl DmaTxBuffer for PsramFrameBuf {
+    type View = ();
+    type Final = ();
+
+    fn prepare(&mut self) -> Preparation {
+        let count = self.fb.len().div_ceil(DMA_CHUNK_SIZE);
+        for i in 0..count {
+            let offset = i * DMA_CHUNK_SIZE;
+            let len = (self.fb.len() - offset).min(DMA_CHUNK_SIZE);
+            let is_last = i + 1 == count;
+            let next_ptr = &raw mut self.descriptors[(i + 1) % count];
+            let desc = &mut self.descriptors[i];
+            desc.buffer = unsafe { self.fb.as_mut_ptr().add(offset) };
+            desc.set_size(len);
+            desc.set_length(len);
+            desc.reset_for_tx(is_last);
+            desc.next = next_ptr;
+        }
+        Preparation {
+            start: self.descriptors.as_mut_ptr(),
+            accesses_psram: true,
+            burst_transfer: BurstConfig {
+                external_memory: ExternalBurstConfig::Size64,
+                ..BurstConfig::DEFAULT
+            },
+            check_owner: Some(false),
+            auto_write_back: false,
+        }
+    }
+
+    fn into_view(self) -> Self::View {}
+    fn from_view(_view: Self::View) -> Self::Final {}
+}
+
+/// Initialised ESP32-S3 RGB565 parallel LCD panel streaming continuously from PSRAM.
+pub struct S3RgbDisplay {
+    _xfer: DpiTransfer<'static, PsramFrameBuf, esp_hal::Blocking>,
+    front_ptr: *mut u16,
+    back_ptr: *mut u16,
+    fb_len: usize,
+    width: usize,
+    height: usize,
+    brightness: u8,
+}
+
+// SAFETY: only touched by the single cooperative GUI task.
+unsafe impl Send for S3RgbDisplay {}
 
 impl S3RgbDisplay {
     pub fn init(
@@ -30,14 +83,25 @@ impl S3RgbDisplay {
         dma_ch0: DMA_CH0<'static>,
         profile: RgbDisplayProfile,
     ) -> Result<Self, &'static str> {
-        // Allocate one 800x480 RGB565 framebuffer (768 KiB) in Octal PSRAM.
-        let psram = Psram::new(psram, PsramConfig::default());
+        let fb_bytes = (profile.width as usize) * (profile.height as usize) * BYTES_PER_PIXEL;
+        let psram = Psram::new(
+            psram,
+            PsramConfig {
+                ram_frequency: SpiRamFreq::Freq80m,
+                ..PsramConfig::default()
+            },
+        );
         let (raw, size) = psram.raw_parts();
-        if size < FRAMEBUFFER_BYTES {
-            return Err("PSRAM too small for 800x480 RGB565 framebuffer");
+        if size < fb_bytes * 2 {
+            return Err("PSRAM too small for double-buffered RGB565 framebuffers");
         }
-        let fb = unsafe { core::slice::from_raw_parts_mut(raw, FRAMEBUFFER_BYTES) };
+        let fb = unsafe { core::slice::from_raw_parts_mut(raw, fb_bytes) };
+        let back_fb = unsafe { core::slice::from_raw_parts_mut(raw.add(fb_bytes), fb_bytes) };
         fb.fill(0);
+        back_fb.fill(0);
+        writeback_dcache(raw as u32, (fb_bytes * 2) as u32);
+        crate::kernel::heap::register_psram(raw as usize, size, fb_bytes * 2);
+        kprintln!("psram: {} KiB mapped at {:#010x}", size / 1024, raw as usize);
 
         let lcd_cam = LcdCam::new(lcd_cam);
         let config = dpi::Config::default()
@@ -52,11 +116,13 @@ impl S3RgbDisplay {
             })
             .with_timing(FrameTiming {
                 horizontal_active_width: profile.width as usize,
-                horizontal_total_width: (profile.width + profile.hsw + profile.hbp + profile.hfp) as usize,
-                horizontal_blank_front_porch: profile.hfp as usize,
+                horizontal_total_width: (profile.width + profile.hsw + profile.hbp + profile.hfp)
+                    as usize,
+                horizontal_blank_front_porch: (profile.hsw + profile.hbp) as usize,
                 vertical_active_height: profile.height as usize,
-                vertical_total_height: (profile.height + profile.vsw + profile.vbp + profile.vfp) as usize,
-                vertical_blank_front_porch: profile.vfp as usize,
+                vertical_total_height: (profile.height + profile.vsw + profile.vbp + profile.vfp)
+                    as usize,
+                vertical_blank_front_porch: (profile.vsw + profile.vbp) as usize,
                 hsync_width: profile.hsw as usize,
                 vsync_width: profile.vsw as usize,
                 hsync_position: 0,
@@ -90,31 +156,113 @@ impl S3RgbDisplay {
             .with_data14(unsafe { AnyPin::steal(d[14]) })
             .with_data15(unsafe { AnyPin::steal(d[15]) });
 
-        let _ = ch422g::set_backlight(true);
+        let front_ptr = fb.as_mut_ptr() as *mut u16;
+        let back_ptr = back_fb.as_mut_ptr() as *mut u16;
+        let fb_len = fb.len() / BYTES_PER_PIXEL;
+        let descriptors = unsafe { &mut *core::ptr::addr_of_mut!(DMA_DESCRIPTORS) };
+        let tx_buf = PsramFrameBuf { descriptors, fb };
+        // Match ESP-IDF `lcd_ll_enable_output_always_on(dev, true)` for continuous RGB output.
+        LCD_CAM::regs()
+            .lcd_user()
+            .modify(|_, w| w.lcd_always_out_en().set_bit());
+        let xfer = dpi
+            .send(true, tx_buf)
+            .map_err(|_| "LCD_CAM DPI continuous send failed")?;
 
-        Ok(Self { dpi, fb })
+        Ok(Self {
+            _xfer: xfer,
+            front_ptr,
+            back_ptr,
+            fb_len,
+            width: profile.width as usize,
+            height: profile.height as usize,
+            brightness: 100,
+        })
     }
 
-    pub fn framebuffer_mut(&mut self) -> &mut [u8] {
-        self.fb
+    /// Wait for the VSYNC_END flag.
+    pub fn wait_vsync(&mut self) {}
+
+    /// Mutable RGB565 backbuffer slice for the GUI canvas (never torn by DMA).
+    pub fn framebuffer(&mut self) -> &mut [u16] {
+        // SAFETY: `back_ptr` points to `fb_len` u16 pixels in PSRAM, accessed only by the GUI task.
+        unsafe { core::slice::from_raw_parts_mut(self.back_ptr, self.fb_len) }
     }
 
-    /// Push one frame from PSRAM over LCD_CAM DMA.
-    pub fn send_frame(mut self, descriptors: &'static mut [DmaDescriptor]) -> Result<Self, &'static str> {
-        let tx_buf = DmaTxBuf::new(descriptors, self.fb).map_err(|_| "RGB DMA buffer failed")?;
-        match self.dpi.send(false, tx_buf) {
-            Ok(xfer) => {
-                let (res, dpi, _buf) = xfer.wait();
-                self.dpi = dpi;
-                if res.is_err() {
-                    return Err("LCD_CAM DPI DMA transfer error");
+    /// Copy the backbuffer to the DMA frontbuffer (applying brightness scaling) and flush D-cache.
+    pub fn present(&mut self) {
+        unsafe {
+            let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);
+            let back = core::slice::from_raw_parts(self.back_ptr, self.fb_len);
+            if self.brightness >= 100 {
+                front.copy_from_slice(back);
+            } else {
+                let scale = ((self.brightness as u32) * 32 / 100).max(2);
+                for (dst, &src) in front.iter_mut().zip(back.iter()) {
+                    let p = src as u32;
+                    let r = (((p >> 11) & 0x1F) * scale) >> 5;
+                    let g = (((p >> 5) & 0x3F) * scale) >> 5;
+                    let b = ((p & 0x1F) * scale) >> 5;
+                    *dst = ((r << 11) | (g << 5) | b) as u16;
                 }
-                Ok(self)
-            }
-            Err((_, dpi, _)) => {
-                self.dpi = dpi;
-                Err("LCD_CAM DPI send failed")
             }
         }
+        let addr = self.front_ptr as u32;
+        let size = (self.fb_len * BYTES_PER_PIXEL) as u32;
+        writeback_dcache(addr, size);
+    }
+
+    pub fn set_brightness(&mut self, pct: u8) {
+        self.brightness = pct.clamp(10, 100);
+    }
+
+    /// Switch the panel backlight on after the first frame is drawn.
+    pub fn backlight_on(&mut self) {
+        #[cfg(feature = "drv-ch422g")]
+        let _ = ch422g::set_backlight(true);
+    }
+}
+
+impl crate::drivers::DisplayDevice for S3RgbDisplay {
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
+
+    fn wait_vsync(&mut self) {
+        S3RgbDisplay::wait_vsync(self);
+    }
+
+    fn framebuffer(&mut self) -> &mut [u16] {
+        S3RgbDisplay::framebuffer(self)
+    }
+
+    fn present(&mut self) {
+        S3RgbDisplay::present(self);
+    }
+
+    fn backlight_on(&mut self) {
+        S3RgbDisplay::backlight_on(self);
+    }
+
+    fn set_brightness(&mut self, pct: u8) {
+        S3RgbDisplay::set_brightness(self, pct);
+    }
+}
+
+fn writeback_dcache(addr: u32, size: u32) {
+    unsafe extern "C" {
+        fn rom_Cache_WriteBack_Addr(addr: u32, size: u32);
+        fn Cache_Suspend_DCache_Autoload() -> u32;
+        fn Cache_Resume_DCache_Autoload(value: u32);
+    }
+    // SAFETY: flushes the PSRAM framebuffer range from CPU D-cache to PSRAM.
+    unsafe {
+        let autoload = Cache_Suspend_DCache_Autoload();
+        rom_Cache_WriteBack_Addr(addr, size);
+        Cache_Resume_DCache_Autoload(autoload);
     }
 }

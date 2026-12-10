@@ -225,3 +225,29 @@ impl Display {
         self.dpi.commit();
     }
 }
+
+impl crate::drivers::DisplayDevice for Display {
+    fn width(&self) -> usize {
+        WIDTH
+    }
+
+    fn height(&self) -> usize {
+        HEIGHT
+    }
+
+    fn wait_vsync(&mut self) {
+        Display::wait_vsync(self);
+    }
+
+    fn framebuffer(&mut self) -> &mut [u16] {
+        Display::framebuffer(self)
+    }
+
+    fn present(&mut self) {
+        Display::present(self);
+    }
+
+    fn backlight_on(&mut self) {
+        Display::backlight_on(self);
+    }
+}

@@ -37,3 +37,9 @@ pub fn write(addr: u8, bytes: &[u8]) -> Result<(), Error> {
 pub fn write_read(addr: u8, write_bytes: &[u8], read_buf: &mut [u8]) -> Result<(), Error> {
     with(|i2c| i2c.write_read(addr, write_bytes, read_buf)).unwrap_or(Err(Error::Timeout))
 }
+
+/// Probe whether a 7-bit I2C address ACKs on the shared bus.
+pub fn probe(addr: u8) -> bool {
+    let mut dummy = [0u8; 1];
+    write_read(addr, &[], &mut dummy).is_ok() || write(addr, &[]).is_ok()
+}

@@ -120,7 +120,7 @@ pub fn feed_byte(byte: u8) {
         }
         b'\t' => {
             // TAB cycles the GUI screens without disturbing the shell line.
-            #[cfg(feature = "chip-esp32p4")]
+            #[cfg(feature = "has-display")]
             crate::gui::next_screen();
         }
         _ => {}
@@ -172,7 +172,9 @@ fn execute(line: &str) {
         "board" => cmd_board(),
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
+        "time" => cmd_time(args),
         "ui" => cmd_ui(args),
+        "i2c" => cmd_i2c(args),
         "audio" => cmd_audio(args),
         "c6" => cmd_c6(args),
         "wifi" => cmd_wifi(args),
@@ -208,7 +210,7 @@ fn cmd_help() {
          \x20 sleep <ms>        spawn a task that sleeps, then prints\r\n\
          \x20 demo [n] [ms]     spawn n counter tasks (default 3, 1000 ms)\r\n\
          \x20 kill <id>         stop a task\r\n\
-         \x20 ui [screen]      show the GUI: status|on|off|next|1-4\r\n\
+         \x20 ui [screen]      show the GUI: status|on|off|next|1-5\r\n\
          \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
          \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset\r\n\
          \x20 wifi <cmd>        Wi-Fi via C6: status|init|mac|scan|connect|disconnect\r\n\
@@ -298,9 +300,31 @@ fn cmd_mem() {
         0
     };
     console::print_fmt(format_args!(
-        "heap: {} / {} bytes used ({}%), {} bytes free\r\n",
-        stats.used, stats.total, pct, stats.free
+        "sram : {} / {} bytes used ({}%), {} free | peak={} | allocs={} frees={} oom={}\r\n",
+        stats.used,
+        stats.total,
+        pct,
+        stats.free,
+        stats.peak_used,
+        stats.allocs,
+        stats.frees,
+        stats.oom_count
     ));
+    if let Some(psram) = heap::psram_stats() {
+        let p_pct = if psram.total > 0 {
+            (psram.used * 100 / psram.total) as u32
+        } else {
+            0
+        };
+        console::print_fmt(format_args!(
+            "psram: {} / {} KiB used ({}%), {} KiB free @ {:#010x}\r\n",
+            psram.used / 1024,
+            psram.total / 1024,
+            p_pct,
+            psram.free / 1024,
+            psram.base
+        ));
+    }
 }
 
 fn cmd_uptime() {
@@ -315,6 +339,48 @@ fn cmd_uptime() {
         time::ticks(),
         time::TICK_HZ
     ));
+}
+
+fn cmd_time(args: &[&str]) {
+    match args.get(1).copied() {
+        Some("set") => {
+            let Some(hms) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: time set HH:MM:SS\r\n"));
+                return;
+            };
+            let mut parts = hms.split(':');
+            let (Some(h), Some(m), Some(s)) = (
+                parts.next().and_then(|v| v.parse::<u8>().ok()),
+                parts.next().and_then(|v| v.parse::<u8>().ok()),
+                parts.next().and_then(|v| v.parse::<u8>().ok()),
+            ) else {
+                console::print_fmt(format_args!("invalid time format (use HH:MM:SS)\r\n"));
+                return;
+            };
+            if h >= 24 || m >= 60 || s >= 60 {
+                console::print_fmt(format_args!("time out of range\r\n"));
+                return;
+            }
+            time::set_wall_hms(h, m, s);
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+            console::print_fmt(format_args!("time: set to {:02}:{:02}:{:02}\r\n", h, m, s));
+        }
+        Some("clear") => {
+            time::clear_wall_time();
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+            console::print_fmt(format_args!("time: cleared (showing uptime)\r\n"));
+        }
+        _ => match time::wall_hms() {
+            Some((h, m, s)) => {
+                console::print_fmt(format_args!("time: {:02}:{:02}:{:02} (synced)\r\n", h, m, s));
+            }
+            None => console::print_fmt(format_args!(
+                "time: not synced (use 'time set HH:MM:SS')\r\n"
+            )),
+        },
+    }
 }
 
 fn parse_u64(text: &str) -> Option<u64> {
@@ -362,8 +428,56 @@ fn cmd_kill(args: &[&str]) {
     }
 }
 
+fn parse_hex_or_dec(s: &str) -> Option<u8> {
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u8::from_str_radix(hex, 16).ok()
+    } else {
+        s.parse::<u8>().ok()
+    }
+}
+
+fn cmd_i2c(args: &[&str]) {
+    if args.get(1).copied() == Some("read") {
+        let Some(addr) = args.get(2).and_then(|s| parse_hex_or_dec(s)) else {
+            console::print_fmt(format_args!("usage: i2c read <addr> <reg> [len]\r\n"));
+            return;
+        };
+        let reg = args.get(3).and_then(|s| parse_hex_or_dec(s)).unwrap_or(0);
+        let len = args
+            .get(4)
+            .and_then(|s| parse_hex_or_dec(s))
+            .unwrap_or(8)
+            .clamp(1, 32) as usize;
+        let mut buf = [0u8; 32];
+        match crate::drivers::i2c_bus::write_read(addr, &[reg], &mut buf[..len]) {
+            Ok(()) => {
+                console::print_fmt(format_args!("i2c {:#04x}[{:#04x}..]:", addr, reg));
+                for b in &buf[..len] {
+                    console::print_fmt(format_args!(" {:02x}", b));
+                }
+                console::print_fmt(format_args!("\r\n"));
+            }
+            Err(_) => console::print_fmt(format_args!("i2c read {:#04x} failed\r\n", addr)),
+        }
+        return;
+    }
+
+    let mut found = 0u8;
+    console::print_fmt(format_args!("i2c0 scan:"));
+    for addr in 0x08u8..=0x77 {
+        if crate::drivers::i2c_bus::probe(addr) {
+            console::print_fmt(format_args!(" {:#04x}", addr));
+            found += 1;
+        }
+    }
+    if found == 0 {
+        console::print_fmt(format_args!(" (none)"));
+    }
+    console::print_fmt(format_args!("\r\n"));
+}
+
 /// `ui` shell command: inspect and drive the graphical interface.
-#[cfg(feature = "chip-esp32p4")]
+#[cfg(feature = "has-display")]
 fn cmd_ui(args: &[&str]) {
     use crate::gui::{self, Screen};
 
@@ -371,13 +485,19 @@ fn cmd_ui(args: &[&str]) {
     match arg {
         "status" => {
             let (screen, enabled, frames) = gui::status();
+            let (t_ready, t_down, t_samples, t_errs, t_last) = gui::touch_debug();
             console::print_fmt(format_args!(
-                "ui: screen {}/{} ({}) | rendering {} | {} frames drawn\r\n",
+                "ui: screen {}/{} ({}) | rendering {} | {} frames | touch={} down={} samples={} errs={} last={:?}\r\n",
                 screen.index() + 1,
                 Screen::ALL.len(),
                 screen.name(),
                 if enabled { "on" } else { "off" },
-                frames
+                frames,
+                t_ready,
+                t_down,
+                t_samples,
+                t_errs,
+                t_last
             ));
         }
         "on" | "enable" => {
@@ -399,6 +519,56 @@ fn cmd_ui(args: &[&str]) {
                 screen.name()
             ));
         }
+        "bright" | "brightness" => {
+            if let Some(pct) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                let b = gui::set_brightness(pct);
+                console::print_fmt(format_args!("ui: brightness {}%\r\n", b));
+            } else {
+                console::print_fmt(format_args!("ui: brightness {}%\r\n", gui::brightness()));
+            }
+        }
+        "tap" => {
+            let x = args.get(2).and_then(|s| s.parse::<u16>().ok());
+            let y = args.get(3).and_then(|s| s.parse::<u16>().ok());
+            match (x, y) {
+                (Some(x), Some(y)) => {
+                    let acted = gui::inject_tap(x, y);
+                    let (screen, _, _) = gui::status();
+                    console::print_fmt(format_args!(
+                        "ui: tap ({}, {}) acted={} -> screen {} ({})\r\n",
+                        x,
+                        y,
+                        acted,
+                        screen.index() + 1,
+                        screen.name()
+                    ));
+                }
+                _ => console::print_fmt(format_args!("usage: ui tap <x> <y>\r\n")),
+            }
+        }
+        "swipe" => {
+            let x0 = args.get(2).and_then(|s| s.parse::<u16>().ok());
+            let y0 = args.get(3).and_then(|s| s.parse::<u16>().ok());
+            let x1 = args.get(4).and_then(|s| s.parse::<u16>().ok());
+            let y1 = args.get(5).and_then(|s| s.parse::<u16>().ok());
+            match (x0, y0, x1, y1) {
+                (Some(x0), Some(y0), Some(x1), Some(y1)) => {
+                    let acted = gui::inject_swipe(x0, y0, x1, y1);
+                    let (screen, _, _) = gui::status();
+                    console::print_fmt(format_args!(
+                        "ui: swipe ({},{})->({},{}) acted={} -> screen {} ({})\r\n",
+                        x0,
+                        y0,
+                        x1,
+                        y1,
+                        acted,
+                        screen.index() + 1,
+                        screen.name()
+                    ));
+                }
+                _ => console::print_fmt(format_args!("usage: ui swipe <x0> <y0> <x1> <y1>\r\n")),
+            }
+        }
         other => match Screen::from_arg(other) {
             Some(screen) => {
                 gui::set_screen(screen);
@@ -409,21 +579,21 @@ fn cmd_ui(args: &[&str]) {
                 ));
             }
             None => console::print_fmt(format_args!(
-                "usage: ui [status|on|off|next|1|2|3|4|dashboard|tasks|about|apps]\r\n"
+                "usage: ui [status|on|off|next|1|2|3|4|5|dashboard|tasks|control|about|apps]\r\n"
             )),
         },
     }
 }
 
 /// `ui` shell command on boards without a display.
-#[cfg(not(feature = "chip-esp32p4"))]
+#[cfg(not(feature = "has-display"))]
 fn cmd_ui(_args: &[&str]) {
     console::print_fmt(format_args!(
-        "ui: this board has no display; the GUI is only built for the ESP32-P4\r\n"
+        "ui: this board has no display\r\n"
     ));
 }
 
-#[cfg(feature = "chip-esp32p4")]
+#[cfg(feature = "drv-audio-es8311")]
 fn cmd_audio(args: &[&str]) {
     use crate::drivers::audio;
 
@@ -494,7 +664,7 @@ fn cmd_audio(args: &[&str]) {
     }
 }
 
-#[cfg(not(feature = "chip-esp32p4"))]
+#[cfg(not(feature = "drv-audio-es8311"))]
 fn cmd_audio(_args: &[&str]) {
     console::print_fmt(format_args!("audio: not supported on this board\r\n"));
 }
@@ -610,7 +780,61 @@ fn cmd_wifi(args: &[&str]) {
     }
 }
 
-#[cfg(not(feature = "chip-esp32p4"))]
+#[cfg(feature = "drv-wifi-s3")]
+fn cmd_wifi(args: &[&str]) {
+    use crate::drivers::wifi_s3;
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => {
+            let (aps, count) = wifi_s3::aps();
+            let _ = aps;
+            console::print_fmt(format_args!(
+                "wifi: S3 esp-radio ready={} scanning={} cached_aps={}\r\n",
+                wifi_s3::is_ready(),
+                wifi_s3::is_scanning(),
+                count
+            ));
+        }
+        "scan" => {
+            if wifi_s3::request_scan() {
+                console::print_fmt(format_args!(
+                    "wifi: async scan started (run 'wifi list' in ~2s)\r\n"
+                ));
+            } else {
+                console::print_fmt(format_args!("wifi: driver not ready\r\n"));
+            }
+        }
+        "list" | "aps" => {
+            let (aps, count) = wifi_s3::aps();
+            console::print_fmt(format_args!("wifi: {} APs cached\r\n", count));
+            for ap in aps.iter().take(count) {
+                console::print_fmt(format_args!(
+                    "  ch {:2} | {:4} dBm | {}\r\n",
+                    ap.channel,
+                    ap.rssi,
+                    ap.ssid_str()
+                ));
+            }
+        }
+        "connect" => {
+            let Some(ssid) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: wifi connect <ssid> [password]\r\n"));
+                return;
+            };
+            let pass = args.get(3).copied().unwrap_or("");
+            if wifi_s3::request_connect(ssid, pass) {
+                console::print_fmt(format_args!("wifi: connecting to '{}'...\r\n", ssid));
+            } else {
+                console::print_fmt(format_args!("wifi: invalid parameters or not ready\r\n"));
+            }
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: wifi [status|scan|list|connect <ssid> [pass]]\r\n"
+        )),
+    }
+}
+
+#[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
 fn cmd_wifi(_args: &[&str]) {
     console::print_fmt(format_args!("wifi: not implemented on this board yet\r\n"));
 }

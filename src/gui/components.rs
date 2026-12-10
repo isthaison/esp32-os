@@ -1,0 +1,516 @@
+//! Reusable immediate-mode UI components with `onpress` tactile feedback.
+
+use core::fmt::Write;
+
+use super::canvas::{Canvas, FmtBuf, truncate};
+use super::theme::{self, Color};
+
+/// Check if an optional live touch position falls inside `rect` (with `pad` px margin).
+pub fn is_pressed(press_pos: Option<(i32, i32)>, rect: (i32, i32, i32, i32), pad: i32) -> bool {
+    let Some((px, py)) = press_pos else {
+        return false;
+    };
+    px >= rect.0 - pad
+        && px < rect.0 + rect.2 + pad
+        && py >= rect.1 - pad
+        && py < rect.1 + rect.3 + pad
+}
+
+#[derive(Clone, Copy)]
+pub enum ButtonStyle {
+    Primary,
+    Secondary,
+    Success,
+    Danger,
+    Toggle(bool),
+}
+
+/// Interactive button with `onpress` highlight and 1 px tactile press offset.
+pub fn button(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    label: &str,
+    style: ButtonStyle,
+    pressed: bool,
+) {
+    let (x, y, w, h) = rect;
+    let p = theme::current();
+    let (fill, border, fg) = match style {
+        ButtonStyle::Primary => {
+            if pressed {
+                (p.accent, p.text, p.chrome)
+            } else {
+                (p.accent_dark, p.accent, p.accent)
+            }
+        }
+        ButtonStyle::Secondary => {
+            if pressed {
+                (p.accent_dark, p.accent, p.text)
+            } else {
+                (p.surface_hi, p.border, p.text)
+            }
+        }
+        ButtonStyle::Success => {
+            if pressed {
+                (theme::GREEN, p.text, p.chrome)
+            } else {
+                (p.accent_dark, theme::GREEN, theme::GREEN)
+            }
+        }
+        ButtonStyle::Danger => {
+            if pressed {
+                (theme::RED, p.text, p.chrome)
+            } else {
+                (p.surface_hi, theme::RED, theme::RED)
+            }
+        }
+        ButtonStyle::Toggle(on) => {
+            if pressed {
+                (p.accent, p.text, p.chrome)
+            } else if on {
+                (p.accent_dark, p.accent, p.accent)
+            } else {
+                (p.surface_hi, p.border, p.text)
+            }
+        }
+    };
+
+    canvas.round_rect(x, y, w, h, 10, fill);
+    canvas.round_rect_stroke(x, y, w, h, 10, border);
+    let dy = if pressed { 1 } else { 0 };
+    canvas.text_center(x + w / 2 + dy, y + (h - 8) / 2 + dy, label, 1, fg);
+}
+
+/// Surface card with drop shadow and `onpress` border & surface highlight.
+pub fn card(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    title: &str,
+    accent: Color,
+    pressed: bool,
+) {
+    let p = theme::current();
+    canvas.round_rect(x, y + 3, w, h, 14, p.shadow);
+    canvas.round_rect(
+        x,
+        y,
+        w,
+        h,
+        14,
+        if pressed { p.surface_hi } else { p.surface },
+    );
+    canvas.round_rect_stroke(x, y, w, h, 14, if pressed { accent } else { p.border });
+    canvas.round_rect(x + 16, y + 17, 6, 6, 3, accent);
+    canvas.text_tracked(x + 30, y + 14, title, 1, p.text_dim, 1);
+}
+
+#[derive(Clone, Copy)]
+pub enum TextStyle {
+    Title,
+    Body,
+    Muted,
+    Caption,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+}
+
+#[derive(Clone, Copy)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+pub struct TextProps {
+    pub style: TextStyle,
+    pub align: TextAlign,
+    pub scale: i32,
+    pub max_chars: Option<usize>,
+}
+
+impl TextProps {
+    pub const fn new(style: TextStyle) -> Self {
+        Self {
+            style,
+            align: TextAlign::Left,
+            scale: 1,
+            max_chars: None,
+        }
+    }
+}
+
+/// Reusable styled text component with alignment, scaling and truncation.
+pub fn text(canvas: &mut Canvas, x: i32, y: i32, content: &str, props: TextProps) {
+    let p = theme::current();
+    let color = match props.style {
+        TextStyle::Title | TextStyle::Body => p.text,
+        TextStyle::Muted => p.text_dim,
+        TextStyle::Caption => p.text_faint,
+        TextStyle::Accent => p.accent,
+        TextStyle::Success => theme::GREEN,
+        TextStyle::Warning => theme::AMBER,
+        TextStyle::Danger => theme::RED,
+    };
+    let s = props.scale.max(1);
+    let slice = match props.max_chars {
+        Some(n) => truncate(content, n),
+        None => content,
+    };
+    match props.align {
+        TextAlign::Left => {
+            canvas.text(x, y, slice, s, color);
+        }
+        TextAlign::Center => {
+            canvas.text_center(x, y, slice, s, color);
+        }
+        TextAlign::Right => {
+            canvas.text_right(x, y, slice, s, color);
+        }
+    }
+}
+
+/// Consistent page title + subtitle header for secondary OS screens.
+pub fn screen_header(canvas: &mut Canvas, x: i32, y: i32, title: &str, subtitle: &str) {
+    let narrow = canvas.width() < 640;
+    text(
+        canvas,
+        x,
+        y,
+        title,
+        TextProps {
+            scale: if narrow { 2 } else { 3 },
+            ..TextProps::new(TextStyle::Title)
+        },
+    );
+    text(
+        canvas,
+        x,
+        y + if narrow { 24 } else { 34 },
+        subtitle,
+        TextProps::new(TextStyle::Muted),
+    );
+}
+
+/// Interactive list row (e.g. Wi-Fi AP, Task item) with `onpress` highlight.
+pub fn list_row(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    left: &str,
+    right: &str,
+    right_color: Color,
+    pressed: bool,
+) {
+    let (x, y, w, h) = rect;
+    let p = theme::current();
+    let fill = if pressed { p.accent_dark } else { p.surface_hi };
+    canvas.round_rect(x, y, w, h, 6, fill);
+    if pressed {
+        canvas.round_rect_stroke(x, y, w, h, 6, p.accent);
+    }
+    canvas.text(x + 8, y + (h - 8) / 2, left, 1, p.text);
+    canvas.text_right(x + w - 8, y + (h - 8) / 2, right, 1, right_color);
+}
+
+/// Rounded horizontal progress bar (`0..=100`).
+pub fn progress_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, pct: u8, color: Color) {
+    canvas.round_rect(x, y, w, h, h / 2, theme::surface_hi());
+    if pct > 0 {
+        let fill_w = (w * pct.min(100) as i32 / 100).max(h.min(w));
+        canvas.round_rect(x, y, fill_w, h, h / 2, color);
+    }
+}
+
+/// Key-value row inside a card.
+pub fn info_row(canvas: &mut Canvas, x: i32, w: i32, y: i32, label: &str, value: &str) {
+    let p = theme::current();
+    canvas.text_tracked(x + 18, y, label, 1, p.text_faint, 1);
+    canvas.text_right(x + w - 18, y, value, 1, p.text);
+}
+
+/// Compact pill badge (status chip).
+pub fn pill_chip(canvas: &mut Canvas, x: i32, y: i32, text_str: &str, fg: Color, bg: Color) {
+    let w = Canvas::text_width(text_str, 1) + 20;
+    canvas.round_rect(x, y, w, 22, 11, bg);
+    canvas.text(x + 10, y + 7, text_str, 1, fg);
+}
+
+pub struct TextInputProps<'a> {
+    pub value: &'a str,
+    pub placeholder: &'a str,
+    pub focused: bool,
+    pub masked: bool,
+    pub pressed: bool,
+    pub now_ms: u64,
+}
+
+/// Single-line text input box with placeholder, focus border, tail-scroll, masking and blinking cursor.
+pub fn text_input(canvas: &mut Canvas, rect: (i32, i32, i32, i32), props: TextInputProps<'_>) {
+    let (x, y, w, h) = rect;
+    let p = theme::current();
+    let fill = if props.pressed { p.surface_hi } else { p.surface };
+    let border = if props.focused { p.accent } else { p.border };
+
+    canvas.round_rect(x, y, w, h, 8, fill);
+    canvas.round_rect_stroke(x, y, w, h, 8, border);
+
+    let cursor_on = props.focused && ((props.now_ms / 500) % 2 == 0);
+    if props.value.is_empty() {
+        if cursor_on {
+            canvas.fill_rect(x + 10, y + 8, 2, h - 16, p.accent);
+            canvas.text(x + 16, y + (h - 8) / 2, props.placeholder, 1, p.text_faint);
+        } else {
+            canvas.text(x + 10, y + (h - 8) / 2, props.placeholder, 1, p.text_faint);
+        }
+        return;
+    }
+
+    let scale = 2;
+    let max_chars = ((w - 24) / (8 * scale)).max(4) as usize;
+    let mut disp = FmtBuf::<48>::new();
+    let chars_count = props.value.chars().count();
+    let skip = chars_count.saturating_sub(max_chars.saturating_sub(1));
+    for ch in props.value.chars().skip(skip) {
+        let _ = disp.write_char(if props.masked { '*' } else { ch });
+    }
+    if cursor_on {
+        let _ = disp.write_char('_');
+    }
+    canvas.text(x + 10, y + (h - 16) / 2, disp.as_str(), scale, p.text);
+}
+
+pub struct ScrollMetrics {
+    pub max_scroll: i32,
+    pub row_step: i32,
+}
+
+/// Compute scroll bounds for a uniform-height list inside `view_h`.
+pub fn scroll_list_metrics(view_h: i32, item_count: usize, row_h: i32, gap: i32) -> ScrollMetrics {
+    let row_step = row_h + gap;
+    let total_h = if item_count == 0 {
+        0
+    } else {
+        item_count as i32 * row_step - gap
+    };
+    ScrollMetrics {
+        max_scroll: (total_h - view_h).max(0),
+        row_step,
+    }
+}
+
+/// Render a vertically scrollable list with automatic scrollbar thumb when content overflows.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_list<F>(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    item_count: usize,
+    row_h: i32,
+    gap: i32,
+    scroll_px: i32,
+    press_pos: Option<(i32, i32)>,
+    mut draw_item: F,
+) where
+    F: FnMut(&mut Canvas, (i32, i32, i32, i32), usize, bool),
+{
+    let (x, y, w, h) = rect;
+    if w <= 0 || h <= 0 || item_count == 0 {
+        return;
+    }
+
+    let metrics = scroll_list_metrics(h, item_count, row_h, gap);
+    let scroll = scroll_px.clamp(0, metrics.max_scroll);
+    let item_w = if metrics.max_scroll > 0 { w - 8 } else { w };
+
+    for idx in 0..item_count {
+        let ry = y + idx as i32 * metrics.row_step - scroll;
+        if ry < y || ry + row_h > y + h {
+            continue;
+        }
+        let item_rect = (x, ry, item_w, row_h);
+        let pressed = is_pressed(press_pos, item_rect, 2);
+        draw_item(canvas, item_rect, idx, pressed);
+    }
+
+    if metrics.max_scroll > 0 {
+        let track_x = x + w - 4;
+        canvas.round_rect(track_x, y, 4, h, 2, theme::surface_hi());
+        let total_h = item_count as i32 * metrics.row_step - gap;
+        let thumb_h = (h * h / total_h.max(1)).clamp(16, h);
+        let thumb_y = y + (h - thumb_h) * scroll / metrics.max_scroll;
+        canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
+    }
+}
+
+// ── Reusable On-Screen Keyboard Component ───────────────────────────────────
+
+#[derive(Clone, Copy)]
+pub enum KeyboardEvent {
+    Char(u8),
+    Backspace,
+    Mode(u8),
+    Submit,
+}
+
+fn kb_rows(mode: u8) -> [&'static [&'static str]; 3] {
+    match mode {
+        1 => [
+            &["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+            &["A", "S", "D", "F", "G", "H", "J", "K", "L"],
+            &["low", "Z", "X", "C", "V", "B", "N", "M", "DEL"],
+        ],
+        2 => [
+            &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+            &["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"],
+            &["_", "-", "+", "=", "/", ":", ";", "?", ".", ","],
+        ],
+        _ => [
+            &["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+            &["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+            &["CAP", "z", "x", "c", "v", "b", "n", "m", "DEL"],
+        ],
+    }
+}
+
+fn kb_key_h(top_y: i32, bottom_y: i32) -> i32 {
+    ((bottom_y - top_y - 18) / 4).clamp(38, 56)
+}
+
+fn kb_row_step(top_y: i32, bottom_y: i32) -> i32 {
+    kb_key_h(top_y, bottom_y) + 6
+}
+
+fn kb_row_key_rect(
+    width: i32,
+    top_y: i32,
+    bottom_y: i32,
+    margin: i32,
+    row: usize,
+    col: usize,
+    count: usize,
+) -> (i32, i32, i32, i32) {
+    let gap = 4;
+    let avail = width - 2 * margin;
+    let key_w = (avail - gap * (count as i32 - 1)) / count as i32;
+    let total_w = key_w * count as i32 + gap * (count as i32 - 1);
+    let x0 = (width - total_w) / 2;
+    let y = top_y + row as i32 * kb_row_step(top_y, bottom_y);
+    (x0 + col as i32 * (key_w + gap), y, key_w, kb_key_h(top_y, bottom_y))
+}
+
+fn kb_bottom_row(
+    width: i32,
+    top_y: i32,
+    bottom_y: i32,
+    margin: i32,
+    mode: u8,
+    submit_label: &'static str,
+) -> [(i32, i32, i32, i32, &'static str); 4] {
+    let y = top_y + 3 * kb_row_step(top_y, bottom_y);
+    let h = kb_key_h(top_y, bottom_y);
+    let avail = width - 2 * margin;
+    let gap = 6;
+    let w_mode = 76;
+    let w_submit = 112;
+    let w_dot = 46;
+    let w_mid = (avail - w_mode - w_submit - w_dot - 3 * gap).max(60);
+    let x0 = margin;
+    let x1 = x0 + w_mode + gap;
+    let x2 = x1 + w_mid + gap;
+    let x3 = x2 + w_dot + gap;
+    let mode_lbl = if mode == 2 { "abc" } else { "123" };
+    let mid_lbl = if mode == 2 { "DEL" } else { "SPACE" };
+    let dot_lbl = if mode == 1 { "-" } else { "." };
+    [
+        (x0, y, w_mode, h, mode_lbl),
+        (x1, y, w_mid, h, mid_lbl),
+        (x2, y, w_dot, h, dot_lbl),
+        (x3, y, w_submit, h, submit_label),
+    ]
+}
+
+/// Render a reusable 4-row QWERTY/symbols on-screen keyboard inside `(top_y..bottom_y)`.
+#[allow(clippy::too_many_arguments)]
+pub fn keyboard(
+    canvas: &mut Canvas,
+    width: i32,
+    top_y: i32,
+    bottom_y: i32,
+    margin: i32,
+    mode: u8,
+    submit_label: &'static str,
+    press_pos: Option<(i32, i32)>,
+) {
+    let rows = kb_rows(mode);
+    for (r_idx, row) in rows.iter().enumerate() {
+        let count = row.len();
+        for (c_idx, label) in row.iter().enumerate() {
+            let rect = kb_row_key_rect(width, top_y, bottom_y, margin, r_idx, c_idx, count);
+            let style = if *label == "DEL" {
+                ButtonStyle::Danger
+            } else if *label == "CAP" || *label == "low" {
+                ButtonStyle::Primary
+            } else {
+                ButtonStyle::Secondary
+            };
+            button(canvas, rect, label, style, is_pressed(press_pos, rect, 2));
+        }
+    }
+
+    for (x, y, w, h, label) in kb_bottom_row(width, top_y, bottom_y, margin, mode, submit_label) {
+        let style = if label == submit_label {
+            ButtonStyle::Success
+        } else if label == "DEL" {
+            ButtonStyle::Danger
+        } else {
+            ButtonStyle::Secondary
+        };
+        button(canvas, (x, y, w, h), label, style, is_pressed(press_pos, (x, y, w, h), 2));
+    }
+}
+
+/// Hit-test a tap on the reusable keyboard and return the corresponding [`KeyboardEvent`].
+#[allow(clippy::too_many_arguments)]
+pub fn keyboard_touch(
+    x: i32,
+    y: i32,
+    width: i32,
+    top_y: i32,
+    bottom_y: i32,
+    margin: i32,
+    mode: u8,
+    submit_label: &'static str,
+) -> Option<KeyboardEvent> {
+    let map_label = |label: &str| -> KeyboardEvent {
+        match label {
+            "CAP" => KeyboardEvent::Mode(1),
+            "low" | "abc" => KeyboardEvent::Mode(0),
+            "123" => KeyboardEvent::Mode(2),
+            "DEL" => KeyboardEvent::Backspace,
+            "SPACE" => KeyboardEvent::Char(b' '),
+            l if l == submit_label => KeyboardEvent::Submit,
+            other => KeyboardEvent::Char(other.as_bytes().first().copied().unwrap_or(b' ')),
+        }
+    };
+
+    for (r_idx, row) in kb_rows(mode).iter().enumerate() {
+        let count = row.len();
+        for (c_idx, label) in row.iter().enumerate() {
+            let rect = kb_row_key_rect(width, top_y, bottom_y, margin, r_idx, c_idx, count);
+            if x >= rect.0 - 2 && x < rect.0 + rect.2 + 2 && y >= rect.1 - 2 && y < rect.1 + rect.3 + 2 {
+                return Some(map_label(label));
+            }
+        }
+    }
+
+    for (kx, ky, kw, kh, label) in kb_bottom_row(width, top_y, bottom_y, margin, mode, submit_label) {
+        if x >= kx - 2 && x < kx + kw + 2 && y >= ky - 2 && y < ky + kh + 2 {
+            return Some(map_label(label));
+        }
+    }
+
+    None
+}

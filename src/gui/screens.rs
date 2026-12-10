@@ -1,33 +1,33 @@
-//! GUI screens: dashboard, app launcher, task list and about page.
+//! Shared GUI chrome (`top_bar`, `footer`, `toast`, `splash`) and [`Frame`] snapshot.
 //!
-//! Every screen is a pure function of the [`Frame`] snapshot, so rendering is
-//! deterministic and never touches hardware directly.
+//! Individual screen renderers and touch handlers live under `crate::gui::apps`.
 
 use alloc::vec::Vec;
 use core::fmt::Write;
 
 use crate::board::BOARD;
-use crate::drivers::display::{HEIGHT, WIDTH};
 use crate::kernel::executor::TaskInfo;
 use crate::kernel::heap::Stats;
-use crate::kernel::time;
-use crate::kernel::{NAME, VERSION};
 
 use super::Screen;
-use super::canvas::{Canvas, FmtBuf, truncate};
-use super::log;
-use super::theme::{self, Color};
+use super::apps;
+use super::canvas::{Canvas, FmtBuf};
+use super::components::{self, ButtonStyle};
+use super::icons::{self, Icon};
+use super::theme;
 
 /// Number of heap-usage samples kept for the sparkline.
 pub const HISTORY: usize = 48;
 
-const MARGIN: i32 = 20;
-const TOP_BAR: i32 = 64;
-const FOOTER: i32 = 40;
+pub const MARGIN: i32 = 20;
+pub const TOP_BAR: i32 = 64;
+pub const FOOTER: i32 = 40;
 
 /// Everything a screen needs to render one frame.
 pub struct Frame {
     pub screen: Screen,
+    pub width: usize,
+    pub height: usize,
     pub now_ms: u64,
     pub heap: Stats,
     pub tasks: Vec<TaskInfo>,
@@ -36,94 +36,142 @@ pub struct Frame {
     pub history: [u8; HISTORY],
     pub history_len: usize,
     pub touch_ready: bool,
+    pub press_pos: Option<(i32, i32)>,
+    pub audio_vol: Option<u8>,
+    pub toast_msg: [u8; 36],
+    pub toast_len: usize,
+    pub reboot_armed: bool,
+    pub wifi_enabled: bool,
+    pub wifi_scanned: bool,
+    pub wifi_kb_open: bool,
+    pub wifi_kb_mode: u8,
+    pub wifi_selected_ssid: [u8; 32],
+    pub wifi_selected_len: usize,
+    pub wifi_pass: [u8; 32],
+    pub wifi_pass_len: usize,
+    pub wifi_scroll: i32,
+    pub tasks_scroll: i32,
+    pub ble_enabled: bool,
+    pub ble_discoverable: bool,
+    pub ble_scanned: bool,
+    pub control_shade: bool,
+    pub brightness: u8,
 }
 
-/// Draw the current screen plus the persistent chrome (top bar and footer).
+/// Draw the current screen plus the persistent chrome (top bar, footer, toast).
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     canvas.fill(theme::BG);
-    match frame.screen {
-        Screen::Dashboard => dashboard(canvas, frame),
-        Screen::Tasks => tasks(canvas, frame),
-        Screen::About => about(canvas, frame),
-        Screen::Apps => app_launcher(canvas, frame),
-    }
+    apps::draw(canvas, frame);
     top_bar(canvas, frame);
     footer(canvas, frame);
+    if frame.control_shade {
+        draw_control_shade(canvas, frame);
+    }
+    if frame.toast_len > 0 {
+        if let Ok(msg) = core::str::from_utf8(&frame.toast_msg[..frame.toast_len]) {
+            let tw = Canvas::text_width(msg, 1) + 24;
+            let tx = (canvas.width() - tw) / 2;
+            let ty = TOP_BAR + 8;
+            canvas.round_rect(tx, ty, tw, 24, 12, theme::ACCENT_DARK);
+            canvas.round_rect_stroke(tx, ty, tw, 24, 12, theme::ACCENT);
+            canvas.text(tx + 12, ty + 8, msg, 1, theme::TEXT);
+        }
+    }
 }
 
 /// First frame shown before the backlight is switched on.
 pub fn splash(canvas: &mut Canvas) {
     let cx = canvas.width() / 2;
+    let cy = canvas.height() / 2;
     canvas.fill(theme::BG);
-    canvas.round_rect(cx - 44, 206, 88, 88, 22, theme::ACCENT);
-    canvas.text(cx - 26, 224, "E", 5, theme::CHROME);
-    canvas.text_center(cx, 322, "esp32-os", 4, theme::TEXT);
-    canvas.text_center(cx, 374, "starting the display ...", 1, theme::TEXT_DIM);
+    canvas.round_rect(cx - 44, cy - 94, 88, 88, 22, theme::ACCENT);
+    canvas.text(cx - 26, cy - 76, "E", 5, theme::CHROME);
+    canvas.text_center(cx, cy + 22, "esp32-os", 4, theme::TEXT);
+    canvas.text_center(cx, cy + 74, "starting the display ...", 1, theme::TEXT_DIM);
 }
-
-// ── Chrome ──────────────────────────────────────────────────────────────────
 
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     canvas.fill_rect(0, 0, width, TOP_BAR, theme::CHROME);
     canvas.hline(0, TOP_BAR - 1, width, theme::BORDER);
 
-    // A highlight slowly travelling along the top edge.
     let span = width as u64 + 200;
     let phase = (frame.now_ms / 12 % span) as i32 - 100;
     canvas.hline(phase, 0, 110, theme::ACCENT);
     canvas.hline(phase + 8, 0, 56, theme::ACCENT_DARK);
 
-    // Logo tile with an "E" monogram.
     canvas.round_rect(MARGIN, 18, 32, 32, 9, theme::ACCENT);
-    canvas.text(MARGIN + 8, 26, "E", 2, theme::CHROME);
+    canvas.text(MARGIN + 9, 24, "E", 2, theme::CHROME);
 
-    canvas.text(MARGIN + 44, 13, NAME, 2, theme::TEXT);
-    canvas.text_tracked(
-        MARGIN + 44,
-        37,
-        "BARE-METAL KERNEL",
-        1,
-        theme::TEXT_FAINT,
-        1,
-    );
+    canvas.text(MARGIN + 44, 18, "esp32-os", 2, theme::TEXT);
+    canvas.text(MARGIN + 44, 40, BOARD.short_name, 1, theme::TEXT_DIM);
 
-    // Centre: chip and panel description.
-    let mut centre = FmtBuf::<48>::new();
-    let _ = write!(centre, "{} | {}x{}", BOARD.chip, WIDTH, HEIGHT);
-    canvas.text_center(width / 2, 18, centre.as_str(), 1, theme::TEXT_DIM);
-    canvas.text_center(
-        width / 2,
-        34,
-        "MIPI-DSI panel | 60 Hz",
-        1,
-        theme::TEXT_FAINT,
-    );
+    if width >= 640 {
+        canvas.text_center(width / 2, 20, BOARD.chip, 1, theme::TEXT_DIM);
+        let panel_desc = if cfg!(feature = "chip-esp32p4") {
+            "MIPI-DSI 2-lane"
+        } else {
+            "RGB565 LCD_CAM"
+        };
+        canvas.text_center(width / 2, 34, panel_desc, 1, theme::TEXT_FAINT);
+    }
 
-    // Right: heap percentage and uptime.
-    let percent = heap_percent(&frame.heap);
+    // Status icons: Wi-Fi signal bars & Bluetooth indicator.
+    #[cfg(feature = "drv-wifi-s3")]
+    let wifi_connected =
+        crate::drivers::wifi_s3::connect_status() == crate::drivers::wifi_s3::ConnectStatus::Connected;
+    #[cfg(not(feature = "drv-wifi-s3"))]
+    let wifi_connected = false;
+
+    let wifi_col = if wifi_connected {
+        theme::GREEN
+    } else if frame.wifi_enabled {
+        theme::ACCENT
+    } else {
+        theme::TEXT_FAINT
+    };
+    let wx = width - MARGIN - 246;
+    icons::draw(canvas, wx, 22, Icon::Wifi, 1, wifi_col);
+
+    let bt_col = if frame.ble_enabled {
+        theme::BLUE
+    } else {
+        theme::TEXT_FAINT
+    };
+    let bx = width - MARGIN - 216;
+    canvas.round_rect(bx, 18, 22, 22, 6, theme::SURFACE_HI);
+    canvas.round_rect_stroke(bx, 18, 22, 22, 6, bt_col);
+    icons::draw(canvas, bx + 3, 21, Icon::Bluetooth, 1, bt_col);
+
+    let percent = apps::heap_percent(&frame.heap);
     let mut value = FmtBuf::<8>::new();
     let _ = write!(value, "{}%", percent);
     canvas.text_right(
-        width - MARGIN - 168,
+        width - MARGIN - 134,
         14,
         value.as_str(),
         2,
         theme::level_color(percent),
     );
-    canvas.text_right(width - MARGIN - 168, 38, "HEAP", 1, theme::TEXT_FAINT);
+    canvas.text_right(width - MARGIN - 134, 38, "HEAP", 1, theme::TEXT_FAINT);
 
-    let seconds = frame.now_ms / 1000;
     let mut clock = FmtBuf::<16>::new();
-    let _ = write!(
-        clock,
-        "{:02}:{:02}:{:02}",
-        (seconds / 3600) % 24,
-        (seconds / 60) % 60,
-        seconds % 60
-    );
+    let (h, m, s, lbl, lbl_col) = match crate::kernel::time::wall_hms() {
+        Some((h, m, s)) => (h, m, s, "TIME", theme::ACCENT),
+        None => {
+            let seconds = frame.now_ms / 1000;
+            (
+                ((seconds / 3600) % 24) as u8,
+                ((seconds / 60) % 60) as u8,
+                (seconds % 60) as u8,
+                "UPTIME",
+                theme::TEXT_FAINT,
+            )
+        }
+    };
+    let _ = write!(clock, "{:02}:{:02}:{:02}", h, m, s);
     canvas.text_right(width - MARGIN, 14, clock.as_str(), 2, theme::TEXT);
-    canvas.text_right(width - MARGIN, 38, "UPTIME", 1, theme::TEXT_FAINT);
+    canvas.text_right(width - MARGIN, 38, lbl, 1, lbl_col);
 }
 
 fn footer(canvas: &mut Canvas, frame: &Frame) {
@@ -136,561 +184,145 @@ fn footer(canvas: &mut Canvas, frame: &Frame) {
     let hint = theme::TEXT_DIM;
 
     let mut x = MARGIN;
-    canvas.round_rect(x, y + 11, 36, 18, 5, theme::SURFACE_HI);
-    canvas.text(x + 3, y + 15, "NEXT", 1, key);
-    x += 44;
-    canvas.text(x, y + 15, "touch to switch", 1, hint);
+    canvas.round_rect(x, y + 10, 44, 18, 5, theme::SURFACE_HI);
+    canvas.text(x + 4, y + 14, "SWIPE", 1, key);
+    x += 52;
+    if width < 640 {
+        canvas.text(x, y + 14, "L/R | UP: APPS | DN: CTRL", 1, hint);
+    } else {
+        canvas.text(x, y + 14, "L/R pages | up: apps | down: ctrl", 1, hint);
+    }
 
-    x += 104;
-    canvas.text(x, y + 15, "ui 1-4", 1, key);
-    x += 56;
-    canvas.text(x, y + 15, "jump", 1, hint);
+    let pill_w = 104;
+    canvas.round_rect((width - pill_w) / 2, y + 32, pill_w, 4, 2, theme::TEXT_DIM);
 
-    x += 56;
-    canvas.text(x, y + 15, "help", 1, key);
-    x += 40;
-    canvas.text(x, y + 15, "commands", 1, hint);
-
-    // Screen indicator on the right.
     let mut dot = width - MARGIN - Screen::ALL.len() as i32 * 20;
     for screen in Screen::ALL {
         if screen == frame.screen {
-            canvas.round_rect(dot, y + 16, 16, 6, 3, theme::ACCENT);
+            canvas.round_rect(dot, y + 14, 16, 6, 3, theme::ACCENT);
         } else {
-            canvas.round_rect(dot + 3, y + 17, 10, 4, 2, theme::TEXT_FAINT);
+            canvas.round_rect(dot + 3, y + 15, 10, 4, 2, theme::TEXT_FAINT);
         }
         dot += 20;
     }
 }
 
-// ── Dashboard ───────────────────────────────────────────────────────────────
-
-fn dashboard(canvas: &mut Canvas, frame: &Frame) {
-    let top = TOP_BAR + 16;
-    let card_w = 235;
-    system_card(canvas, MARGIN, top, card_w, 196, frame);
-    memory_card(canvas, 269, top, card_w, 196, frame);
-    scheduler_card(canvas, 518, top, card_w, 196, frame);
-    devices_card(canvas, 767, top, card_w, 196, frame);
-    console_card(canvas, MARGIN, top + 210, 984, 254, frame);
+pub struct ShadeLayout {
+    pub panel: (i32, i32, i32, i32),
+    pub wifi: (i32, i32, i32, i32),
+    pub ble: (i32, i32, i32, i32),
+    pub vol_down: (i32, i32, i32, i32),
+    pub vol_up: (i32, i32, i32, i32),
+    pub beep: (i32, i32, i32, i32),
+    pub bright_down: (i32, i32, i32, i32),
+    pub bright_up: (i32, i32, i32, i32),
+    pub settings: (i32, i32, i32, i32),
+    pub close: (i32, i32, i32, i32),
 }
 
-fn card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, title: &str, accent: Color) {
-    canvas.round_rect(x, y + 3, w, h, 14, theme::SHADOW);
-    canvas.round_rect(x, y, w, h, 14, theme::SURFACE);
-    canvas.round_rect_stroke(x, y, w, h, 14, theme::BORDER);
-    canvas.round_rect(x + 16, y + 17, 6, 6, 3, accent);
-    canvas.text_tracked(x + 30, y + 14, title, 1, theme::TEXT_DIM, 1);
-}
-
-fn info_row(canvas: &mut Canvas, x: i32, w: i32, y: i32, label: &str, value: &str) {
-    canvas.text_tracked(x + 18, y, label, 1, theme::TEXT_FAINT, 1);
-    canvas.text_right(x + w - 18, y, value, 1, theme::TEXT);
-}
-
-fn system_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
-    card(canvas, x, y, w, h, "SYSTEM", theme::ACCENT);
-
-    let mut buffer = FmtBuf::<24>::new();
-    let mut row = y + 44;
-
-    info_row(canvas, x, w, row, "CHIP", BOARD.chip);
-    row += 24;
-    info_row(canvas, x, w, row, "BOARD", BOARD.short_name);
-    row += 24;
-    info_row(canvas, x, w, row, "CONSOLE", BOARD.console.as_str());
-    row += 24;
-
-    let _ = write!(buffer, "{} Hz", time::TICK_HZ);
-    info_row(canvas, x, w, row, "TICK", buffer.as_str());
-    row += 24;
-
-    buffer.reset();
-    let _ = write!(buffer, "{} alive / {}", frame.alive, frame.tasks.len());
-    info_row(canvas, x, w, row, "TASKS", buffer.as_str());
-    row += 24;
-
-    info_row(canvas, x, w, row, "PLANES", "1");
-}
-
-fn memory_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
-    card(canvas, x, y, w, h, "MEMORY", theme::BLUE);
-
-    let percent = heap_percent(&frame.heap);
-    let mut buffer = FmtBuf::<24>::new();
-    let _ = write!(buffer, "{}%", percent);
-    canvas.text(
-        x + 18,
-        y + 42,
-        buffer.as_str(),
-        3,
-        theme::level_color(percent),
-    );
-    canvas.text_right(x + w - 18, y + 48, "heap in use", 1, theme::TEXT_FAINT);
-
-    canvas.progress(
-        x + 18,
-        y + 92,
-        w - 36,
-        10,
-        percent,
-        theme::SURFACE_HI,
-        theme::level_color(percent),
-    );
-
-    let mut row = y + 114;
-    buffer.reset();
-    kib(&mut buffer, frame.heap.used);
-    info_row(canvas, x, w, row, "USED", buffer.as_str());
-    row += 20;
-    buffer.reset();
-    kib(&mut buffer, frame.heap.free);
-    info_row(canvas, x, w, row, "FREE", buffer.as_str());
-
-    // Heap usage history (last `HISTORY` samples).
-    let samples = &frame.history[..frame.history_len];
-    canvas.sparkline(
-        x + 18,
-        y + 158,
-        w - 36,
-        24,
-        samples,
-        theme::BLUE.shade(180),
-        theme::DIVIDER,
-    );
-}
-
-fn scheduler_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
-    card(canvas, x, y, w, h, "SCHEDULER", theme::VIOLET);
-
-    canvas.text(x + 44, y + 44, "ID", 1, theme::TEXT_FAINT);
-    canvas.text(x + 66, y + 44, "TASK", 1, theme::TEXT_FAINT);
-    canvas.text_right(x + w - 18, y + 44, "POLLS", 1, theme::TEXT_FAINT);
-
-    let mut row = y + 62;
-    for task in frame.tasks.iter().take(5) {
-        let mut id = FmtBuf::<8>::new();
-        let _ = write!(id, "{}", task.id);
-        canvas.text_right(x + 52, row, id.as_str(), 1, theme::TEXT_FAINT);
-
-        let color = theme::state_color(task.state);
-        canvas.round_rect(x + 60, row + 3, 5, 5, 2, color);
-        canvas.text(x + 72, row, truncate(task.name, 12), 1, color);
-
-        let mut polls = FmtBuf::<12>::new();
-        let _ = write!(polls, "{}", task.polls);
-        canvas.text_right(x + w - 18, row, polls.as_str(), 1, theme::TEXT_DIM);
-
-        row += 21;
-    }
-
-    let mut summary = FmtBuf::<32>::new();
-    let _ = write!(
-        summary,
-        "{} spawned | {} total",
-        frame.spawned,
-        frame.tasks.len()
-    );
-    canvas.text(x + 18, y + h - 24, summary.as_str(), 1, theme::TEXT_FAINT);
-}
-
-fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, _h: i32, frame: &Frame) {
-    card(canvas, x, y, w, 196, "DEVICES", theme::BLUE);
-    let rows = [
-        ("WI-FI", "NO RUST DRIVER"),
-        ("BLUETOOTH", "NO RUST DRIVER"),
-        ("C6 LINK", "NO RUST DRIVER"),
-        (
-            "TOUCH",
-            if frame.touch_ready {
-                "READY"
-            } else {
-                "NO INPUT"
-            },
-        ),
-        ("SPEAKER", "NO RUST DRIVER"),
-        ("MICROPHONE", "NO RUST DRIVER"),
-        ("SD CARD", "NO RUST DRIVER"),
-        ("CAMERA", "NO RUST DRIVER"),
-    ];
-
-    let mut row_y = y + 40;
-    for (label, value) in rows {
-        canvas.text(x + 16, row_y, label, 1, theme::TEXT_FAINT);
-        let color = if value == "READY" {
-            theme::GREEN
-        } else {
-            theme::AMBER
-        };
-        canvas.text_right(x + w - 14, row_y, value, 1, color);
-        row_y += 21;
+pub fn shade_geometry(width: i32) -> ShadeLayout {
+    let pw = (width - 2 * MARGIN).min(440);
+    let px = (width - pw) / 2;
+    let py = 14;
+    let ph = 306;
+    let w2 = (pw - 36) / 2;
+    let w3 = (pw - 44) / 3;
+    ShadeLayout {
+        panel: (px, py, pw, ph),
+        wifi: (px + 14, py + 42, w2, 34),
+        ble: (px + 14 + w2 + 8, py + 42, w2, 34),
+        vol_down: (px + 14, py + 108, w3, 34),
+        vol_up: (px + 14 + w3 + 8, py + 108, w3, 34),
+        beep: (px + 14 + 2 * (w3 + 8), py + 108, w3, 34),
+        bright_down: (px + 14, py + 174, w2, 34),
+        bright_up: (px + 14 + w2 + 8, py + 174, w2, 34),
+        settings: (px + 14, py + 220, w2, 34),
+        close: (px + 14 + w2 + 8, py + 220, w2, 34),
     }
 }
 
-fn console_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
-    card(canvas, x, y, w, h, "CONSOLE", theme::GREEN);
-    canvas.text_right(x + w - 18, y + 14, "serial mirror", 1, theme::TEXT_FAINT);
+fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
+    let layout = shade_geometry(canvas.width());
+    let (px, py, pw, ph) = layout.panel;
+    canvas.round_rect(px + 2, py + 6, pw, ph, 18, theme::SHADOW);
+    canvas.round_rect(px, py, pw, ph, 18, theme::CHROME);
+    canvas.round_rect_stroke(px, py, pw, ph, 18, theme::ACCENT);
 
-    let line_height = 14;
-    let visible = ((h - 48) / line_height) as usize;
-    let max_chars = ((w - 36) / 8) as usize;
+    canvas.text(px + 16, py + 16, "Control Center", 2, theme::TEXT);
+    let mut vol_str = FmtBuf::<24>::new();
+    let vol = frame.audio_vol.unwrap_or(0);
+    let _ = write!(vol_str, "VOL {}% | BRI {}%", vol, frame.brightness);
+    canvas.text_right(px + pw - 16, py + 20, vol_str.as_str(), 1, theme::GREEN);
 
-    log::with_recent(visible, |lines| {
-        let mut line_y = y + 40;
-        let mut end_x = x + 18;
-
-        for (index, line) in lines.iter().enumerate() {
-            let text = core::str::from_utf8(line).unwrap_or("<binary>");
-            let newest = index + 1 == lines.len();
-            let color = if newest { theme::TEXT } else { theme::TEXT_DIM };
-            end_x = canvas.text(x + 18, line_y, truncate(text, max_chars), 1, color);
-            line_y += line_height;
-        }
-
-        if end_x < x + w - 24 {
-            // Blinking block cursor at the end of the live line.
-            let blink_on = (frame.now_ms / 500) % 2 == 0;
-            if blink_on {
-                canvas.fill_rect(end_x + 2, line_y - line_height + 1, 6, 8, theme::ACCENT);
-            }
-        }
-    });
-}
-
-// ── Tasks ───────────────────────────────────────────────────────────────────
-
-fn tasks(canvas: &mut Canvas, frame: &Frame) {
-    let title_y = TOP_BAR + 26;
-    canvas.text(MARGIN, title_y, "Tasks", 3, theme::TEXT);
-    canvas.text_tracked(
-        MARGIN,
-        title_y + 34,
-        "COOPERATIVE TASKS YIELD AT AWAIT POINTS; TAP A COUNTER TO STOP IT",
-        1,
-        theme::TEXT_DIM,
-        1,
-    );
-
-    let mut badge = FmtBuf::<16>::new();
-    let _ = write!(badge, "{} alive", frame.alive);
-    let badge_w = Canvas::text_width(badge.as_str(), 1) + 20;
-    canvas.round_rect(
-        canvas_width(canvas) - MARGIN - badge_w,
-        title_y + 4,
-        badge_w,
-        20,
-        10,
-        theme::SURFACE_HI,
-    );
-    canvas.text(
-        canvas_width(canvas) - MARGIN - badge_w + 10,
-        title_y + 10,
-        badge.as_str(),
-        1,
-        theme::GREEN,
-    );
-
-    let panel_y = title_y + 62;
-    let panel_h = canvas.height() - FOOTER - 20 - panel_y;
-    let panel_w = canvas.width() - 2 * MARGIN;
-    card(
+    components::button(
         canvas,
-        MARGIN,
-        panel_y,
-        panel_w,
-        panel_h,
-        "RUNNING TASKS",
-        theme::ACCENT,
+        layout.wifi,
+        if frame.wifi_enabled { "WI-FI: ON" } else { "WI-FI: OFF" },
+        ButtonStyle::Toggle(frame.wifi_enabled),
+        components::is_pressed(frame.press_pos, layout.wifi, 3),
     );
-    canvas.text_right(
-        MARGIN + panel_w - 24,
-        panel_y + 14,
-        "tap app-counter row to stop",
-        1,
-        theme::TEXT_FAINT,
-    );
-
-    // Header row.
-    let header_y = panel_y + 42;
-    canvas.text(MARGIN + 24, header_y, "ID", 1, theme::TEXT_FAINT);
-    canvas.text(MARGIN + 80, header_y, "NAME", 1, theme::TEXT_FAINT);
-    canvas.text(MARGIN + 380, header_y, "STATE", 1, theme::TEXT_FAINT);
-    canvas.text_right(
-        MARGIN + panel_w - 24,
-        header_y,
-        "POLLS",
-        1,
-        theme::TEXT_FAINT,
-    );
-
-    let rows = ((panel_h - 96) / 25) as usize;
-    let mut row_y = panel_y + 60;
-
-    for (index, task) in frame.tasks.iter().take(rows).enumerate() {
-        if index % 2 == 0 {
-            canvas.round_rect(
-                MARGIN + 12,
-                row_y - 5,
-                panel_w - 24,
-                22,
-                6,
-                theme::SURFACE_HI,
-            );
-        }
-
-        let color = theme::state_color(task.state);
-
-        let mut id = FmtBuf::<8>::new();
-        let _ = write!(id, "{}", task.id);
-        canvas.text_right(MARGIN + 52, row_y, id.as_str(), 1, theme::TEXT_DIM);
-
-        canvas.round_rect(MARGIN + 66, row_y + 3, 5, 5, 2, color);
-        canvas.text(MARGIN + 80, row_y, truncate(task.name, 32), 1, theme::TEXT);
-
-        canvas.text(MARGIN + 380, row_y, task.state, 1, color);
-
-        let mut polls = FmtBuf::<12>::new();
-        let _ = write!(polls, "{}", task.polls);
-        canvas.text_right(
-            MARGIN + panel_w - 24,
-            row_y,
-            polls.as_str(),
-            1,
-            theme::TEXT_DIM,
-        );
-
-        row_y += 25;
-    }
-
-    let mut summary = FmtBuf::<48>::new();
-    let _ = write!(
-        summary,
-        "{} tasks tracked | {} alive | {} spawned since boot",
-        frame.tasks.len(),
-        frame.alive,
-        frame.spawned
-    );
-    canvas.text(
-        MARGIN + 24,
-        panel_y + panel_h - 26,
-        summary.as_str(),
-        1,
-        theme::TEXT_FAINT,
-    );
-}
-
-// ── App launcher ────────────────────────────────────────────────────────────
-
-fn app_launcher(canvas: &mut Canvas, frame: &Frame) {
-    let title_y = TOP_BAR + 26;
-    canvas.text(MARGIN, title_y, "Applications", 3, theme::TEXT);
-    canvas.text(
-        MARGIN,
-        title_y + 34,
-        "Launch a view or run independent background tasks",
-        1,
-        theme::TEXT_DIM,
-    );
-
-    let running = frame
-        .tasks
-        .iter()
-        .filter(|task| task.name == "app-counter" && task.state != "finished")
-        .count();
-    let cards = [
-        (
-            "SYSTEM MONITOR",
-            "Heap, scheduler and device status",
-            theme::BLUE,
-        ),
-        ("TASK MANAGER", "Inspect running tasks", theme::VIOLET),
-        ("ABOUT", "Build and kernel information", theme::ACCENT),
-        (
-            "START COUNTER",
-            "Run another background counter",
-            theme::GREEN,
-        ),
-        ("STOP COUNTER", "Stop the newest app counter", theme::RED),
-        (
-            "DEVICE STATUS",
-            "Wi-Fi, Bluetooth, audio, SD, camera",
-            theme::AMBER,
-        ),
-    ];
-
-    let xs = [MARGIN, 352, 684];
-    let ys = [164, 310];
-    for (index, (title, description, accent)) in cards.iter().enumerate() {
-        let x = xs[index % 3];
-        let y = ys[index / 3];
-        card(canvas, x, y, 320, 128, title, *accent);
-        canvas.text(x + 20, y + 52, description, 1, theme::TEXT_DIM);
-        if index == 3 {
-            let mut count = FmtBuf::<24>::new();
-            let _ = write!(count, "{} / {} running", running, super::MAX_APP_COUNTERS);
-            canvas.text(x + 20, y + 84, count.as_str(), 1, theme::GREEN);
-        }
-    }
-
-    canvas.text(
-        MARGIN,
-        464,
-        "Rust-only build: C6 radio, audio, SD card and camera drivers are not implemented.",
-        1,
-        theme::TEXT_FAINT,
-    );
-}
-
-// ── About ───────────────────────────────────────────────────────────────────
-
-fn about(canvas: &mut Canvas, frame: &Frame) {
-    let top = TOP_BAR + 34;
-    let width = canvas.width();
-
-    canvas.round_rect(MARGIN, top, 116, 116, 26, theme::ACCENT);
-    canvas.text(MARGIN + 30, top + 30, "E", 7, theme::CHROME);
-
-    canvas.text(MARGIN + 144, top + 4, NAME, 5, theme::TEXT);
-    canvas.text(
-        MARGIN + 146,
-        top + 56,
-        "A bare-metal operating system kernel",
-        1,
-        theme::TEXT_DIM,
-    );
-    canvas.text(
-        MARGIN + 146,
-        top + 72,
-        "for the ESP32-S3 and ESP32-P4",
-        1,
-        theme::TEXT_DIM,
-    );
-
-    let version = alloc::format!("v{}", VERSION);
-    let pill_w = Canvas::text_width(&version, 1) + 20;
-    canvas.round_rect(MARGIN + 146, top + 92, pill_w, 22, 11, theme::ACCENT_DARK);
-    canvas.text(MARGIN + 156, top + 99, &version, 1, theme::ACCENT);
-
-    let cards_y = top + 146;
-    let card_w = (width - 2 * MARGIN - 16) / 2;
-    card(canvas, MARGIN, cards_y, card_w, 210, "BUILD", theme::BLUE);
-    card(
+    components::button(
         canvas,
-        MARGIN + card_w + 16,
-        cards_y,
-        width - 2 * MARGIN - card_w - 16,
-        210,
-        "WHAT IS INSIDE",
-        theme::VIOLET,
+        layout.ble,
+        if frame.ble_enabled { "BLE: ON" } else { "BLE: OFF" },
+        ButtonStyle::Toggle(frame.ble_enabled),
+        components::is_pressed(frame.press_pos, layout.ble, 3),
     );
 
-    build_panel(canvas, MARGIN, cards_y, card_w, 210, frame);
+    components::progress_bar(canvas, px + 14, py + 88, pw - 28, 10, vol, theme::BLUE);
 
-    let features = [
-        "no_std kernel",
-        "cooperative scheduler",
-        "touch controls",
-        "app launcher",
-        "async timers",
-        "kernel heap",
-        "UART shell",
-        "MIPI-DSI display",
-        "PSRAM framebuffers",
-        "multi-chip build",
-        "panic handler",
-        "shell commands",
-    ];
-    let mut fx = MARGIN + card_w + 34;
-    let limit = width - MARGIN - 18;
-    let mut fy = cards_y + 46;
-    for feature in features {
-        let pill = Canvas::text_width(feature, 1) + 20;
-        if fx + pill > limit {
-            fx = MARGIN + card_w + 34;
-            fy += 30;
-        }
-        pill_chip(canvas, fx, fy, feature);
-        fx += pill + 8;
-    }
-
-    let tip_y = cards_y + 226;
-    canvas.round_rect(MARGIN, tip_y, width - 2 * MARGIN, 58, 12, theme::SURFACE);
-    canvas.round_rect_stroke(MARGIN, tip_y, width - 2 * MARGIN, 58, 12, theme::BORDER);
-    canvas.round_rect(MARGIN + 16, tip_y + 20, 6, 18, 3, theme::ACCENT);
-    canvas.text(
-        MARGIN + 34,
-        tip_y + 16,
-        "Touch the footer to switch screens. Over serial, use 'ui next', 'ui 4', 'ui off'.",
-        1,
-        theme::TEXT_DIM,
+    components::button(
+        canvas,
+        layout.vol_down,
+        "VOL -10%",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.vol_down, 3),
     );
-    canvas.text(
-        MARGIN + 34,
-        tip_y + 32,
-        "The CONSOLE panel mirrors the serial shell in real time.",
-        1,
-        theme::TEXT_FAINT,
+    components::button(
+        canvas,
+        layout.vol_up,
+        "VOL +10%",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.vol_up, 3),
     );
-}
-
-fn build_panel(canvas: &mut Canvas, x: i32, y: i32, w: i32, _h: i32, frame: &Frame) {
-    let mut row = y + 42;
-    let target = if cfg!(feature = "chip-esp32p4") {
-        "riscv32imafc"
-    } else {
-        "xtensa-esp32s3"
-    };
-    let profile = if cfg!(debug_assertions) {
-        "debug (dev)"
-    } else {
-        "release"
-    };
-
-    info_row(canvas, x, w, row, "TARGET", target);
-    row += 25;
-    info_row(canvas, x, w, row, "PROFILE", profile);
-    row += 25;
-    info_row(canvas, x, w, row, "HAL", "esp-hal 1.2.3");
-    row += 25;
-    info_row(canvas, x, w, row, "DISPLAY", "1024x600 MIPI-DSI");
-    row += 25;
-    info_row(canvas, x, w, row, "CONSOLE", BOARD.console.as_str());
-    row += 25;
-
-    let seconds = frame.now_ms / 1000;
-    let mut uptime = FmtBuf::<16>::new();
-    let _ = write!(
-        uptime,
-        "{:02}:{:02}:{:02}",
-        (seconds / 3600) % 24,
-        (seconds / 60) % 60,
-        seconds % 60
+    components::button(
+        canvas,
+        layout.beep,
+        "BEEP",
+        ButtonStyle::Primary,
+        components::is_pressed(frame.press_pos, layout.beep, 3),
     );
-    info_row(canvas, x, w, row, "UPTIME", uptime.as_str());
-}
 
-fn pill_chip(canvas: &mut Canvas, x: i32, y: i32, text: &str) {
-    let w = Canvas::text_width(text, 1) + 20;
-    canvas.round_rect(x, y, w, 22, 11, theme::ACCENT_DARK);
-    canvas.text(x + 10, y + 7, text, 1, theme::ACCENT);
-}
+    components::progress_bar(canvas, px + 14, py + 154, pw - 28, 10, frame.brightness, theme::AMBER);
+    components::button(
+        canvas,
+        layout.bright_down,
+        "BRI -20%",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.bright_down, 3),
+    );
+    components::button(
+        canvas,
+        layout.bright_up,
+        "BRI +20%",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.bright_up, 3),
+    );
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+    components::button(
+        canvas,
+        layout.settings,
+        "ALL CONTROLS",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.settings, 3),
+    );
+    components::button(
+        canvas,
+        layout.close,
+        "CLOSE",
+        ButtonStyle::Danger,
+        components::is_pressed(frame.press_pos, layout.close, 3),
+    );
 
-fn canvas_width(canvas: &Canvas) -> i32 {
-    canvas.width()
-}
-
-fn heap_percent(stats: &Stats) -> u32 {
-    if stats.total == 0 {
-        0
-    } else {
-        (stats.used * 100 / stats.total) as u32
-    }
-}
-
-/// Format a byte count as KiB with one decimal (no allocation).
-fn kib(buffer: &mut FmtBuf<24>, bytes: usize) {
-    let tenths = (bytes as u64 * 10 + 512) / 1024;
-    let _ = write!(buffer, "{}.{} KiB", tenths / 10, tenths % 10);
+    canvas.round_rect(px + (pw - 84) / 2, py + ph - 14, 84, 4, 2, theme::ACCENT);
 }

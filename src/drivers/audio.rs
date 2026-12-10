@@ -1,4 +1,4 @@
-//! ES8311 audio codec (speaker DAC + microphone ADC) over I2C0 + I2S0 for ESP32-P4.
+//! ES8311 audio codec (speaker DAC + microphone ADC) over I2C0 + I2S0.
 
 use alloc::vec;
 
@@ -6,7 +6,10 @@ use esp_hal::delay::Delay;
 use esp_hal::dma::{DmaRxBuf, DmaTxBuf};
 use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
 use esp_hal::i2s::master::{I2s, I2sRx, I2sTx, TdmConfig};
-use esp_hal::peripherals::{DMA_CH0, GPIO, I2S0};
+#[cfg(feature = "chip-esp32p4")]
+use esp_hal::peripherals::{DMA_CH0 as AudioDma, GPIO, I2S0};
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::peripherals::{DMA_CH1 as AudioDma, I2S0};
 use esp_hal::time::Rate;
 
 use crate::board::AudioProfile;
@@ -64,6 +67,7 @@ fn es8311_read(addr: u8, reg: u8) -> Result<u8, &'static str> {
     Ok(out[0])
 }
 
+#[cfg(feature = "chip-esp32p4")]
 fn route_bclk_ws(profile: AudioProfile, bck_sig: u16, ws_sig: u16) {
     let gpio = GPIO::regs();
     gpio.func_out_sel_cfg(profile.bclk as usize)
@@ -71,6 +75,9 @@ fn route_bclk_ws(profile: AudioProfile, bck_sig: u16, ws_sig: u16) {
     gpio.func_out_sel_cfg(profile.ws as usize)
         .modify(|_, w| unsafe { w.out_sel().bits(ws_sig) });
 }
+
+#[cfg(not(feature = "chip-esp32p4"))]
+fn route_bclk_ws(_profile: AudioProfile, _bck_sig: u16, _ws_sig: u16) {}
 
 fn set_pa(on: bool) {
     AUDIO.with(|slot| {
@@ -84,12 +91,14 @@ fn set_pa(on: bool) {
             }
         }
     });
+    #[cfg(feature = "drv-tca9554")]
+    let _ = crate::drivers::tca9554::set_power_amp(on);
 }
 
 /// Initialise I2S0 (MCLK/BCLK/WS/DOUT/DIN), probe and configure the ES8311 codec.
 pub fn init(
     i2s0: I2S0<'static>,
-    dma_ch0: DMA_CH0<'static>,
+    dma_ch: AudioDma<'static>,
     profile: AudioProfile,
 ) -> Result<AudioInfo, &'static str> {
     let delay = Delay::new();
@@ -113,7 +122,7 @@ pub fn init(
     // Configure I2S0 in standard 16-bit stereo Philips mode at 16 kHz.
     // MCLK = 256 * 16 kHz = 4.096 MHz.
     let i2s_cfg = TdmConfig::new_tdm_philips().with_sample_rate(Rate::from_hz(SAMPLE_RATE_HZ));
-    let i2s = I2s::new(i2s0, dma_ch0, i2s_cfg)
+    let i2s = I2s::new(i2s0, dma_ch, i2s_cfg)
         .map_err(|_| "I2S0 init failed")?
         .with_mclk(unsafe { AnyPin::steal(profile.mclk) });
 

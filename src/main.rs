@@ -23,9 +23,10 @@ extern crate alloc;
 mod macros;
 
 mod apps;
-mod board;
+mod boards;
+use boards as board;
 mod drivers;
-#[cfg(feature = "chip-esp32p4")]
+#[cfg(feature = "has-display")]
 mod gui;
 mod kernel;
 #[cfg(feature = "chip-esp32p4")]
@@ -151,131 +152,9 @@ fn main() -> ! {
     kernel::executor::spawn("heartbeat", apps::heartbeat());
     kernel::executor::spawn("housekeeping", apps::housekeeping());
 
-    // Bring the panel up after the console so a display failure is reported on
-    // the serial port and the shell stays usable.
-    #[cfg(feature = "chip-esp32p4")]
-    {
-        let profile = board::BOARD
-            .display
-            .expect("the ESP32-P4 board profile must declare its panel");
-        kprintln!(
-            "display: initialising {}x{} MIPI-DSI panel...",
-            profile.width,
-            profile.height
-        );
-        flush_console();
-
-        // Shared I2C0 bus (GT911 touch + ES8311 audio codec on GPIO7/GPIO8).
-        if let Some(touch_cfg) = board::BOARD.touch {
-            if let Err(reason) = drivers::i2c_bus::init(peripherals.I2C0, touch_cfg.sda, touch_cfg.scl, 400) {
-                kprintln!("i2c0: init failed ({})", reason);
-            }
-        }
-
-        match drivers::display::Display::init(
-            peripherals.PSRAM,
-            peripherals.MIPI_DSI,
-            peripherals.VDMA_CH0,
-            profile,
-        ) {
-            Ok(display) => {
-                let touch = match board::BOARD.touch {
-                    Some(profile) => match drivers::touch::Touch::init(profile) {
-                        Ok(touch) => {
-                            kprintln!(
-                                "touch: GT911 ready on I2C GPIO{}/GPIO{}",
-                                profile.sda,
-                                profile.scl
-                            );
-                            Some(touch)
-                        }
-                        Err(reason) => {
-                            kprintln!("touch: unavailable ({})", reason);
-                            None
-                        }
-                    },
-                    None => None,
-                };
-                gui::start(display, touch);
-                kprintln!("display: video streaming from PSRAM framebuffers");
-            }
-            Err(reason) => kprintln!(
-                "display: unavailable ({}); continuing with the serial console",
-                reason
-            ),
-        }
-        flush_console();
-        if let Some(audio_cfg) = board::BOARD.audio {
-            match drivers::audio::init(peripherals.I2S0, peripherals.DMA_CH0, audio_cfg) {
-                Ok(info) => kprintln!(
-                    "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
-                    info.chip_id[0],
-                    info.chip_id[1],
-                    info.sample_rate,
-                    info.volume
-                ),
-                Err(reason) => kprintln!("audio: unavailable ({})", reason),
-            }
-        }
-        if let Some(c6_cfg) = board::BOARD.c6 {
-            kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
-            flush_console();
-            match drivers::c6_link::init(c6_cfg) {
-                Ok(card) => kprintln!(
-                    "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
-                    card.rca,
-                    card.manfid,
-                    card.prodid,
-                    card.bus_width,
-                    card.clock_khz
-                ),
-                Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
-            }
-        }
-        flush_console();
-    }
-
-    // Waveshare ESP32-S3-Touch-LCD-4.3 bring-up: I2C0 -> CH422G -> RGB LCD + GT911 touch.
-    #[cfg(feature = "board-waveshare-s3-lcd-4-3")]
-    {
-        if let Some(touch_cfg) = board::BOARD.touch {
-            if let Err(reason) =
-                drivers::i2c_bus::init(peripherals.I2C0, touch_cfg.sda, touch_cfg.scl, 400)
-            {
-                kprintln!("i2c0: init failed ({})", reason);
-            } else {
-                match drivers::ch422g::init() {
-                    Ok(()) => kprintln!("ch422g: IO expander ready (LCD/TP reset released)"),
-                    Err(reason) => kprintln!("ch422g: unavailable ({})", reason),
-                }
-                match drivers::touch::Touch::init(touch_cfg) {
-                    Ok(_touch) => kprintln!(
-                        "touch: GT911 ready on I2C GPIO{}/GPIO{}",
-                        touch_cfg.sda,
-                        touch_cfg.scl
-                    ),
-                    Err(reason) => kprintln!("touch: unavailable ({})", reason),
-                }
-            }
-        }
-        if let Some(rgb_cfg) = board::BOARD.rgb_display {
-            match drivers::display_s3_rgb::S3RgbDisplay::init(
-                peripherals.PSRAM,
-                peripherals.LCD_CAM,
-                peripherals.DMA_CH0,
-                rgb_cfg,
-            ) {
-                Ok(_disp) => kprintln!(
-                    "display: {}x{} 16-bit RGB565 LCD_CAM ready ({} MHz)",
-                    rgb_cfg.width,
-                    rgb_cfg.height,
-                    rgb_cfg.pclk_mhz
-                ),
-                Err(reason) => kprintln!("display: unavailable ({})", reason),
-            }
-        }
-        flush_console();
-    }
+    // Bring up board-specific peripherals (display, touch, audio, wireless...)
+    // after the console so failures are reported over serial.
+    board::bring_up_board(flush_console);
 
     shell::prompt();
 

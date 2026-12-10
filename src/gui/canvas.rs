@@ -107,27 +107,12 @@ impl<'a> Canvas<'a> {
         }
 
         for row in 0..h {
-            // Distance from the nearest horizontal edge, inside the corner
-            // squares only.
-            let dy = if row < r {
-                r - row
-            } else if row >= h - r {
-                row - (h - r) + 1
-            } else {
-                0
-            };
-
-            let dx = if dy > 0 {
-                r - isqrt((r * r - dy * dy) as i64) as i32
-            } else {
-                0
-            };
-
+            let dx = corner_inset(row, h, r);
             self.fill_rect(x + dx, y + row, w - 2 * dx, 1, color);
         }
     }
 
-    /// One-pixel outline with rounded corners.
+    /// Gap-free one-pixel outline with rounded corners.
     pub fn round_rect_stroke(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32, color: Color) {
         if w <= 0 || h <= 0 {
             return;
@@ -139,18 +124,17 @@ impl<'a> Canvas<'a> {
         }
 
         for row in 0..h {
-            let dy = if row < r {
-                r - row
+            let dx = corner_inset(row, h, r);
+            if row < r {
+                let next_dx = corner_inset(row + 1, h, r);
+                let span = (dx - next_dx).max(1);
+                self.hline(x + dx - span + 1, y + row, span, color);
+                self.hline(x + w - 1 - dx, y + row, span, color);
             } else if row >= h - r {
-                row - (h - r) + 1
-            } else {
-                0
-            };
-
-            if dy > 0 {
-                let dx = r - isqrt((r * r - dy * dy) as i64) as i32;
-                self.pixel(x + dx, y + row, color);
-                self.pixel(x + w - 1 - dx, y + row, color);
+                let prev_dx = corner_inset(row - 1, h, r);
+                let span = (dx - prev_dx).max(1);
+                self.hline(x + dx - span + 1, y + row, span, color);
+                self.hline(x + w - 1 - dx, y + row, span, color);
             } else {
                 self.pixel(x, y + row, color);
                 self.pixel(x + w - 1, y + row, color);
@@ -354,5 +338,20 @@ pub fn truncate(text: &str, max_chars: usize) -> &str {
     match text.char_indices().nth(max_chars) {
         Some((index, _)) => &text[..index],
         None => text,
+    }
+}
+
+fn corner_inset(row: i32, h: i32, r: i32) -> i32 {
+    let dy = if row < r {
+        r - row
+    } else if row >= h - r {
+        row - (h - r) + 1
+    } else {
+        0
+    };
+    if dy > 0 {
+        r - isqrt((r * r - dy * dy) as i64) as i32
+    } else {
+        0
     }
 }

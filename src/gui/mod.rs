@@ -1,4 +1,4 @@
-//! The graphical user interface.
+﻿//! The graphical user interface.
 //!
 //! The GUI is a normal cooperative task: [`start`] spawns it, and it redraws
 //! the panel about ten times per second. Rendering is split into reusable
@@ -12,12 +12,17 @@
 //! Screens are switched from the serial shell (`ui <n>`, `ui next`) or by
 //! touching the footer. The launcher can start and stop independent demo tasks.
 
+pub mod apps;
 pub mod canvas;
+pub mod components;
+pub mod icons;
 pub mod log;
 pub mod screens;
 pub mod theme;
 
-use crate::drivers::display::{Display, HEIGHT, WIDTH};
+use alloc::boxed::Box;
+
+use crate::drivers::{DisplayDevice, TouchDevice};
 use crate::kernel::{executor, heap, sync::Mutex, time};
 
 pub(super) const MAX_APP_COUNTERS: usize = 8;
@@ -27,15 +32,21 @@ pub(super) const MAX_APP_COUNTERS: usize = 8;
 pub enum Screen {
     Dashboard,
     Tasks,
+    Control,
+    Wifi,
+    Bluetooth,
     About,
     Apps,
 }
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 4] = [
+    pub const ALL: [Screen; 7] = [
         Screen::Dashboard,
         Screen::Tasks,
+        Screen::Control,
+        Screen::Wifi,
+        Screen::Bluetooth,
         Screen::About,
         Screen::Apps,
     ];
@@ -45,8 +56,11 @@ impl Screen {
         match self {
             Screen::Dashboard => 0,
             Screen::Tasks => 1,
-            Screen::About => 2,
-            Screen::Apps => 3,
+            Screen::Control => 2,
+            Screen::Wifi => 3,
+            Screen::Bluetooth => 4,
+            Screen::About => 5,
+            Screen::Apps => 6,
         }
     }
 
@@ -55,23 +69,35 @@ impl Screen {
         match self {
             Screen::Dashboard => "dashboard",
             Screen::Tasks => "tasks",
+            Screen::Control => "control",
+            Screen::Wifi => "wifi",
+            Screen::Bluetooth => "bluetooth",
             Screen::About => "about",
             Screen::Apps => "apps",
         }
     }
 
-    /// The screen shown after pressing TAB.
+    /// The screen shown after pressing TAB or swiping left.
     pub fn next(self) -> Screen {
         Screen::ALL[(self.index() + 1) % Screen::ALL.len()]
     }
 
-    /// Parse a shell argument (`1`..=`4` or a screen name).
+    /// The screen shown after swiping right.
+    pub fn prev(self) -> Screen {
+        let len = Screen::ALL.len();
+        Screen::ALL[(self.index() + len - 1) % len]
+    }
+
+    /// Parse a shell argument (`1`..=`7` or a screen name).
     pub fn from_arg(text: &str) -> Option<Screen> {
         match text {
             "1" | "dash" | "dashboard" | "home" => Some(Screen::Dashboard),
             "2" | "tasks" | "ps" => Some(Screen::Tasks),
-            "3" | "about" | "info" => Some(Screen::About),
-            "4" | "apps" | "launcher" => Some(Screen::Apps),
+            "3" | "ctrl" | "control" | "settings" => Some(Screen::Control),
+            "4" | "wifi" | "net" | "network" => Some(Screen::Wifi),
+            "5" | "bt" | "ble" | "bluetooth" => Some(Screen::Bluetooth),
+            "6" | "about" | "info" => Some(Screen::About),
+            "7" | "apps" | "launcher" => Some(Screen::Apps),
             _ => None,
         }
     }
@@ -80,11 +106,38 @@ impl Screen {
 struct UiState {
     screen: Screen,
     enabled: bool,
+    dirty: bool,
+    width: usize,
+    height: usize,
     frames: u64,
     history: [u8; screens::HISTORY],
     history_len: usize,
     last_sample_ms: u64,
     touch_ready: bool,
+    touch_down: bool,
+    press_pos: Option<(i32, i32)>,
+    touch_samples: u32,
+    touch_errors: u32,
+    last_touch: Option<(u16, u16)>,
+    toast_msg: [u8; 36],
+    toast_len: usize,
+    toast_until_ms: u64,
+    reboot_armed_until_ms: u64,
+    wifi_enabled: bool,
+    wifi_scanned: bool,
+    wifi_kb_open: bool,
+    wifi_kb_mode: u8,
+    wifi_selected_ssid: [u8; 32],
+    wifi_selected_len: usize,
+    wifi_pass: [u8; 32],
+    wifi_pass_len: usize,
+    wifi_scroll: i32,
+    tasks_scroll: i32,
+    ble_enabled: bool,
+    ble_discoverable: bool,
+    ble_scanned: bool,
+    control_shade: bool,
+    brightness: u8,
 }
 
 impl UiState {
@@ -92,37 +145,120 @@ impl UiState {
         Self {
             screen: Screen::Dashboard,
             enabled: true,
+            dirty: true,
+            width: 480,
+            height: 480,
             frames: 0,
             history: [0; screens::HISTORY],
             history_len: 0,
             last_sample_ms: 0,
             touch_ready: false,
+            touch_down: false,
+            press_pos: None,
+            touch_samples: 0,
+            touch_errors: 0,
+            last_touch: None,
+            toast_msg: [0; 36],
+            toast_len: 0,
+            toast_until_ms: 0,
+            reboot_armed_until_ms: 0,
+            wifi_enabled: false,
+            wifi_scanned: false,
+            wifi_kb_open: false,
+            wifi_kb_mode: 0,
+            wifi_selected_ssid: [0; 32],
+            wifi_selected_len: 0,
+            wifi_pass: [0; 32],
+            wifi_pass_len: 0,
+            wifi_scroll: 0,
+            tasks_scroll: 0,
+            ble_enabled: false,
+            ble_discoverable: false,
+            ble_scanned: false,
+            control_shade: false,
+            brightness: 100,
         }
     }
 }
 
-static STATE: Mutex<UiState> = Mutex::new(UiState::new());
-
-/// Spawn the GUI task. Called once, after the panel has been initialised.
-pub fn start(display: Display, touch: Option<crate::drivers::touch::Touch>) {
-    STATE.with(|state| state.touch_ready = touch.is_some());
-    let _ = executor::spawn("gui", run(display, touch));
+pub(self) fn show_toast(msg: &str) {
+    let now = time::millis();
+    STATE.with(|state| {
+        let bytes = msg.as_bytes();
+        let len = bytes.len().min(state.toast_msg.len());
+        state.toast_msg[..len].copy_from_slice(&bytes[..len]);
+        state.toast_len = len;
+        state.toast_until_ms = now + 1800;
+        state.dirty = true;
+    });
 }
 
-/// Advance to the next screen (`ui next` or the touch footer).
+pub(self) static STATE: Mutex<UiState> = Mutex::new(UiState::new());
+
+/// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
+pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>>) {
+    let width = display.width();
+    let height = display.height();
+    STATE.with(|state| {
+        state.touch_ready = touch.is_some();
+        state.width = width;
+        state.height = height;
+    });
+    if let Some(driver) = touch {
+        let _ = executor::spawn("touch", touch_task(driver, width, height));
+    }
+    let _ = executor::spawn("gui", run(display));
+}
+
+/// Advance to the next screen (`ui next`, touch footer, or swipe left).
 pub fn next_screen() {
-    STATE.with(|state| state.screen = state.screen.next());
+    STATE.with(|state| {
+        state.screen = state.screen.next();
+        state.dirty = true;
+    });
+}
+
+/// Return to the previous screen (swipe right).
+pub fn prev_screen() {
+    STATE.with(|state| {
+        state.screen = state.screen.prev();
+        state.dirty = true;
+    });
 }
 
 /// Jump to a specific screen.
 pub fn set_screen(screen: Screen) {
-    STATE.with(|state| state.screen = screen);
+    STATE.with(|state| {
+        state.screen = screen;
+        state.dirty = true;
+    });
+}
+
+/// Request an immediate GUI redraw on the next tick.
+pub fn mark_dirty() {
+    STATE.with(|state| state.dirty = true);
+}
+
+/// Current display brightness (`10..=100`%).
+pub fn brightness() -> u8 {
+    STATE.with(|state| state.brightness)
+}
+
+/// Set display brightness (`10..=100`%) and redraw immediately.
+pub fn set_brightness(pct: u8) -> u8 {
+    let clamped = pct.clamp(10, 100);
+    STATE.with(|state| {
+        state.brightness = clamped;
+        state.dirty = true;
+    });
+    clamped
 }
 
 /// Enable or disable rendering (the panel keeps showing the last frame).
 pub fn set_enabled(enabled: bool) -> bool {
     STATE.with(|state| {
         state.enabled = enabled;
+        state.dirty = true;
         state.enabled
     })
 }
@@ -132,44 +268,300 @@ pub fn status() -> (Screen, bool, u64) {
     STATE.with(|state| (state.screen, state.enabled, state.frames))
 }
 
-async fn run(mut display: Display, mut touch: Option<crate::drivers::touch::Touch>) {
-    let mut first_frame = true;
-    let mut backlight_on = false;
+/// `(touch_ready, touch_down, touch_samples, touch_errors, last_touch)`.
+pub fn touch_debug() -> (bool, bool, u32, u32, Option<(u16, u16)>) {
+    STATE.with(|state| {
+        (
+            state.touch_ready,
+            state.touch_down,
+            state.touch_samples,
+            state.touch_errors,
+            state.last_touch,
+        )
+    })
+}
 
-    loop {
-        let touch_result = touch.as_mut().map(|driver| driver.poll());
-        match touch_result {
-            Some(Ok(Some(point))) => handle_touch(point.x, point.y),
-            Some(Ok(None)) | None => {}
-            Some(Err(error)) => {
-                STATE.with(|state| state.touch_ready = false);
-                touch = None;
-                kprintln!(
-                    "touch: GT911 polling failed ({:?}); touch input disabled",
-                    error
-                );
+/// Inject a simulated tap through the real `GestureTracker` pipeline (for automated self-tests).
+pub fn inject_tap(x: u16, y: u16) -> bool {
+    let (w, h) = STATE.with(|s| (s.width, s.height));
+    let mut g = GestureTracker::new();
+    let _ = g.update(Some((x, y)), w, h);
+    let _ = g.update(None, w, h);
+    let acted = g.update(None, w, h);
+    if acted {
+        STATE.with(|s| s.dirty = true);
+    }
+    acted
+}
+
+/// Inject a simulated swipe through the real `GestureTracker` pipeline (for automated self-tests).
+pub fn inject_swipe(x0: u16, y0: u16, x1: u16, y1: u16) -> bool {
+    let (w, h) = STATE.with(|s| (s.width, s.height));
+    let mut g = GestureTracker::new();
+    let mx = ((x0 as u32 + x1 as u32) / 2) as u16;
+    let my = ((y0 as u32 + y1 as u32) / 2) as u16;
+    let mut acted = g.update(Some((x0, y0)), w, h);
+    acted |= g.update(Some((mx, my)), w, h);
+    acted |= g.update(Some((x1, y1)), w, h);
+    acted |= g.update(None, w, h);
+    acted |= g.update(None, w, h);
+    if acted {
+        STATE.with(|s| s.dirty = true);
+    }
+    acted
+}
+
+struct GestureTracker {
+    active: bool,
+    start_x: i32,
+    start_y: i32,
+    last_x: i32,
+    last_y: i32,
+    triggered: bool,
+    release_count: u8,
+}
+
+impl GestureTracker {
+    const fn new() -> Self {
+        Self {
+            active: false,
+            start_x: 0,
+            start_y: 0,
+            last_x: 0,
+            last_y: 0,
+            triggered: false,
+            release_count: 0,
+        }
+    }
+
+    /// Feed a continuous touch sample (`Some((x, y))` while down, `None` on release).
+    /// Returns `true` if a screen change or action occurred so the GUI can redraw immediately.
+    fn update(&mut self, sample: Option<(u16, u16)>, width: usize, height: usize) -> bool {
+        const SWIPE_THRESHOLD: i32 = 48;
+        const TAP_MAX_DRIFT: i32 = 36;
+
+        let Some((raw_x, raw_y)) = sample else {
+            if !self.active {
+                self.triggered = false;
+                self.release_count = 0;
+                return false;
+            }
+            self.release_count = self.release_count.saturating_add(1);
+            if self.release_count < 2 {
+                return false;
+            }
+            if !self.triggered {
+                let dx = self.last_x - self.start_x;
+                let dy = self.last_y - self.start_y;
+                if dx.abs() < TAP_MAX_DRIFT && dy.abs() < TAP_MAX_DRIFT {
+                    handle_tap(self.start_x, self.start_y, width, height);
+                    self.active = false;
+                    self.release_count = 0;
+                    return true;
+                }
+            }
+            self.active = false;
+            self.triggered = false;
+            self.release_count = 0;
+            return false;
+        };
+
+        self.release_count = 0;
+
+        let raw_x = raw_x.min(width.saturating_sub(1) as u16);
+        let raw_y = raw_y.min(height.saturating_sub(1) as u16);
+
+        // The P4 Function-EV board's touch BSP mirrors both axes for this panel.
+        #[cfg(feature = "board-p4-function-ev")]
+        let (x, y) = (
+            width as i32 - 1 - raw_x as i32,
+            height as i32 - 1 - raw_y as i32,
+        );
+        #[cfg(not(feature = "board-p4-function-ev"))]
+        let (x, y) = (raw_x as i32, raw_y as i32);
+
+        if !self.active {
+            self.active = true;
+            self.triggered = false;
+            self.start_x = x;
+            self.start_y = y;
+            self.last_x = x;
+            self.last_y = y;
+            return false;
+        }
+
+        let step_dy = y - self.last_y;
+        self.last_x = x;
+        self.last_y = y;
+
+        if self.triggered {
+            if step_dy != 0 {
+                let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
+                return true;
+            }
+            return false;
+        }
+
+        let dx = x - self.start_x;
+        let dy = y - self.start_y;
+        let shade_open = STATE.with(|s| s.control_shade);
+
+        // If slide-down Control Center is open, swipe up closes it.
+        if shade_open {
+            if dy <= -40 && dy.abs() > dx.abs() {
+                STATE.with(|s| s.control_shade = false);
+                self.triggered = true;
+                return true;
+            }
+            return false;
+        }
+
+        // Priority 0: Swipe down from top Status Bar opens slide-down Control Center.
+        if self.start_y < 88 && dy >= 40 && dy.abs() > dx.abs() {
+            STATE.with(|s| s.control_shade = true);
+            self.triggered = true;
+            return true;
+        }
+
+        let home_bar_zone = self.start_y >= height as i32 - 88;
+
+        // Priority 1: Bottom-edge Home Bar swipe up ALWAYS opens Apps / returns to Dashboard.
+        if home_bar_zone && dy <= -40 && dy.abs() > dx.abs() {
+            let current = STATE.with(|state| state.screen);
+            set_screen(if current == Screen::Apps {
+                Screen::Dashboard
+            } else {
+                Screen::Apps
+            });
+            self.triggered = true;
+            return true;
+        }
+
+        // Priority 2: Drag-scroll inside a scrollable list (only when clearly vertical and above Home Bar).
+        if !home_bar_zone
+            && dy.abs() >= 20
+            && dy.abs() > dx.abs() * 2
+            && try_scroll_list(self.start_x, self.start_y, dy, width as i32, height as i32)
+        {
+            self.triggered = true;
+            return true;
+        }
+
+        // Priority 3: Swipe up from lower half on non-scrolling screens opens Apps / Dashboard.
+        if self.start_y >= height as i32 / 2 && dy <= -SWIPE_THRESHOLD && dy.abs() > dx.abs() {
+            let current = STATE.with(|state| state.screen);
+            set_screen(if current == Screen::Apps {
+                Screen::Dashboard
+            } else {
+                Screen::Apps
+            });
+            self.triggered = true;
+            return true;
+        }
+
+        // Priority 4: Swipe down on Apps screen returns to Dashboard.
+        if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() {
+            let current = STATE.with(|state| state.screen);
+            if current == Screen::Apps {
+                set_screen(Screen::Dashboard);
+                self.triggered = true;
+                return true;
             }
         }
 
-        let (screen, enabled) = STATE.with(|state| (state.screen, state.enabled));
+        // Priority 5: Clearly horizontal swipe left/right between screens.
+        if dx.abs() >= 56 && dx.abs() * 2 > dy.abs() * 3 {
+            if dx < 0 {
+                next_screen();
+            } else {
+                prev_screen();
+            }
+            self.triggered = true;
+            return true;
+        }
 
-        if enabled {
+        false
+    }
+}
+
+async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize) {
+    let mut gesture = GestureTracker::new();
+    loop {
+        let sample = match touch.poll() {
+            Ok(pt) => {
+                let coords = pt.map(|p| (p.x, p.y));
+                STATE.with(|state| {
+                    state.touch_down = coords.is_some();
+                    if let Some(c) = coords {
+                        state.touch_samples = state.touch_samples.wrapping_add(1);
+                        state.last_touch = Some(c);
+                    }
+                });
+                coords
+            }
+            Err(error) => {
+                let errs = STATE.with(|state| {
+                    state.touch_errors = state.touch_errors.saturating_add(1);
+                    state.touch_errors
+                });
+                if errs == 1 || errs % 100 == 0 {
+                    kprintln!("touch: poll error #{}: {}", errs, error);
+                }
+                None
+            }
+        };
+
+        let acted = gesture.update(sample, width, height);
+        let next_press = if gesture.active && !gesture.triggered {
+            Some((gesture.start_x, gesture.start_y))
+        } else {
+            None
+        };
+        STATE.with(|state| {
+            if acted || state.press_pos != next_press {
+                state.press_pos = next_press;
+                state.dirty = true;
+            }
+        });
+
+        time::sleep_ms(10).await;
+    }
+}
+
+async fn run(mut display: Box<dyn DisplayDevice>) {
+    let mut first_frame = true;
+    let mut backlight_on = false;
+    let width = display.width();
+    let height = display.height();
+    let mut tick: u8 = 0;
+
+    loop {
+        let (screen, enabled, should_draw, bright) = STATE.with(|state| {
+            let draw = first_frame || state.dirty || tick == 0;
+            if draw && state.enabled {
+                state.dirty = false;
+            }
+            (state.screen, state.enabled, draw, state.brightness)
+        });
+
+        if enabled && should_draw {
             // Draw into the back buffer while the DMA scans the front one.
             display.wait_vsync();
 
             {
                 let buffer = display.framebuffer();
-                let mut canvas = canvas::Canvas::new(buffer, WIDTH, HEIGHT);
+                let mut canvas = canvas::Canvas::new(buffer, width, height);
 
                 if first_frame {
                     screens::splash(&mut canvas);
                     first_frame = false;
                 } else {
-                    let frame = snapshot(screen);
+                    let frame = snapshot(screen, width, height);
                     screens::draw(&mut canvas, &frame);
                 }
             }
 
+            display.set_brightness(bright);
             display.present();
 
             if !backlight_on {
@@ -180,18 +572,20 @@ async fn run(mut display: Display, mut touch: Option<crate::drivers::touch::Touc
             STATE.with(|state| state.frames = state.frames.wrapping_add(1));
         }
 
-        time::sleep_ms(80).await;
+        tick = (tick + 1) % 50;
+        time::sleep_ms(10).await;
     }
 }
 
 /// Capture everything the screens need for one frame.
-fn snapshot(screen: Screen) -> screens::Frame {
+fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
     let heap = heap::stats();
     let tasks = executor::EXECUTOR.task_info();
     let spawned = executor::EXECUTOR.spawned();
     let alive = executor::EXECUTOR.alive();
     let now_ms = time::millis();
     let touch_ready = STATE.with(|state| state.touch_ready);
+    let press_pos = STATE.with(|state| state.press_pos);
 
     let percent = if heap.total == 0 {
         0
@@ -199,7 +593,29 @@ fn snapshot(screen: Screen) -> screens::Frame {
         (heap.used * 100 / heap.total) as u8
     };
 
-    let (history, history_len) = STATE.with(|state| {
+    let (
+        history,
+        history_len,
+        audio_vol,
+        toast,
+        toast_len,
+        reboot_armed,
+        wifi_enabled,
+        wifi_scanned,
+        wifi_kb_open,
+        wifi_kb_mode,
+        wifi_selected_ssid,
+        wifi_selected_len,
+        wifi_pass,
+        wifi_pass_len,
+        wifi_scroll,
+        tasks_scroll,
+        ble_enabled,
+        ble_discoverable,
+        ble_scanned,
+        control_shade,
+        brightness,
+    ) = STATE.with(|state| {
         // Sample twice a second; the sparkline then covers ~24 seconds.
         if state.history_len == 0 || now_ms.saturating_sub(state.last_sample_ms) >= 500 {
             if state.history_len < screens::HISTORY {
@@ -214,11 +630,52 @@ fn snapshot(screen: Screen) -> screens::Frame {
 
         let mut copy = [0u8; screens::HISTORY];
         copy[..state.history_len].copy_from_slice(&state.history[..state.history_len]);
-        (copy, state.history_len)
+        #[cfg(feature = "drv-audio-es8311")]
+        let vol = crate::drivers::audio::info().map(|i| i.volume);
+        #[cfg(not(feature = "drv-audio-es8311"))]
+        let vol: Option<u8> = None;
+        let t_len = if now_ms < state.toast_until_ms {
+            state.toast_len
+        } else {
+            0
+        };
+        (
+            copy,
+            state.history_len,
+            vol,
+            state.toast_msg,
+            t_len,
+            now_ms < state.reboot_armed_until_ms,
+            state.wifi_enabled,
+            state.wifi_scanned,
+            state.wifi_kb_open,
+            state.wifi_kb_mode,
+            state.wifi_selected_ssid,
+            state.wifi_selected_len,
+            state.wifi_pass,
+            state.wifi_pass_len,
+            state.wifi_scroll,
+            state.tasks_scroll,
+            state.ble_enabled,
+            state.ble_discoverable,
+            state.ble_scanned,
+            state.control_shade,
+            state.brightness,
+        )
     });
+
+    let mut wifi_enabled_val = wifi_enabled;
+    #[cfg(feature = "drv-wifi-s3")]
+    {
+        if crate::drivers::wifi_s3::is_ready() && !wifi_enabled_val && !wifi_scanned {
+            wifi_enabled_val = true;
+        }
+    }
 
     screens::Frame {
         screen,
+        width,
+        height,
         now_ms,
         heap,
         tasks,
@@ -227,22 +684,40 @@ fn snapshot(screen: Screen) -> screens::Frame {
         history,
         history_len,
         touch_ready,
+        press_pos,
+        audio_vol,
+        toast_msg: toast,
+        toast_len,
+        reboot_armed,
+        wifi_enabled: wifi_enabled_val,
+        wifi_scanned,
+        wifi_kb_open,
+        wifi_kb_mode,
+        wifi_selected_ssid,
+        wifi_selected_len,
+        wifi_pass,
+        wifi_pass_len,
+        wifi_scroll,
+        tasks_scroll,
+        ble_enabled,
+        ble_discoverable,
+        ble_scanned,
+        control_shade,
+        brightness,
     }
 }
 
-fn handle_touch(x: u16, y: u16) {
-    if x >= WIDTH as u16 || y >= HEIGHT as u16 {
+fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
+    if STATE.with(|s| s.control_shade) {
+        control_shade_touch(x, y, width as i32);
         return;
     }
 
-    // The P4 Function-EV board's touch BSP mirrors both axes for this panel.
-    let x = WIDTH as i32 - 1 - x as i32;
-    let y = HEIGHT as i32 - 1 - y as i32;
-    let footer_y = HEIGHT as i32 - 40;
+    let footer_y = height as i32 - 40;
     let current = STATE.with(|state| state.screen);
 
     if y >= footer_y {
-        let dot_start = WIDTH as i32 - 20 - Screen::ALL.len() as i32 * 20;
+        let dot_start = width as i32 - 20 - Screen::ALL.len() as i32 * 20;
         if x >= dot_start {
             let index = ((x - dot_start) / 20) as usize;
             if let Some(screen) = Screen::ALL.get(index) {
@@ -255,72 +730,144 @@ fn handle_touch(x: u16, y: u16) {
     }
 
     match current {
-        Screen::Apps => launcher_touch(x, y),
-        Screen::Tasks => stop_task_touch(y),
-        Screen::Dashboard | Screen::About => {}
+        Screen::Dashboard => apps::dashboard::on_touch(x, y, width as i32, height as i32),
+        Screen::Tasks => apps::tasks::on_touch(x, y, width as i32, height as i32),
+        Screen::Control => apps::control::on_touch(x, y, width as i32, height as i32),
+        Screen::Wifi => apps::wifi::on_touch(x, y, width as i32, height as i32),
+        Screen::Bluetooth => apps::bluetooth::on_touch(x, y, width as i32, height as i32),
+        Screen::Apps => apps::launcher::on_touch(x, y, width as i32, height as i32),
+        Screen::About => {}
     }
 }
 
-fn launcher_touch(x: i32, y: i32) {
-    const TILE_W: i32 = 320;
-    const TILE_H: i32 = 128;
-    const TILE_X: [i32; 3] = [20, 352, 684];
-    const TILE_Y: [i32; 2] = [164, 310];
+pub(self) fn in_rect(x: i32, y: i32, r: (i32, i32, i32, i32)) -> bool {
+    const PAD: i32 = 4;
+    x >= r.0 - PAD && x < r.0 + r.2 + PAD && y >= r.1 - PAD && y < r.1 + r.3 + PAD
+}
 
-    let column = TILE_X
+pub(self) fn spawn_counter_app() {
+    let running = executor::EXECUTOR
+        .task_info()
         .iter()
-        .position(|left| x >= *left && x < *left + TILE_W);
-    let row = TILE_Y.iter().position(|top| y >= *top && y < *top + TILE_H);
-    let (Some(column), Some(row)) = (column, row) else {
-        return;
-    };
-
-    match (row, column) {
-        (0, 0) | (1, 2) => set_screen(Screen::Dashboard),
-        (0, 1) => set_screen(Screen::Tasks),
-        (0, 2) => set_screen(Screen::About),
-        (1, 0) => {
-            let running = executor::EXECUTOR
-                .task_info()
-                .iter()
-                .filter(|task| task.name == "app-counter" && task.state != "finished")
-                .count();
-            if running < MAX_APP_COUNTERS {
-                let index = executor::EXECUTOR.spawned() as u32 + 1;
-                let _ = executor::spawn("app-counter", crate::apps::counter(index, 1000));
-            } else {
-                kprintln!("apps: app-counter limit ({}) reached", MAX_APP_COUNTERS);
-            }
-        }
-        (1, 1) => {
-            if let Some(task) = executor::EXECUTOR
-                .task_info()
-                .into_iter()
-                .filter(|task| task.name == "app-counter" && task.state != "finished")
-                .max_by_key(|task| task.id)
-            {
-                executor::EXECUTOR.kill(task.id);
-            }
-        }
-        _ => {}
+        .filter(|task| task.name == "app-counter" && task.state != "finished")
+        .count();
+    if running < MAX_APP_COUNTERS {
+        let index = executor::EXECUTOR.spawned() as u32 + 1;
+        let _ = executor::spawn("app-counter", crate::apps::counter(index, 1000));
+        let (w, h) = STATE.with(|s| (s.width as i32, s.height as i32));
+        let list_rect = apps::tasks::list_rect(w, h);
+        let count = executor::EXECUTOR.task_info().len();
+        let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
+        STATE.with(|s| s.tasks_scroll = metrics.max_scroll);
+        show_toast("Started counter task");
+    } else {
+        show_toast("Max 8 counters reached");
     }
 }
 
-fn stop_task_touch(y: i32) {
-    const FIRST_ROW_Y: i32 = 207;
-    const ROW_H: i32 = 25;
+fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
+    let screen = STATE.with(|s| s.screen);
+    match screen {
+        Screen::Tasks => {
+            let list_rect = apps::tasks::list_rect(width, height);
+            if !in_rect(start_x, start_y, list_rect) {
+                return false;
+            }
+            let count = executor::EXECUTOR.task_info().len();
+            let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
+            if metrics.max_scroll == 0 {
+                return false;
+            }
+            STATE.with(|s| {
+                s.tasks_scroll = (s.tasks_scroll - delta_y).clamp(0, metrics.max_scroll);
+            });
+            true
+        }
+        Screen::Wifi => {
+            let kb_open = STATE.with(|s| s.wifi_kb_open);
+            if kb_open {
+                return false;
+            }
+            let list_rect = apps::wifi::list_rect(width, height);
+            if !in_rect(start_x, start_y, list_rect) {
+                return false;
+            }
+            #[cfg(feature = "drv-wifi-s3")]
+            let count = crate::drivers::wifi_s3::aps().1;
+            #[cfg(not(feature = "drv-wifi-s3"))]
+            let count = 0usize;
+            let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
+            if metrics.max_scroll == 0 {
+                return false;
+            }
+            STATE.with(|s| {
+                s.wifi_scroll = (s.wifi_scroll - delta_y).clamp(0, metrics.max_scroll);
+            });
+            true
+        }
+        _ => false,
+    }
+}
 
-    if y < FIRST_ROW_Y {
+pub(self) fn stop_counter_app() {
+    if let Some(task) = executor::EXECUTOR
+        .task_info()
+        .into_iter()
+        .filter(|task| task.name == "app-counter" && task.state != "finished")
+        .max_by_key(|task| task.id)
+    {
+        executor::EXECUTOR.kill(task.id);
+        show_toast("Stopped counter task");
+    } else {
+        show_toast("No counter running");
+    }
+}
+
+fn control_shade_touch(x: i32, y: i32, width: i32) {
+    let layout = screens::shade_geometry(width);
+    if !in_rect(x, y, layout.panel) || in_rect(x, y, layout.close) {
+        STATE.with(|s| s.control_shade = false);
         return;
     }
 
-    let offset = y - FIRST_ROW_Y;
-    let row = (offset / ROW_H) as usize;
-    if offset % ROW_H < 22 && row < 11 {
-        if let Some(task) = executor::EXECUTOR.task_info().into_iter().nth(row) {
-            if task.name == "app-counter" && task.state != "finished" {
-                executor::EXECUTOR.kill(task.id);
-            }
+    if in_rect(x, y, layout.wifi) {
+        let on = STATE.with(|s| {
+            s.wifi_enabled = !s.wifi_enabled;
+            s.wifi_enabled
+        });
+        show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
+    } else if in_rect(x, y, layout.ble) {
+        let on = STATE.with(|s| {
+            s.ble_enabled = !s.ble_enabled;
+            s.ble_enabled
+        });
+        show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
+    } else if in_rect(x, y, layout.vol_down) {
+        #[cfg(feature = "drv-audio-es8311")]
+        if let Some(info) = crate::drivers::audio::info() {
+            let next = info.volume.saturating_sub(10);
+            let _ = crate::drivers::audio::set_volume(next);
         }
+    } else if in_rect(x, y, layout.vol_up) {
+        #[cfg(feature = "drv-audio-es8311")]
+        if let Some(info) = crate::drivers::audio::info() {
+            let next = (info.volume + 10).min(100);
+            let _ = crate::drivers::audio::set_volume(next);
+        }
+    } else if in_rect(x, y, layout.beep) {
+        #[cfg(feature = "drv-audio-es8311")]
+        let _ = crate::drivers::audio::play_tone(880, 120);
+    } else if in_rect(x, y, layout.bright_down) {
+        let next = brightness().saturating_sub(20).max(20);
+        set_brightness(next);
+    } else if in_rect(x, y, layout.bright_up) {
+        let next = (brightness() + 20).min(100);
+        set_brightness(next);
+    } else if in_rect(x, y, layout.settings) {
+        STATE.with(|s| {
+            s.control_shade = false;
+            s.screen = Screen::Control;
+        });
     }
 }
+

@@ -6,7 +6,7 @@ target-dir = "/home/so95/.cache/esp32-os-target"
 # Host builds (build scripts, proc macros) have no MSVC linker on this machine.
 # The wrapper adds lld-link + a NuGet-sourced MSVC sysroot for host units and
 # passes Xtensa/RISC-V compilations straight through.
-# rustc-wrapper = ".tools/bin/rustc-wrapper.exe"
+rustc-wrapper = ".tools/bin/rustc-wrapper.exe"
 
 # The Espressif toolchain ships rust-src but no precompiled `core`/`alloc` for
 # the bare-metal targets, so the standard library is built from source.
@@ -29,10 +29,12 @@ rustflags = [
 # Build only (no flashing).
 build-s3 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
 build-s3-lcd-4-3 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-4-3"
+build-s3-lcd-ev-v1-5 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-lcd-ev-v1-5"
 build-p4 = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
 # Build, flash and monitor.
 flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
 flash-s3-lcd-4-3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-4-3"
+flash-s3-lcd-ev-v1-5 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-lcd-ev-v1-5"
 flash-p4 = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
 
 [env]

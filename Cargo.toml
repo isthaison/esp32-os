@@ -38,10 +38,55 @@ chip-esp32p4 = [
     "esp-println/esp32p4",
 ]
 
-# Board profiles. Each one pulls in the matching chip.
+# Driver capabilities (enabled by board profiles below).
+has-display = []
+drv-ch422g = []
+drv-tca9554 = []
+drv-s3-rgb = []
+drv-gc9503 = ["drv-tca9554"]
+drv-touch-goodix = []
+drv-touch-ft5x06 = []
+drv-audio-es8311 = []
+drv-audio-es7210 = []
+drv-wifi-s3 = [
+    "dep:esp-radio",
+    "dep:esp-rtos",
+    "esp-radio/wifi",
+    "esp-radio/unstable",
+    "esp-radio/esp32s3",
+    "esp-rtos/esp-radio",
+    "esp-rtos/esp32s3",
+]
+
+# Board profiles. Each one pulls in the matching chip and its drivers.
 board-s3-devkitc-1 = ["chip-esp32s3"]
-board-waveshare-s3-lcd-4-3 = ["chip-esp32s3"]
-board-p4-function-ev = ["chip-esp32p4"]
+board-waveshare-s3-lcd-4-3 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-ch422g",
+    "drv-s3-rgb",
+    "drv-touch-goodix",
+]
+board-s3-lcd-ev-v1-5 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-tca9554",
+    "drv-s3-rgb",
+    "drv-gc9503",
+    "drv-touch-goodix",
+    "drv-touch-ft5x06",
+    "drv-audio-es8311",
+    "drv-audio-es7210",
+    "drv-wifi-s3",
+]
+board-p4-function-ev = [
+    "chip-esp32p4",
+    "has-display",
+    "drv-touch-goodix",
+    "drv-audio-es8311",
+    "drv-audio-es7210",
+    "drv-wifi-s3",
+]
 
 # The board currently attached to the development machine.
 default = ["board-p4-function-ev"]
@@ -56,6 +101,8 @@ critical-section = "1.2"
 esp-bootloader-esp-idf = { version = "=0.6.0", default-features = false, optional = true }
 esp-backtrace = { version = "0.20.0", features = ["panic-handler", "println"], optional = true }
 esp-hal = { version = "=1.2.3", optional = true }
+esp-radio = { version = "=1.0.0-beta.1", default-features = false, optional = true }
+esp-rtos = { version = "=0.4.0", default-features = false, optional = true }
 esp-sync = { version = "=0.3.0", optional = true }
 esp-println = { version = "0.18.0", default-features = false, features = ["uart", "critical-section"], optional = true }
 font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
@@ -65,6 +112,7 @@ portable-atomic = { version = "1.15", features = ["critical-section"] }
 [patch.crates-io]
 esp-hal = { path = "vendor/esp-hal" }
 esp-sync = { path = "vendor/esp-sync" }
+xtensa-lx-rt = { path = "vendor/xtensa-lx-rt" }
 
 [profile.dev]
 opt-level = 1

@@ -42,8 +42,9 @@ impl Cst816Touch {
 
     pub fn poll(&mut self) -> Result<Option<TouchPoint>, &'static str> {
         let mut buf = [0u8; 5];
+        // CST816S enters sleep between touches and NACKs I2C when idle; treat NACK as no-touch.
         if i2c_bus::write_read(self.address, &[REG_FINGER_NUM], &mut buf).is_err() {
-            return Err("CST816 I2C read failed");
+            return Ok(None);
         }
         let fingers = buf[0] & 0x0F;
         if fingers == 0 {

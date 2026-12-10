@@ -5,7 +5,7 @@ use core::fmt::Write;
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle, KeyboardEvent, TextInputProps, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{STATE, in_rect, show_toast};
 
@@ -22,8 +22,28 @@ pub struct Layout {
 }
 
 pub fn geometry(width: i32, height: i32) -> Layout {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 4;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let lw = 112;
+        let rx = MARGIN + lw + 6;
+        let rw = (width - rx - MARGIN).max(120);
+        let bh = ((avail_h - 14) / 2).clamp(28, 40);
+        return Layout {
+            toggle: (MARGIN + 4, top + 6, lw - 8, bh),
+            scan: (MARGIN + 4, top + 12 + bh, lw - 8, bh),
+            list_y: top,
+            list_h: avail_h,
+            row_y0: top + 24,
+            row_h: 22,
+            row_step: 25,
+            row_x: rx + 6,
+            row_w: rw - 12,
+        };
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 14 } else { 24 };
     let y0 = title_y + if narrow { 42 } else { 58 };
     let avail_w = width - 2 * MARGIN;
     let card_h = if narrow { 106 } else { 120 };
@@ -57,8 +77,33 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     }
 
     let width = canvas.width();
+    let height = canvas.height();
+    let layout = geometry(width, height);
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 4;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let rx = MARGIN + 118;
+        let rw = (width - rx - MARGIN).max(120);
+        components::card(canvas, MARGIN, top, 112, avail_h, "", theme::BLUE, false);
+        components::card(canvas, rx, top, rw, avail_h, "WI-FI APS", theme::accent(), false);
+        components::button(canvas, layout.toggle, if frame.wifi_enabled { "WI-FI: ON" } else { "WI-FI: OFF" }, ButtonStyle::Toggle(frame.wifi_enabled), components::is_pressed(frame.press_pos, layout.toggle, 3));
+        components::button(canvas, layout.scan, "SCAN AP", ButtonStyle::Primary, components::is_pressed(frame.press_pos, layout.scan, 3));
+        let lr = list_rect(width, height);
+        #[cfg(feature = "drv-wifi-s3")]
+        {
+            let (aps, count) = crate::drivers::wifi_s3::aps();
+            components::scroll_list(canvas, lr, count, 22, 3, frame.wifi_scroll, frame.press_pos, |canvas, row_rect, idx, pressed| {
+                let ap = &aps[idx];
+                let mut rssi = FmtBuf::<12>::new();
+                let _ = write!(rssi, "{}dB", ap.rssi);
+                components::list_row(canvas, row_rect, truncate(ap.ssid_str(), 18), rssi.as_str(), theme::BLUE, pressed);
+            });
+        }
+        return;
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 14 } else { 24 };
     components::screen_header(
         canvas,
         MARGIN,
@@ -70,7 +115,6 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let avail_w = width - 2 * MARGIN;
     let y0 = title_y + if narrow { 42 } else { 58 };
     let card_h = if narrow { 106 } else { 120 };
-    let layout = geometry(width, canvas.height());
 
     components::card(
         canvas,
@@ -236,7 +280,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         #[cfg(not(feature = "drv-wifi-s3"))]
         {
             if !frame.wifi_scanned {
-                canvas.text(MARGIN + 16, msg_y, "Tap SCAN AP to search nearby networks.", 1, theme::TEXT_DIM);
+                canvas.text(MARGIN + 16, msg_y, "Tap SCAN AP to search nearby networks.", 1, theme::text_dim());
             } else if cfg!(feature = "chip-esp32p4") {
                 canvas.text(MARGIN + 16, msg_y, "Scan completed via C6 SDIO.", 1, theme::GREEN);
             } else {
@@ -339,49 +383,66 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     }
 }
 
-fn kb_cancel_rect(width: i32) -> (i32, i32, i32, i32) {
-    (width - MARGIN - 76, TOP_BAR + 10, 76, 26)
+fn kb_cancel_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height) + if compact { 2 } else { 10 };
+    let w = if compact { 58 } else { 76 };
+    let h = if compact { 20 } else { 26 };
+    (width - MARGIN - w, top, w, h)
 }
 
 fn draw_keyboard(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
     let p = theme::current();
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height);
     let ssid = core::str::from_utf8(&frame.wifi_selected_ssid[..frame.wifi_selected_len])
         .unwrap_or("Network");
 
     let mut hdr = FmtBuf::<40>::new();
     let _ = write!(hdr, "Join: {}", ssid);
-    icons::draw(canvas, MARGIN, TOP_BAR + 13, Icon::Lock, 1, p.accent);
-    canvas.text(MARGIN + 22, TOP_BAR + 14, hdr.as_str(), 2, p.text);
+    icons::draw(canvas, MARGIN, top + if compact { 4 } else { 13 }, Icon::Lock, 1, p.accent);
+    canvas.text(
+        MARGIN + 22,
+        top + if compact { 4 } else { 14 },
+        truncate(hdr.as_str(), ((width - 2 * MARGIN - 80) / (if compact { 6 } else { 12 })).max(8) as usize),
+        if compact { 1 } else { 2 },
+        p.text,
+    );
     components::button(
         canvas,
-        kb_cancel_rect(width),
+        kb_cancel_rect(width, height),
         "CANCEL",
         ButtonStyle::Danger,
-        components::is_pressed(frame.press_pos, kb_cancel_rect(width), 4),
+        components::is_pressed(frame.press_pos, kb_cancel_rect(width, height), 4),
     );
 
-    let box_rect = (MARGIN, TOP_BAR + 44, width - 2 * MARGIN, 34);
-    let pass = core::str::from_utf8(&frame.wifi_pass[..frame.wifi_pass_len]).unwrap_or("");
-    components::text_input(
-        canvas,
-        box_rect,
-        TextInputProps {
-            value: pass,
-            placeholder: "Password (or type via UART kbd)",
-            focused: true,
-            masked: false,
-            pressed: components::is_pressed(frame.press_pos, box_rect, 2),
-            now_ms: frame.now_ms,
-        },
-    );
+    let (kb_top, kb_bottom) = if compact {
+        (top + 26, height - FOOTER - 2)
+    } else {
+        let box_rect = (MARGIN, top + 44, width - 2 * MARGIN, 34);
+        let pass = core::str::from_utf8(&frame.wifi_pass[..frame.wifi_pass_len]).unwrap_or("");
+        components::text_input(
+            canvas,
+            box_rect,
+            TextInputProps {
+                value: pass,
+                placeholder: "Password (or type via UART kbd)",
+                focused: true,
+                masked: false,
+                pressed: components::is_pressed(frame.press_pos, box_rect, 2),
+                now_ms: frame.now_ms,
+            },
+        );
+        (top + 88, height - FOOTER - 12)
+    };
 
     components::keyboard(
         canvas,
         width,
-        TOP_BAR + 88,
-        height - FOOTER - 12,
+        kb_top,
+        kb_bottom,
         MARGIN,
         frame.wifi_kb_mode,
         "JOIN",
@@ -434,16 +495,19 @@ pub fn on_keyboard_event(ev: KeyboardEvent) {
 }
 
 fn kb_touch(x: i32, y: i32, width: i32, height: i32, mode: u8) {
-    if in_rect(x, y, kb_cancel_rect(width)) {
+    if in_rect(x, y, kb_cancel_rect(width, height)) {
         STATE.with(|s| s.wifi_kb_open = false);
         return;
     }
 
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height);
+    let kb_top = if compact { top + 26 } else { top + 88 };
     if let Some(ev) = components::keyboard_touch(
         x,
         y,
         width,
-        TOP_BAR + 88,
+        kb_top,
         height - FOOTER - 12,
         MARGIN,
         mode,

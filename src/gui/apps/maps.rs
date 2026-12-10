@@ -10,7 +10,7 @@ use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle};
 use super::super::i18n::{self, Key};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, TOP_BAR};
+use super::super::screens::{Frame, FOOTER};
 use super::super::theme::{self, Color};
 use super::super::{in_rect, show_toast};
 
@@ -240,23 +240,40 @@ pub struct Layout {
 
 /// Edge-to-edge full-screen map layout (`480 x 376` on 480x480) with floating Google Maps pills.
 pub fn geometry(width: i32, height: i32) -> Layout {
-    let map_y = TOP_BAR;
-    let map_h = (height - TOP_BAR - FOOTER).max(160);
-    let pad = 8;
+    let map_y = super::super::screens::top_bar_h(height);
+    let map_h = (height - map_y - FOOTER).max(96);
+    let compact = height < 240;
+    let pad = if compact { 4 } else { 8 };
 
     let bar_y = map_y + pad;
-    let bar_h = 28;
-    let mode_w = 54;
+    let bar_h = if compact { 22 } else { 28 };
+    let mode_w = if compact { 44 } else { 54 };
     let search_w = width - 2 * pad - mode_w - 6;
 
-    let fbtn_x = width - pad - 36;
-    let fbtn_y = bar_y + bar_h + 8;
+    let fbtn_sz = if compact { 24 } else { 36 };
+    let fbtn_x = width - pad - fbtn_sz;
+    let fbtn_y = bar_y + bar_h + if compact { 4 } else { 8 };
 
-    let sheet_h = 46;
+    let sheet_h = if compact { 32 } else { 46 };
     let sheet_y = map_y + map_h - pad - sheet_h;
-    let btn_h = 28;
-    let btn_y = sheet_y + 9;
-    let btn_w = 68;
+    let btn_h = if compact { 22 } else { 28 };
+    let btn_y = sheet_y + (sheet_h - btn_h) / 2;
+    let btn_w = if compact { 52 } else { 68 };
+
+    if compact {
+        return Layout {
+            map_rect: (0, map_y, width, map_h),
+            search_bar: (pad, bar_y, search_w, bar_h),
+            mode_chip: (pad + search_w + 6, bar_y, mode_w, bar_h),
+            zoom_in_btn: (fbtn_x - fbtn_sz - 4, fbtn_y, fbtn_sz, fbtn_sz),
+            zoom_out_btn: (fbtn_x, fbtn_y, fbtn_sz, fbtn_sz),
+            gps_btn: (fbtn_x - fbtn_sz - 4, fbtn_y + fbtn_sz + 4, fbtn_sz, fbtn_sz),
+            src_btn: (fbtn_x, fbtn_y + fbtn_sz + 4, fbtn_sz, fbtn_sz),
+            sheet_rect: (pad, sheet_y, width - 2 * pad, sheet_h),
+            route_btn: (width - pad - 2 * btn_w - 10, btn_y, btn_w, btn_h),
+            go_btn: (width - pad - btn_w - 6, btn_y, btn_w, btn_h),
+        };
+    }
 
     Layout {
         map_rect: (0, map_y, width, map_h),

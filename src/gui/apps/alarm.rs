@@ -2,9 +2,9 @@
 
 use core::fmt::Write;
 
-use super::super::canvas::{Canvas, FmtBuf};
+use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{mark_dirty, show_toast};
 use crate::kernel::{config, sync::Mutex, time};
@@ -79,24 +79,28 @@ pub fn draw_ringing_overlay(canvas: &mut Canvas, frame: &Frame) {
         return;
     }
     let w = canvas.width();
+    let h = canvas.height();
+    let compact = h < 240;
     let ox = MARGIN + 8;
-    let oy = TOP_BAR + 18;
+    let oy = super::super::screens::top_bar_h(h) + if compact { 8 } else { 18 };
     let ow = w - 2 * ox;
-    let oh = 92;
+    let oh = if compact { 72 } else { 92 };
 
     canvas.round_rect(ox, oy, ow, oh, 12, theme::RED);
     canvas.round_rect_stroke(ox, oy, ow, oh, 12, theme::rgb(255, 255, 255));
 
     let mut hdr = FmtBuf::<32>::new();
     let _ = write!(hdr, "ALARM RINGING  ");
-    if let Some((h, m, _)) = time::wall_hms() {
-        time::format_clock(&mut hdr, h, m, None);
+    if let Some((hh, mm, _)) = time::wall_hms() {
+        time::format_clock(&mut hdr, hh, mm, None);
     }
-    canvas.text_center(w / 2, oy + 14, hdr.as_str(), 2, theme::rgb(255, 255, 255));
+    canvas.text_center(w / 2, oy + if compact { 8 } else { 14 }, hdr.as_str(), if compact { 1 } else { 2 }, theme::rgb(255, 255, 255));
 
     let btn_w = (ow - 36) / 2;
-    let snooze_r = (ox + 12, oy + 48, btn_w, 32);
-    let stop_r = (ox + 24 + btn_w, oy + 48, btn_w, 32);
+    let btn_h = if compact { 26 } else { 32 };
+    let btn_y = oy + oh - btn_h - 10;
+    let snooze_r = (ox + 12, btn_y, btn_w, btn_h);
+    let stop_r = (ox + 24 + btn_w, btn_y, btn_w, btn_h);
     components::button(
         canvas,
         snooze_r,
@@ -114,16 +118,20 @@ pub fn draw_ringing_overlay(canvas: &mut Canvas, frame: &Frame) {
 }
 
 /// Handle touch on the global ringing overlay. Returns `true` if consumed.
-pub fn on_overlay_touch(x: i32, y: i32, width: i32) -> bool {
+pub fn on_overlay_touch(x: i32, y: i32, width: i32, height: i32) -> bool {
     if !is_ringing() {
         return false;
     }
+    let compact = height < 240;
     let ox = MARGIN + 8;
-    let oy = TOP_BAR + 18;
+    let oy = super::super::screens::top_bar_h(height) + if compact { 8 } else { 18 };
     let ow = width - 2 * ox;
+    let oh = if compact { 72 } else { 92 };
     let btn_w = (ow - 36) / 2;
-    let snooze_r = (ox + 12, oy + 48, btn_w, 32);
-    let stop_r = (ox + 24 + btn_w, oy + 48, btn_w, 32);
+    let btn_h = if compact { 26 } else { 32 };
+    let btn_y = oy + oh - btn_h - 10;
+    let snooze_r = (ox + 12, btn_y, btn_w, btn_h);
+    let stop_r = (ox + 24 + btn_w, btn_y, btn_w, btn_h);
 
     if in_rect(x, y, snooze_r) {
         let next = time::wall_hms().map(|(h, m, _)| {
@@ -147,7 +155,7 @@ pub fn on_overlay_touch(x: i32, y: i32, width: i32) -> bool {
         mark_dirty();
         return true;
     }
-    in_rect(x, y, (ox, oy, ow, 92))
+    in_rect(x, y, (ox, oy, ow, oh))
 }
 
 struct Layout {
@@ -167,8 +175,35 @@ struct Layout {
 }
 
 fn geometry(width: i32, height: i32) -> Layout {
-    let avail_h = (height - TOP_BAR - FOOTER - 16).max(180);
-    let y0 = TOP_BAR + 8;
+    let top_h = super::super::screens::top_bar_h(height);
+    let y0 = top_h + if height < 240 { 4 } else { 8 };
+    let avail_h = (height - FOOTER - y0 - 4).max(96);
+
+    // Compact wide screens (e.g. LilyGO T-Display-S3 320x170): 2-column horizontal layout!
+    if height < 240 {
+        let gap = 6;
+        let lw = (width - 2 * MARGIN - gap) / 2;
+        let rw = width - 2 * MARGIN - gap - lw;
+        let lx = MARGIN;
+        let rx = MARGIN + lw + gap;
+        return Layout {
+            clock_card: (lx, y0, lw, avail_h),
+            // Full-width SYNC button, then a timezone/format row beneath it.
+            sync_btn: (lx + 6, y0 + avail_h - 50, lw - 12, 20),
+            tz_card: (0, 0, 0, 0),
+            tz_minus: (lx + 6, y0 + avail_h - 24, 22, 20),
+            tz_plus: (lx + 34, y0 + avail_h - 24, 22, 20),
+            fmt_btn: (lx + lw - 34, y0 + avail_h - 24, 30, 20),
+            alarm_card: (rx, y0, rw, avail_h),
+            alarm_toggle: (rx + rw - 44, y0 + 4, 38, 20),
+            // Two rows (hour / minute) so the +/- pairs never overlap.
+            hr_minus: (rx + 8, y0 + 34, 26, 22),
+            hr_plus: (rx + rw - 34, y0 + 34, 26, 22),
+            min_minus: (rx + 8, y0 + 66, 26, 22),
+            min_plus: (rx + rw - 34, y0 + 66, 26, 22),
+            test_btn: (rx + 6, y0 + avail_h - 24, rw - 12, 20),
+        };
+    }
 
     // Wide screens (>= 640px, e.g. 800x480 or 1024x600): 2-column side-by-side layout!
     if width >= 640 {
@@ -176,9 +211,11 @@ fn geometry(width: i32, height: i32) -> Layout {
         let col_w = (width - 2 * MARGIN - gap) / 2;
         let lx = MARGIN;
         let rx = MARGIN + col_w + gap;
-        let h1 = (avail_h / 2 - 4).clamp(96, 150);
-        let h2 = (avail_h - h1 - 8).clamp(90, 150);
+        let h1 = (avail_h * 46 / 100).clamp(96, 240);
+        let h2 = (avail_h - h1 - 8).clamp(90, 260);
         let y2 = y0 + h1 + 8;
+        let m1 = y0 + avail_h / 3 - 17;
+        let m2 = y0 + 2 * avail_h / 3 - 17;
 
         return Layout {
             clock_card: (lx, y0, col_w, h1),
@@ -189,11 +226,11 @@ fn geometry(width: i32, height: i32) -> Layout {
             fmt_btn: (lx + col_w - 108, y2 + h2 - 44, 96, 34),
             alarm_card: (rx, y0, col_w, avail_h),
             alarm_toggle: (rx + col_w - 92, y0 + 12, 80, 30),
-            hr_minus: (rx + 12, y0 + 70, 42, 34),
-            hr_plus: (rx + 122, y0 + 70, 42, 34),
-            min_minus: (rx + 184, y0 + 70, 42, 34),
-            min_plus: (rx + 294, y0 + 70, 42, 34),
-            test_btn: (rx + 12, y0 + 120, 112, 34),
+            hr_minus: (rx + 20, m1, 48, 34),
+            hr_plus: (rx + col_w - 68, m1, 48, 34),
+            min_minus: (rx + 20, m2, 48, 34),
+            min_plus: (rx + col_w - 68, m2, 48, 34),
+            test_btn: (rx + 20, y0 + avail_h - 52, 150, 34),
         };
     }
 
@@ -226,14 +263,17 @@ fn geometry(width: i32, height: i32) -> Layout {
 }
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
-    let l = geometry(canvas.width(), canvas.height());
+    let height = canvas.height();
+    let l = geometry(canvas.width(), height);
+    let compact = height < 240;
     let cfg = config::current();
     let tz = time::tz_offset_hours();
     let use_24h = time::use_24h();
 
     // 1. Live Server Clock Card
     let (cx, cy, cw, ch) = l.clock_card;
-    components::card(canvas, cx, cy, cw, ch, "CLOCK & SERVER TIME", theme::BLUE, false);
+    let clock_title = if compact { "CLOCK" } else { "CLOCK & SERVER TIME" };
+    components::card(canvas, cx, cy, cw, ch, clock_title, theme::BLUE, false);
 
     let mut clk = FmtBuf::<24>::new();
     let synced = match time::wall_hms() {
@@ -252,7 +292,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             false
         }
     };
-    canvas.text(cx + 14, cy + 32, clk.as_str(), 3, theme::text());
+    let clk_scale = if cw >= 210 && ch >= 100 { 3 } else { 2 };
+    canvas.text(cx + 14, cy + 30, clk.as_str(), clk_scale, theme::text());
 
     let mut sub = FmtBuf::<44>::new();
     if let Some(dt) = time::wall_datetime() {
@@ -266,10 +307,12 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             if use_24h { "24H" } else { "12H" }
         );
     }
+    let sub_y = if compact { cy + 52 } else { cy + 70 };
+    let sub_max = ((cw - 20) / 6).max(8) as usize;
     canvas.text(
         cx + 14,
-        cy + 70,
-        sub.as_str(),
+        sub_y,
+        truncate(sub.as_str(), sub_max),
         1,
         if synced { theme::GREEN } else { theme::AMBER },
     );
@@ -282,9 +325,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         components::is_pressed(frame.press_pos, l.sync_btn, 4),
     );
 
-    // 2. Timezone & 12h/24h Format Card
+    // 2. Timezone & 12h/24h Format Card (skip separate card wrapper on compact 320x170)
     let (tx, ty, tw, th) = l.tz_card;
-    components::card(canvas, tx, ty, tw, th, "TIMEZONE & FORMAT", theme::accent(), false);
+    if tw > 0 {
+        components::card(canvas, tx, ty, tw, th, "TIMEZONE & FORMAT", theme::accent(), false);
+    }
 
     components::button(
         canvas,
@@ -293,11 +338,23 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         ButtonStyle::Secondary,
         components::is_pressed(frame.press_pos, l.tz_minus, 4),
     );
-    let tz_mid_x = (l.tz_minus.0 + l.tz_minus.2 + l.tz_plus.0) / 2;
-    let tz_mid_y = l.tz_minus.1 + (l.tz_minus.3 - 14) / 2;
-    let mut tz_lbl = FmtBuf::<16>::new();
-    let _ = write!(tz_lbl, "UTC{:+}", tz);
-    canvas.text_center(tz_mid_x, tz_mid_y, tz_lbl.as_str(), 2, theme::text());
+    let show_tz_label = tw > 0 || compact;
+    if show_tz_label {
+        let tz_mid_x = if compact {
+            (l.tz_plus.0 + l.tz_plus.2 + l.fmt_btn.0) / 2
+        } else {
+            (l.tz_minus.0 + l.tz_minus.2 + l.tz_plus.0) / 2
+        };
+        let tz_mid_y = if compact {
+            l.tz_minus.1 + (l.tz_minus.3 - 8) / 2
+        } else {
+            l.tz_minus.1 + (l.tz_minus.3 - 14) / 2
+        };
+        let tz_scale = if compact { 1 } else { 2 };
+        let mut tz_lbl = FmtBuf::<16>::new();
+        let _ = write!(tz_lbl, "UTC{:+}", tz);
+        canvas.text_center(tz_mid_x, tz_mid_y, tz_lbl.as_str(), tz_scale, theme::text());
+    }
     components::button(
         canvas,
         l.tz_plus,
@@ -309,7 +366,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     components::button(
         canvas,
         l.fmt_btn,
-        if use_24h { "MODE: 24H" } else { "MODE: 12H" },
+        if tw == 0 {
+            if use_24h { "24" } else { "12" }
+        } else if use_24h {
+            "MODE: 24H"
+        } else {
+            "MODE: 12H"
+        },
         ButtonStyle::Toggle(use_24h),
         components::is_pressed(frame.press_pos, l.fmt_btn, 4),
     );
@@ -336,9 +399,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         components::is_pressed(frame.press_pos, l.alarm_toggle, 4),
     );
 
-    let mut al_lbl = FmtBuf::<24>::new();
-    time::format_clock(&mut al_lbl, cfg.alarm_hour, cfg.alarm_min, None);
-    canvas.text(ax + 14, ay + 34, al_lbl.as_str(), 2, if alarm_on { theme::GREEN } else { theme::text_dim() });
+    if !compact {
+        let mut al_lbl = FmtBuf::<24>::new();
+        time::format_clock(&mut al_lbl, cfg.alarm_hour, cfg.alarm_min, None);
+        canvas.text(ax + 14, ay + 34, al_lbl.as_str(), 2, if alarm_on { theme::GREEN } else { theme::text_dim() });
+    }
 
     components::button(
         canvas,
@@ -395,7 +460,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     } else {
         "Tap ON to arm alarm"
     };
-    canvas.text(l.test_btn.0 + l.test_btn.2 + 12, l.test_btn.1 + (l.test_btn.3 - 8) / 2, status, 1, theme::text_dim());
+    let status_x = l.test_btn.0 + l.test_btn.2 + 12;
+    let status_w = Canvas::text_width(status, 1);
+    if status_x + status_w <= canvas.width() - 6 {
+        canvas.text(status_x, l.test_btn.1 + (l.test_btn.3 - 8) / 2, status, 1, theme::text_dim());
+    }
 }
 
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {

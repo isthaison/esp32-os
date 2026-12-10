@@ -458,7 +458,7 @@ fn kb_rows(mode: u8) -> [&'static [&'static str]; 3] {
 }
 
 fn kb_key_h(top_y: i32, bottom_y: i32) -> i32 {
-    ((bottom_y - top_y - 18) / 4).clamp(38, 56)
+    ((bottom_y - top_y - 18) / 4).clamp(18, 56)
 }
 
 fn kb_row_step(top_y: i32, bottom_y: i32) -> i32 {
@@ -495,21 +495,24 @@ fn kb_bottom_row(
     let h = kb_key_h(top_y, bottom_y);
     let avail = width - 2 * margin;
     let gap = 6;
-    let w_mode = 76;
-    let w_submit = 112;
-    let w_dot = 46;
-    let w_mid = (avail - w_mode - w_submit - w_dot - 3 * gap).max(60);
+    // Scale the fixed-width keys down on narrow (320px) panels so the row never overflows.
+    let unit = avail.max(1);
+    let w_mode = (unit * 24 / 100).clamp(44, 76);
+    let w_submit = (unit * 34 / 100).clamp(60, 112);
+    let w_dot = (unit * 15 / 100).clamp(32, 46);
     let x0 = margin;
     let x1 = x0 + w_mode + gap;
-    let x2 = x1 + w_mid + gap;
-    let x3 = x2 + w_dot + gap;
+    // Right-align the submit key so the row stays flush with the margin.
+    let x3 = x0 + avail - w_submit;
+    let dot_x = x3 - gap - w_dot;
+    let w_mid = (dot_x - gap - x1).max(24);
     let mode_lbl = if mode == 2 { "abc" } else { "123" };
     let mid_lbl = if mode == 2 { "DEL" } else { "SPACE" };
     let dot_lbl = if mode == 1 { "-" } else { "." };
     [
         (x0, y, w_mode, h, mode_lbl),
         (x1, y, w_mid, h, mid_lbl),
-        (x2, y, w_dot, h, dot_lbl),
+        (dot_x, y, w_dot, h, dot_lbl),
         (x3, y, w_submit, h, submit_label),
     ]
 }

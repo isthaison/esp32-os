@@ -4,7 +4,7 @@ use super::super::canvas::{Canvas, truncate};
 use super::super::components;
 use super::super::i18n::{self, Key};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, Color};
 use super::super::{Screen, set_screen, spawn_counter_app, stop_counter_app};
 
@@ -52,10 +52,16 @@ const DOCK_APPS: [AppIconSpec; 4] = [
 ];
 
 /// Main SpringBoard app icon grid above the Dock.
-pub const GRID_COUNT: usize = 11;
+pub const GRID_COUNT: usize = 12;
 
 fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
     [
+        AppIconSpec {
+            label: "Power",
+            icon: Icon::Power,
+            bg: theme::rgb(48, 209, 88), // iOS Battery Green
+            action: AppAction::Open(Screen::Power),
+        },
         AppIconSpec {
             label: "Camera",
             icon: Icon::Search,
@@ -137,7 +143,10 @@ pub struct Layout {
 }
 
 pub fn geometry(width: i32, height: i32) -> Layout {
-    let cols = if width < 360 {
+    let compact = height < 240;
+    let cols = if compact {
+        5
+    } else if width < 360 {
         3
     } else if width < 640 {
         4
@@ -147,30 +156,45 @@ pub fn geometry(width: i32, height: i32) -> Layout {
         6
     };
 
-    let dock_h = if height >= 420 { 76 } else { 58 };
-    let dock_icon_size = if height >= 420 { 54 } else { 42 };
-    let dock_w = (width - 2 * MARGIN).min(440);
+    let top_h = super::super::screens::top_bar_h(height);
+    let dock_h = if compact {
+        42
+    } else if height >= 420 {
+        76
+    } else {
+        58
+    };
+    let dock_icon_size = if compact {
+        32
+    } else if height >= 420 {
+        54
+    } else {
+        42
+    };
+    let dock_w = (width - 2 * MARGIN).min(if compact { 260 } else { 440 });
     let dock_x = (width - dock_w) / 2;
-    let dock_y = height - FOOTER - dock_h - 6;
+    let dock_y = height - FOOTER - dock_h - if compact { 2 } else { 6 };
 
     let vp_x = MARGIN;
-    let vp_y = TOP_BAR + 14;
+    let vp_y = top_h + if compact { 4 } else { 14 };
     let vp_w = (width - 2 * MARGIN).max(160);
-    let vp_h = (dock_y - vp_y - 10).max(80);
+    let vp_h = (dock_y - vp_y - if compact { 4 } else { 10 }).max(48);
 
-    let icon_size = if width < 360 {
+    let icon_size = if compact {
+        32
+    } else if width < 360 {
         46
     } else if height >= 460 {
         58
     } else {
         48
     };
-    let cell_h = icon_size + 26;
+    let cell_h = icon_size + if compact { 16 } else { 26 };
     let rows = (GRID_COUNT + cols - 1) / cols;
     let total_h = rows as i32 * cell_h;
     let max_scroll = (total_h - vp_h).max(0);
     let usable_w = if max_scroll > 0 { vp_w - 8 } else { vp_w };
-    let cell_w = (usable_w / cols as i32).max(icon_size + 8);
+    let cell_w = (usable_w / cols as i32).max(icon_size + 6);
 
     Layout {
         cols,

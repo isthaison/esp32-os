@@ -9,7 +9,7 @@ use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, ButtonStyle};
 use super::super::icons::{self, Icon};
 use super::super::log;
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{STATE, in_rect, show_toast};
 
@@ -25,27 +25,51 @@ pub struct Layout {
     pub reboot: (i32, i32, i32, i32),
 }
 
-pub fn geometry(width: i32, _height: i32) -> Layout {
+pub fn geometry(width: i32, height: i32) -> Layout {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let gap = 8;
+        let lw = (width - 2 * MARGIN - gap) / 2;
+        let rx = MARGIN + lw + gap;
+        let rw = width - 2 * MARGIN - gap - lw;
+        let bw3 = (lw - 18) / 3;
+        let bw2 = (rw - 16) / 2;
+        return Layout {
+            vol_slider: (MARGIN + 8, top + 28, lw - 16, 20),
+            vol_down: (MARGIN + 6, top + 58, bw3, 28),
+            vol_up: (MARGIN + 9 + bw3, top + 58, bw3, 28),
+            beep: (MARGIN + 12 + 2 * bw3, top + 58, bw3, 28),
+            bright_slider: (rx + 8, top + 28, rw - 16, 20),
+            bright_down: (rx + 6, top + 54, bw2, 24),
+            bright_up: (rx + 10 + bw2, top + 54, bw2, 24),
+            clear_log: (rx + 6, top + avail_h - 28, bw2, 24),
+            reboot: (rx + 10 + bw2, top + avail_h - 28, bw2, 24),
+        };
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
-    let y0 = title_y + if narrow { 42 } else { 58 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 24 };
+    let y0 = title_y + if narrow { 40 } else { 58 };
     let avail_w = width - 2 * MARGIN;
-    let audio_h = if narrow { 104 } else { 116 };
-    let btn_y = y0 + if narrow { 56 } else { 64 };
-    let btn_h = 34;
+    let avail_h = (height - FOOTER - 10 - y0).max(160);
+    let audio_h = (avail_h * 44 / 100).clamp(84, 116);
+    let btn_h = if audio_h >= 100 { 34 } else { 26 };
+    let btn_y = y0 + audio_h - btn_h - 8;
     let btn_w = (avail_w - 48) / 3;
-    let sys_y = y0 + audio_h + 10;
-    let bright_btn_y = sys_y + if narrow { 54 } else { 62 };
-    let sys_btn_y = bright_btn_y + 42;
+    let sys_y = y0 + audio_h + 8;
+    let sys_h = (avail_h - audio_h - 8).max(80);
+    let bright_btn_y = sys_y + 46;
+    let sys_btn_y = sys_y + sys_h - btn_h - 8;
     let sys_btn_w = (avail_w - 36) / 2;
     let slider_w = avail_w - 52;
 
     Layout {
-        vol_slider: (MARGIN + 36, y0 + 34, slider_w, 20),
+        vol_slider: (MARGIN + 36, y0 + 28, slider_w, 20),
         vol_down: (MARGIN + 14, btn_y, btn_w, btn_h),
         vol_up: (MARGIN + 14 + btn_w + 10, btn_y, btn_w, btn_h),
         beep: (MARGIN + 14 + 2 * (btn_w + 10), btn_y, btn_w, btn_h),
-        bright_slider: (MARGIN + 36, sys_y + 32, slider_w, 20),
+        bright_slider: (MARGIN + 36, sys_y + 24, slider_w, 20),
         bright_down: (MARGIN + 14, bright_btn_y, sys_btn_w, btn_h),
         bright_up: (MARGIN + 14 + sys_btn_w + 10, bright_btn_y, sys_btn_w, btn_h),
         clear_log: (MARGIN + 14, sys_btn_y, sys_btn_w, btn_h),
@@ -55,8 +79,32 @@ pub fn geometry(width: i32, _height: i32) -> Layout {
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
+    let height = canvas.height();
+    let layout = geometry(width, height);
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let gap = 8;
+        let lw = (width - 2 * MARGIN - gap) / 2;
+        let rx = MARGIN + lw + gap;
+        let rw = width - 2 * MARGIN - gap - lw;
+        components::card(canvas, MARGIN, top, lw, avail_h, "AUDIO", theme::BLUE, false);
+        components::card(canvas, rx, top, rw, avail_h, "BRIGHT & SYS", theme::VIOLET, false);
+        let vol_pct = frame.audio_vol.unwrap_or(0);
+        components::slider(canvas, layout.vol_slider, vol_pct as u32, 0, 100, theme::BLUE, components::is_pressed(frame.press_pos, layout.vol_slider, 10));
+        components::button(canvas, layout.vol_down, "-10", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.vol_down, 3));
+        components::button(canvas, layout.vol_up, "+10", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.vol_up, 3));
+        components::button(canvas, layout.beep, "BEEP", ButtonStyle::Primary, components::is_pressed(frame.press_pos, layout.beep, 3));
+        components::slider(canvas, layout.bright_slider, frame.brightness as u32, 10, 100, theme::AMBER, components::is_pressed(frame.press_pos, layout.bright_slider, 10));
+        components::button(canvas, layout.bright_down, "-20%", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.bright_down, 3));
+        components::button(canvas, layout.bright_up, "+20%", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.bright_up, 3));
+        components::button(canvas, layout.clear_log, "CLR", ButtonStyle::Secondary, components::is_pressed(frame.press_pos, layout.clear_log, 3));
+        components::button(canvas, layout.reboot, if frame.reboot_armed { "OK?" } else { "RST" }, ButtonStyle::Danger, components::is_pressed(frame.press_pos, layout.reboot, 3));
+        return;
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 24 };
     components::screen_header(
         canvas,
         MARGIN,
@@ -66,9 +114,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     );
 
     let avail_w = width - 2 * MARGIN;
-    let y0 = title_y + if narrow { 42 } else { 58 };
-    let audio_h = if narrow { 104 } else { 116 };
-    let layout = geometry(width, canvas.height());
+    let y0 = title_y + if narrow { 40 } else { 58 };
+    let avail_h = (height - FOOTER - 10 - y0).max(160);
+    let audio_h = (avail_h * 44 / 100).clamp(84, 116);
 
     components::card(canvas, MARGIN, y0, avail_w, audio_h, "AUDIO (ES8311)", theme::BLUE, false);
     let mut vol_str = FmtBuf::<24>::new();
@@ -116,8 +164,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     );
     icons::draw(canvas, layout.beep.0 + 10, layout.beep.1 + 9, Icon::Bell, 1, theme::accent());
 
-    let sys_y = y0 + audio_h + 10;
-    let sys_h = canvas.height() - FOOTER - 12 - sys_y;
+    let sys_y = y0 + audio_h + 8;
+    let sys_h = (height - FOOTER - 10 - sys_y).max(80);
     components::card(
         canvas,
         MARGIN,

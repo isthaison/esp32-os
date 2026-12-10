@@ -12,6 +12,7 @@ pub mod dashboard;
 pub mod language;
 pub mod launcher;
 pub mod maps;
+pub mod power;
 pub mod settings;
 pub mod switcher;
 pub mod tasks;
@@ -37,6 +38,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::Language => language::draw(canvas, frame),
         Screen::Maps => maps::draw(canvas, frame),
         Screen::Camera => camera::draw(canvas, frame),
+        Screen::Power => power::draw(canvas, frame),
         Screen::Alarm => alarm::draw(canvas, frame),
         Screen::Settings => settings::draw(canvas, frame),
         Screen::TimeSettings => time_settings::draw(canvas, frame),

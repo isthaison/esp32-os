@@ -5,7 +5,7 @@ use core::fmt::Write;
 
 use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, ButtonStyle};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{mark_dirty, show_toast};
 use crate::drivers::camera::{self, CameraFilter};
@@ -32,11 +32,12 @@ struct Layout {
 }
 
 fn geometry(width: i32, height: i32) -> Layout {
-    let top = TOP_BAR + 4;
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height) + if compact { 4 } else { 6 };
     let avail_h = (height - FOOTER - top - 4).max(90);
 
     // Compact wide screens (e.g. LilyGO T-Display-S3 320x170): controls on the right side!
-    if height < 240 {
+    if compact {
         let ctrl_w = 88;
         let vf_w = (width - 2 * MARGIN - ctrl_w - 6).max(120);
         let cx = MARGIN + vf_w + 6;

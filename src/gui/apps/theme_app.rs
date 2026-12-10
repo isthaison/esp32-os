@@ -4,7 +4,7 @@ use super::super::canvas::Canvas;
 use super::super::components::{self, ButtonStyle};
 use super::super::i18n::{self, Key, Language};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, AccentPreset, ThemeMode};
 use super::super::{in_rect, mark_dirty, show_toast};
 
@@ -15,46 +15,94 @@ pub struct Layout {
     pub langs: [(i32, i32, i32, i32); 3],
 }
 
-pub fn geometry(width: i32, _height: i32) -> Layout {
+pub fn geometry(width: i32, height: i32) -> Layout {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        let avail_w = width - 2 * MARGIN;
+        let w2 = (avail_w - 20) / 2;
+        let w5 = (avail_w - 24 - 16) / 5;
+        let w3 = (avail_w - 20 - 12) / 3;
+        return Layout {
+            dark: (MARGIN + 6, top + 6, w2, 26),
+            light: (MARGIN + 14 + w2, top + 6, w2, 26),
+            accents: [
+                (MARGIN + 6, top + 40, w5, 28),
+                (MARGIN + 6 + (w5 + 5), top + 40, w5, 28),
+                (MARGIN + 6 + 2 * (w5 + 5), top + 40, w5, 28),
+                (MARGIN + 6 + 3 * (w5 + 5), top + 40, w5, 28),
+                (MARGIN + 6 + 4 * (w5 + 5), top + 40, w5, 28),
+            ],
+            langs: [
+                (MARGIN + 6, top + 78, w3, 28),
+                (MARGIN + 6 + (w3 + 6), top + 78, w3, 28),
+                (MARGIN + 6 + 2 * (w3 + 6), top + 78, w3, 28),
+            ],
+        };
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 12 } else { 20 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 20 };
     let y0 = title_y + if narrow { 38 } else { 52 };
     let avail_w = width - 2 * MARGIN;
-    let card_h = if narrow { 82 } else { 94 };
-    let mode_btn_y = y0 + 36;
+    let avail_h = (height - FOOTER - 10 - y0).max(160);
+    let card_h = ((avail_h - 20) / 3).clamp(54, 94);
+    let btn_h = (card_h - 42).clamp(24, 36);
+    let mode_btn_y = y0 + 32;
     let w2 = (avail_w - 38) / 2;
 
-    let acc_y = y0 + card_h + 10;
-    let acc_btn_y = acc_y + 36;
+    let acc_y = y0 + card_h + 8;
+    let acc_btn_y = acc_y + 32;
     let gap = 8;
     let w5 = (avail_w - 28 - 4 * gap) / 5;
 
-    let lang_y = acc_y + card_h + 10;
-    let lang_btn_y = lang_y + 38;
+    let lang_y = acc_y + card_h + 8;
+    let lang_btn_y = lang_y + 32;
     let w3 = (avail_w - 28 - 2 * gap) / 3;
 
     Layout {
-        dark: (MARGIN + 14, mode_btn_y, w2, 34),
-        light: (MARGIN + 14 + w2 + 10, mode_btn_y, w2, 34),
+        dark: (MARGIN + 14, mode_btn_y, w2, btn_h),
+        light: (MARGIN + 14 + w2 + 10, mode_btn_y, w2, btn_h),
         accents: [
-            (MARGIN + 14, acc_btn_y, w5, 34),
-            (MARGIN + 14 + (w5 + gap), acc_btn_y, w5, 34),
-            (MARGIN + 14 + 2 * (w5 + gap), acc_btn_y, w5, 34),
-            (MARGIN + 14 + 3 * (w5 + gap), acc_btn_y, w5, 34),
-            (MARGIN + 14 + 4 * (w5 + gap), acc_btn_y, w5, 34),
+            (MARGIN + 14, acc_btn_y, w5, btn_h),
+            (MARGIN + 14 + (w5 + gap), acc_btn_y, w5, btn_h),
+            (MARGIN + 14 + 2 * (w5 + gap), acc_btn_y, w5, btn_h),
+            (MARGIN + 14 + 3 * (w5 + gap), acc_btn_y, w5, btn_h),
+            (MARGIN + 14 + 4 * (w5 + gap), acc_btn_y, w5, btn_h),
         ],
         langs: [
-            (MARGIN + 14, lang_btn_y, w3, 36),
-            (MARGIN + 14 + (w3 + gap), lang_btn_y, w3, 36),
-            (MARGIN + 14 + 2 * (w3 + gap), lang_btn_y, w3, 36),
+            (MARGIN + 14, lang_btn_y, w3, btn_h),
+            (MARGIN + 14 + (w3 + gap), lang_btn_y, w3, btn_h),
+            (MARGIN + 14 + 2 * (w3 + gap), lang_btn_y, w3, btn_h),
         ],
     }
 }
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
+    let height = canvas.height();
+    let layout = geometry(width, height);
+    let is_dark = theme::mode() == ThemeMode::Dark;
+
+    if height < 240 {
+        components::button(canvas, layout.dark, i18n::tr(Key::DarkMode), ButtonStyle::Toggle(is_dark), components::is_pressed(frame.press_pos, layout.dark, 4));
+        components::button(canvas, layout.light, i18n::tr(Key::LightMode), ButtonStyle::Toggle(!is_dark), components::is_pressed(frame.press_pos, layout.light, 4));
+        let presets = [(AccentPreset::Teal, "TEAL"), (AccentPreset::Blue, "BLUE"), (AccentPreset::Violet, "VIO"), (AccentPreset::Green, "GRN"), (AccentPreset::Amber, "AMB")];
+        let active = theme::accent_preset();
+        for (idx, (preset, label)) in presets.iter().enumerate() {
+            let r = layout.accents[idx];
+            components::button(canvas, r, label, ButtonStyle::Toggle(active == *preset), components::is_pressed(frame.press_pos, r, 3));
+        }
+        let cur_lang = i18n::lang();
+        let langs = [(Language::En, "EN"), (Language::Vi, "VI"), (Language::Zh, "ZH")];
+        for (idx, (lv, lbl)) in langs.iter().enumerate() {
+            let r = layout.langs[idx];
+            components::button(canvas, r, lbl, ButtonStyle::Toggle(cur_lang == *lv), components::is_pressed(frame.press_pos, r, 3));
+        }
+        return;
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 12 } else { 20 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 20 };
     components::screen_header(
         canvas,
         MARGIN,
@@ -66,9 +114,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let p = theme::current();
     let avail_w = width - 2 * MARGIN;
     let y0 = title_y + if narrow { 38 } else { 52 };
-    let card_h = if narrow { 82 } else { 94 };
-    let layout = geometry(width, canvas.height());
-    let is_dark = theme::mode() == ThemeMode::Dark;
+    let avail_h = (height - FOOTER - 10 - y0).max(160);
+    let card_h = ((avail_h - 20) / 3).clamp(54, 94);
 
     components::card(
         canvas,
@@ -104,7 +151,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         components::is_pressed(frame.press_pos, layout.light, 4),
     );
 
-    let acc_y = y0 + card_h + 10;
+    let acc_y = y0 + card_h + 8;
     components::card(
         canvas,
         MARGIN,
@@ -135,8 +182,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         );
     }
 
-    let lang_y = acc_y + card_h + 10;
-    let lang_h = (canvas.height() - FOOTER - 12 - lang_y).max(88);
+    let lang_y = acc_y + card_h + 8;
+    let lang_h = (height - FOOTER - 10 - lang_y).max(60);
     components::card(
         canvas,
         MARGIN,

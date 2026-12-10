@@ -8,6 +8,7 @@ pub mod button;
 pub mod camera;
 pub mod console;
 pub mod i2c_bus;
+pub mod power;
 
 #[cfg(feature = "drv-touch-goodix")]
 pub mod touch;

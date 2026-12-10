@@ -8,7 +8,7 @@ use crate::kernel::time;
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components;
 use super::super::log;
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{Screen, set_screen};
 use super::{heap_percent, kib};
@@ -22,10 +22,11 @@ struct Layout {
 }
 
 fn geometry(width: i32, height: i32) -> Layout {
-    let top = TOP_BAR + 8;
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height) + if compact { 4 } else { 8 };
     let gap = if width < 400 { 6 } else { 8 };
     let avail_w = (width - 2 * MARGIN).max(160);
-    let avail_h = (height - FOOTER - top - 6).max(120);
+    let avail_h = (height - FOOTER - top - if compact { 4 } else { 6 }).max(60);
 
     // Wide displays (>= 640px, e.g. 800x480, 1024x600): 4 cards across top + full-width console below.
     if width >= 640 {
@@ -60,7 +61,7 @@ fn geometry(width: i32, height: i32) -> Layout {
     // 2x2 widget grid + optional console below when height allows.
     let card_w = (avail_w - gap) / 2;
     let right_w = avail_w - card_w - gap;
-    let show_console = avail_h >= 300;
+    let show_console = !compact && avail_h >= 300;
     let card_h = if show_console {
         (avail_h * 34 / 100).clamp(96, 146)
     } else {
@@ -70,7 +71,7 @@ fn geometry(width: i32, height: i32) -> Layout {
     let row2_h = if show_console {
         card_h
     } else {
-        (avail_h - card_h - gap).max(60)
+        (avail_h - card_h - gap).max(40)
     };
 
     let console = if show_console {

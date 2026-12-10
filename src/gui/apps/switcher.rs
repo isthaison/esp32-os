@@ -5,7 +5,7 @@ use core::fmt::Write;
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, Color};
 use super::super::{Screen, close_all_apps, close_app, set_screen};
 use crate::kernel::time;
@@ -20,21 +20,22 @@ pub struct Layout {
 }
 
 pub fn geometry(width: i32, height: i32) -> Layout {
-    let top = TOP_BAR + 36;
-    let btn_h = 34;
-    let btn_y = height - FOOTER - btn_h - 10;
-    let avail_h = (btn_y - top - 12).max(110);
+    let compact = height < 240;
+    let top = super::super::screens::top_bar_h(height) + if compact { 20 } else { 36 };
+    let btn_h = if compact { 22 } else { 34 };
+    let btn_y = height - FOOTER - btn_h - if compact { 4 } else { 10 };
+    let avail_h = (btn_y - top - if compact { 4 } else { 12 }).max(64);
 
     let card_w = if width >= 800 {
         220
     } else if width >= 460 {
         196
     } else {
-        164
+        148
     };
-    let card_h = avail_h.clamp(120, 290);
+    let card_h = avail_h.clamp(64, 290);
     let card_y = top + (avail_h - card_h) / 2;
-    let gap = 14;
+    let gap = if compact { 10 } else { 14 };
 
     let btn_w = ((width - 2 * MARGIN - 12) / 2).min(160);
     let bx0 = (width - (btn_w * 2 + 12)) / 2;
@@ -68,6 +69,7 @@ fn app_meta(screen: Screen) -> (&'static str, Icon, Color) {
         Screen::Language => ("Language", Icon::Globe, theme::rgb(48, 176, 199)),
         Screen::Maps => ("Maps", Icon::Map, theme::rgb(48, 209, 88)),
         Screen::Camera => ("Camera", Icon::Search, theme::rgb(58, 58, 60)),
+        Screen::Power => ("Power", Icon::Power, theme::rgb(48, 209, 88)),
         Screen::Alarm => ("Alarm", Icon::Bell, theme::rgb(255, 159, 10)),
         Screen::Settings => ("Settings", Icon::Control, theme::rgb(99, 99, 102)),
         Screen::TimeSettings => ("Date & Time", Icon::Bell, theme::rgb(255, 69, 58)),
@@ -90,14 +92,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     // Header
     let mut hdr = FmtBuf::<36>::new();
     let _ = write!(hdr, "App Switcher ({})", count);
-    canvas.text(MARGIN, TOP_BAR + 10, hdr.as_str(), 2, theme::text());
-    canvas.text_right(
-        width - MARGIN,
-        TOP_BAR + 14,
-        "Swipe card UP to close",
-        1,
-        theme::text_dim(),
-    );
+    let hdr_size = if width < 480 { 1 } else { 2 };
+    canvas.text(MARGIN, super::super::screens::top_bar_h(height) + 10, hdr.as_str(), hdr_size, theme::text());
+    if width >= 480 {
+        canvas.text_right(
+            width - MARGIN,
+            super::super::screens::top_bar_h(height) + 14,
+            "Swipe card UP to close",
+            1,
+            theme::text_dim(),
+        );
+    }
 
     if count == 0 {
         let cy = l.card_y + l.card_h / 2;

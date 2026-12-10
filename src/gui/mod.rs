@@ -42,6 +42,7 @@ pub enum Screen {
     Language,
     Maps,
     Camera,
+    Power,
     Alarm,
     Settings,
     TimeSettings,
@@ -52,7 +53,7 @@ pub enum Screen {
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 15] = [
+    pub const ALL: [Screen; 16] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
@@ -62,6 +63,7 @@ impl Screen {
         Screen::Language,
         Screen::Maps,
         Screen::Camera,
+        Screen::Power,
         Screen::Alarm,
         Screen::Settings,
         Screen::TimeSettings,
@@ -82,12 +84,13 @@ impl Screen {
             Screen::Language => 6,
             Screen::Maps => 7,
             Screen::Camera => 8,
-            Screen::Alarm => 9,
-            Screen::Settings => 10,
-            Screen::TimeSettings => 11,
-            Screen::About => 12,
-            Screen::Apps => 13,
-            Screen::Switcher => 14,
+            Screen::Power => 9,
+            Screen::Alarm => 10,
+            Screen::Settings => 11,
+            Screen::TimeSettings => 12,
+            Screen::About => 13,
+            Screen::Apps => 14,
+            Screen::Switcher => 15,
         }
     }
 
@@ -103,6 +106,7 @@ impl Screen {
             Screen::Language => "language",
             Screen::Maps => "maps",
             Screen::Camera => "camera",
+            Screen::Power => "power",
             Screen::Alarm => "alarm",
             Screen::Settings => "settings",
             Screen::TimeSettings => "time",
@@ -135,12 +139,13 @@ impl Screen {
             "7" | "lang" | "language" => Some(Screen::Language),
             "8" | "map" | "maps" | "nav" => Some(Screen::Maps),
             "9" | "cam" | "camera" | "photo" => Some(Screen::Camera),
-            "10" | "alarm" | "clock" => Some(Screen::Alarm),
-            "11" | "settings" | "prefs" => Some(Screen::Settings),
-            "12" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
-            "13" | "about" | "info" => Some(Screen::About),
-            "14" | "apps" | "launcher" => Some(Screen::Apps),
-            "15" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
+            "10" | "power" | "battery" | "bat" => Some(Screen::Power),
+            "11" | "alarm" | "clock" => Some(Screen::Alarm),
+            "12" | "settings" | "prefs" => Some(Screen::Settings),
+            "13" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
+            "14" | "about" | "info" => Some(Screen::About),
+            "15" | "apps" | "launcher" => Some(Screen::Apps),
+            "16" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
             _ => None,
         }
     }
@@ -696,8 +701,8 @@ impl GestureTracker {
             return false;
         }
 
-        let top_bar_zone = self.start_y < 54;
-        let home_bar_zone = self.start_y >= height as i32 - 64;
+        let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
+        let home_bar_zone = self.start_y >= height as i32 - if height < 240 { 34 } else { 64 };
         let left_edge_zone = self.start_x < 36;
 
         // Priority 0: Swipe down from top Status Bar / Dynamic Island opens iOS Control Center.
@@ -1107,7 +1112,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
 
 fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
     if STATE.with(|s| s.control_shade) {
-        control_shade_touch(x, y, width as i32);
+        control_shade_touch(x, y, width as i32, height as i32);
         return;
     }
 
@@ -1131,12 +1136,15 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
-    if apps::alarm::on_overlay_touch(x, y, width as i32) {
+    if apps::alarm::on_overlay_touch(x, y, width as i32, height as i32) {
         return;
     }
 
     // Tapping the top Dynamic Island toggles iPhone App Switcher from any screen.
-    if y < screens::TOP_BAR && x >= (width as i32 / 2 - 70) && x <= (width as i32 / 2 + 70) {
+    if y < screens::top_bar_h(height as i32) + 4
+        && x >= (width as i32 / 2 - 70)
+        && x <= (width as i32 / 2 + 70)
+    {
         set_screen(if current == Screen::Switcher {
             Screen::Apps
         } else {
@@ -1164,6 +1172,7 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         Screen::Language => apps::language::on_touch(x, y, width as i32, height as i32),
         Screen::Maps => apps::maps::on_touch(x, y, width as i32, height as i32),
         Screen::Camera => apps::camera::on_touch(x, y, width as i32, height as i32),
+        Screen::Power => apps::power::on_touch(x, y, width as i32, height as i32),
         Screen::Alarm => apps::alarm::on_touch(x, y, width as i32, height as i32),
         Screen::Settings => apps::settings::on_touch(x, y, width as i32, height as i32, settings_scroll),
         Screen::TimeSettings => apps::time_settings::on_touch(x, y, width as i32, height as i32),
@@ -1312,7 +1321,7 @@ pub(self) fn stop_counter_app() {
 
 fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> bool {
     if STATE.with(|s| s.control_shade) {
-        let layout = screens::shade_geometry(width);
+        let layout = screens::shade_geometry(width, height);
         if components::slider_hit(start_x, start_y, layout.vol_slider) {
             #[cfg(feature = "drv-audio-es8311")]
             {
@@ -1348,8 +1357,8 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
     false
 }
 
-fn control_shade_touch(x: i32, y: i32, width: i32) {
-    let layout = screens::shade_geometry(width);
+fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
+    let layout = screens::shade_geometry(width, height);
     if !in_rect(x, y, layout.panel) || in_rect(x, y, layout.close) {
         STATE.with(|s| s.control_shade = false);
         return;

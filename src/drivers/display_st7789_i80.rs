@@ -13,6 +13,12 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use esp_hal::delay::Delay;
+use esp_hal::gpio::{Level, Output, OutputConfig};
+use esp_hal::peripherals::{
+    GPIO5, GPIO6, GPIO7, GPIO8, GPIO9, GPIO15, GPIO38, GPIO39, GPIO40, GPIO41, GPIO42, GPIO45,
+    GPIO46, GPIO47, GPIO48, PSRAM,
+};
+use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
 
 use crate::drivers::DisplayDevice;
 
@@ -26,14 +32,11 @@ const PIN_DC: u8 = 7;
 const PIN_WR: u8 = 8;
 const PIN_RD: u8 = 9;
 const PIN_RST: u8 = 5;
-const DATA_PINS: [u8; 8] = [39, 40, 41, 42, 45, 46, 47, 48];
 
 const GPIO_OUT_W1TS: *mut u32 = 0x6000_4008 as *mut u32;
 const GPIO_OUT_W1TC: *mut u32 = 0x6000_400C as *mut u32;
-const GPIO_ENABLE_W1TS: *mut u32 = 0x6000_4024 as *mut u32;
 const GPIO_OUT1_W1TS: *mut u32 = 0x6000_4014 as *mut u32;
 const GPIO_OUT1_W1TC: *mut u32 = 0x6000_4018 as *mut u32;
-const GPIO_ENABLE1_W1TS: *mut u32 = 0x6000_4030 as *mut u32;
 
 const DATA_MASK_HI: u32 = (1 << (39 - 32))
     | (1 << (40 - 32))
@@ -50,24 +53,47 @@ pub struct St7789I80Display {
 }
 
 impl St7789I80Display {
-    pub fn init() -> Result<Self, &'static str> {
+    pub fn init(psram_periph: PSRAM<'static>) -> Result<Self, &'static str> {
+        // Initialise 8 MiB Octal PSRAM first so framebuffer & GUI allocations have plenty of RAM.
+        let psram = Psram::new(
+            psram_periph,
+            PsramConfig {
+                ram_frequency: SpiRamFreq::Freq80m,
+                ..PsramConfig::default()
+            },
+        );
+        let (raw, size) = psram.raw_parts();
+        if size > 0 {
+            crate::kernel::heap::register_psram(raw as usize, size, 0);
+            crate::kprintln!(
+                "psram: {} KiB mapped at {:#010x}",
+                size / 1024,
+                raw as usize
+            );
+        }
+
+        // Configure IO_MUX + GPIO Matrix properly via esp-hal (critical for JTAG pins GPIO39..42!).
+        let cfg = OutputConfig::default();
+        unsafe {
+            core::mem::forget(Output::new(GPIO15::steal(), Level::High, cfg)); // PWR_ON = HIGH
+            core::mem::forget(Output::new(GPIO38::steal(), Level::Low, cfg));  // BL = OFF during init
+            core::mem::forget(Output::new(GPIO6::steal(), Level::High, cfg));  // CS
+            core::mem::forget(Output::new(GPIO7::steal(), Level::High, cfg));  // DC
+            core::mem::forget(Output::new(GPIO8::steal(), Level::High, cfg));  // WR
+            core::mem::forget(Output::new(GPIO9::steal(), Level::High, cfg));  // RD = HIGH
+            core::mem::forget(Output::new(GPIO5::steal(), Level::High, cfg));  // RST
+            core::mem::forget(Output::new(GPIO39::steal(), Level::Low, cfg));  // D0
+            core::mem::forget(Output::new(GPIO40::steal(), Level::Low, cfg));  // D1
+            core::mem::forget(Output::new(GPIO41::steal(), Level::Low, cfg));  // D2
+            core::mem::forget(Output::new(GPIO42::steal(), Level::Low, cfg));  // D3
+            core::mem::forget(Output::new(GPIO45::steal(), Level::Low, cfg));  // D4
+            core::mem::forget(Output::new(GPIO46::steal(), Level::Low, cfg));  // D5
+            core::mem::forget(Output::new(GPIO47::steal(), Level::Low, cfg));  // D6
+            core::mem::forget(Output::new(GPIO48::steal(), Level::Low, cfg));  // D7
+        }
+
         let delay = Delay::new();
-
-        // Enable all control & data GPIOs as outputs.
-        for pin in [PIN_PWR, PIN_BL, PIN_CS, PIN_DC, PIN_WR, PIN_RD, PIN_RST] {
-            gpio_enable(pin);
-        }
-        for pin in DATA_PINS {
-            gpio_enable(pin);
-        }
-
-        // Power on LCD rail, keep RD high, CS high, WR high, BL off during init.
-        gpio_set(PIN_PWR, true);
-        gpio_set(PIN_BL, false);
-        gpio_set(PIN_RD, true);
-        gpio_set(PIN_CS, true);
-        gpio_set(PIN_WR, true);
-        gpio_set(PIN_DC, true);
+        let _ = (PIN_PWR, PIN_RD);
 
         // Hardware reset pulse.
         gpio_set(PIN_RST, false);
@@ -134,17 +160,6 @@ impl DisplayDevice for St7789I80Display {
     fn set_brightness(&mut self, pct: u8) {
         self.brightness = pct.clamp(10, 100);
         gpio_set(PIN_BL, self.brightness > 0);
-    }
-}
-
-#[inline]
-fn gpio_enable(pin: u8) {
-    unsafe {
-        if pin < 32 {
-            core::ptr::write_volatile(GPIO_ENABLE_W1TS, 1u32 << pin);
-        } else {
-            core::ptr::write_volatile(GPIO_ENABLE1_W1TS, 1u32 << (pin - 32));
-        }
     }
 }
 

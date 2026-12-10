@@ -1,7 +1,7 @@
 //! LilyGO T-Display-S3 Touch (ESP32-S3R8, 1.9" 320x170 ST7789V 8-bit 8080 LCD + CST816S Touch).
 
 use alloc::boxed::Box;
-use esp_hal::peripherals::{BT, FROM_CPU_INTR0, I2C0, TIMG1, USB_DEVICE, WIFI};
+use esp_hal::peripherals::{ADC1, BT, FROM_CPU_INTR0, GPIO4, I2C0, PSRAM, TIMG1, WIFI};
 
 use crate::drivers;
 use crate::gui;
@@ -78,12 +78,27 @@ pub fn bring_up_board(flush_console: fn()) {
         }
     }
 
-    match drivers::display_st7789_i80::St7789I80Display::init() {
+    match drivers::display_st7789_i80::St7789I80Display::init(unsafe { PSRAM::steal() }) {
         Ok(disp) => {
             gui::start(Box::new(disp), touch);
             kprintln!("display: ST7789V 320x170 8-bit i80 RGB565 ready");
         }
         Err(reason) => kprintln!("display: ST7789V init failed ({})", reason),
+    }
+
+    #[cfg(feature = "drv-battery-adc")]
+    {
+        let st = drivers::power::init_t_display_battery(
+            unsafe { ADC1::steal() },
+            unsafe { GPIO4::steal() },
+        );
+        kprintln!(
+            "power: battery {}% ({}.{:02}V, {})",
+            st.battery_pct,
+            st.battery_mv / 1000,
+            (st.battery_mv % 1000) / 10,
+            if st.charging { "charging" } else { "battery" }
+        );
     }
 
     if let Some(pin) = BOARD.button {
@@ -124,9 +139,6 @@ pub fn bring_up_board(flush_console: fn()) {
         }
         Err(reason) => kprintln!("ble: unavailable ({})", reason),
     }
-
-    drivers::usb_remote::init(unsafe { USB_DEVICE::steal() });
-    kprintln!("usb: USB-Serial-JTAG remote control ready");
 
     flush_console();
 }

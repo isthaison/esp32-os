@@ -6,16 +6,17 @@ use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components;
 use super::super::i18n;
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{Screen, set_screen};
 use crate::kernel::{config, time};
 
-pub const ITEM_COUNT: usize = 8;
+pub const ITEM_COUNT: usize = 9;
 
 const ITEMS: [(&str, Icon, Screen); ITEM_COUNT] = [
     ("Wi-Fi", Icon::Wifi, Screen::Wifi),
     ("Bluetooth", Icon::Bluetooth, Screen::Bluetooth),
+    ("Battery & Power", Icon::Power, Screen::Power),
     ("Date & Time", Icon::Bell, Screen::TimeSettings),
     ("Display & Audio", Icon::Control, Screen::Control),
     ("Theme & Colors", Icon::Brightness, Screen::Theme),
@@ -25,10 +26,19 @@ const ITEMS: [(&str, Icon, Screen); ITEM_COUNT] = [
 ];
 
 pub fn list_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
-    let header_h = if height >= 560 { 66 } else if height >= 420 { 52 } else { 42 };
-    let y = TOP_BAR + header_h;
+    let top = super::super::screens::top_bar_h(height);
+    let header_h = if height >= 560 {
+        66
+    } else if height >= 420 {
+        52
+    } else if height >= 240 {
+        42
+    } else {
+        22
+    };
+    let y = top + header_h;
     let w = (width - 2 * MARGIN).max(160);
-    let h = (height - FOOTER - y - 8).max(80);
+    let h = (height - FOOTER - y - 4).max(60);
     (MARGIN, y, w, h)
 }
 
@@ -37,22 +47,28 @@ pub fn row_height(height: i32) -> i32 {
         48
     } else if height >= 420 {
         40
-    } else {
+    } else if height >= 240 {
         34
+    } else {
+        28
     }
 }
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
-    let title_y = TOP_BAR + if height >= 560 { 18 } else { 8 };
-    components::screen_header(
-        canvas,
-        MARGIN,
-        title_y,
-        "Settings",
-        "System preferences & tools",
-    );
+    if height < 240 {
+        canvas.text(MARGIN, 28, "Settings", 1, theme::text());
+    } else {
+        let title_y = super::super::screens::top_bar_h(height) + if height >= 560 { 18 } else { 8 };
+        components::screen_header(
+            canvas,
+            MARGIN,
+            title_y,
+            "Settings",
+            "System preferences & tools",
+        );
+    }
 
     let rect = list_rect(width, height);
     let rh = row_height(height);
@@ -124,6 +140,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     if frame.ble_enabled { theme::BLUE } else { theme::text_faint() }
                 }
                 2 => {
+                    let st = crate::drivers::power::status();
+                    let _ = write!(right, "{}% >", st.battery_pct);
+                    if st.charging { theme::BLUE } else { theme::GREEN }
+                }
+                3 => {
                     let _ = write!(
                         right,
                         "UTC{:+} {} >",
@@ -132,15 +153,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     );
                     theme::accent()
                 }
-                3 => {
+                4 => {
                     let _ = write!(right, "{}% >", frame.brightness);
                     theme::AMBER
                 }
-                4 => {
+                5 => {
                     let _ = write!(right, "{} >", if cfg.theme_mode == 0 { "Dark" } else { "Light" });
                     theme::text_dim()
                 }
-                5 => {
+                6 => {
                     let code = match i18n::lang() {
                         i18n::Language::En => "EN",
                         i18n::Language::Vi => "VI",
@@ -149,7 +170,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     let _ = write!(right, "{} >", code);
                     theme::GREEN
                 }
-                6 => {
+                7 => {
                     let _ = write!(right, "{} tasks >", frame.tasks.len());
                     theme::text_dim()
                 }

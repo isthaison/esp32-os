@@ -50,6 +50,7 @@ drv-touch-goodix = []
 drv-touch-ft5x06 = []
 drv-touch-cst816 = []
 drv-camera-p4 = []
+drv-battery-adc = []
 drv-audio-es8311 = []
 drv-audio-es7210 = []
 drv-wifi-s3 = [
@@ -103,6 +104,7 @@ board-lilygo-t-display-s3-touch = [
     "has-display",
     "drv-st7789-i80",
     "drv-touch-cst816",
+    "drv-battery-adc",
     "drv-wifi-s3",
     "drv-ble-s3",
 ]
@@ -113,8 +115,6 @@ board-p4-function-ev = [
     "drv-audio-es8311",
     "drv-audio-es7210",
     "drv-camera-p4",
-    "drv-wifi-s3",
-    "drv-ble-s3",
 ]
 
 # The board currently attached to the development machine.

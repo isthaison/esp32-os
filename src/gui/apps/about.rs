@@ -8,13 +8,32 @@ use crate::kernel::{NAME, VERSION};
 use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, MARGIN};
 use super::super::theme;
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
-    let compact = canvas.height() < 560;
-    let top = TOP_BAR + if compact { 16 } else { 34 };
     let width = canvas.width();
+    let height = canvas.height();
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        let card_h = (height - super::super::screens::FOOTER - top - 4).max(90);
+        let lw = (width - 2 * MARGIN - 8) * 42 / 100;
+        let rx = MARGIN + lw + 8;
+        let rw = width - 2 * MARGIN - lw - 8;
+
+        components::card(canvas, MARGIN, top, lw, card_h, "ESP32-OS", theme::accent(), false);
+        icons::draw_os_logo(canvas, MARGIN + (lw - 42) / 2, top + 28, 42);
+        let version = alloc::format!("v{}", VERSION);
+        canvas.text_center(MARGIN + lw / 2, top + 76, &version, 1, theme::accent());
+        canvas.text_center(MARGIN + lw / 2, top + 92, BOARD.short_name, 1, theme::text_dim());
+
+        components::card(canvas, rx, top, rw, card_h, "BUILD", theme::BLUE, false);
+        build_panel(canvas, rx, top, rw, card_h, frame);
+        return;
+    }
+
+    let compact = height < 560;
+    let top = super::super::screens::top_bar_h(height) + if compact { 16 } else { 34 };
     let logo_sz = if compact { 92 } else { 116 };
 
     icons::draw_os_logo(canvas, MARGIN, top, logo_sz);
@@ -113,8 +132,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     );
 }
 
-fn build_panel(canvas: &mut Canvas, x: i32, y: i32, w: i32, _h: i32, frame: &Frame) {
-    let mut row = y + 42;
+fn build_panel(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
+    let compact = canvas.height() < 240;
+    let step = if compact {
+        16
+    } else if canvas.height() < 560 {
+        22
+    } else {
+        25
+    };
+    let mut row = y + if compact { 30 } else { 42 };
+    let bottom = y + h - 6;
     let target = if cfg!(feature = "chip-esp32p4") {
         "riscv32imafc"
     } else {
@@ -137,17 +165,26 @@ fn build_panel(canvas: &mut Canvas, x: i32, y: i32, w: i32, _h: i32, frame: &Fra
             "RGB565"
         }
     );
-    let step = if canvas.height() < 560 { 22 } else { 25 };
-    components::info_row(canvas, x, w, row, "TARGET", target);
-    row += step;
-    components::info_row(canvas, x, w, row, "PROFILE", profile);
-    row += step;
-    components::info_row(canvas, x, w, row, "HAL", "esp-hal 1.2.3");
-    row += step;
-    components::info_row(canvas, x, w, row, "DISPLAY", disp_buf.as_str());
-    row += step;
-    components::info_row(canvas, x, w, row, "CONSOLE", BOARD.console.as_str());
-    row += step;
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "TARGET", target);
+        row += step;
+    }
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "PROFILE", profile);
+        row += step;
+    }
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "HAL", "esp-hal 1.2.3");
+        row += step;
+    }
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "DISPLAY", disp_buf.as_str());
+        row += step;
+    }
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "CONSOLE", BOARD.console.as_str());
+        row += step;
+    }
 
     let seconds = frame.now_ms / 1000;
     let mut uptime = FmtBuf::<16>::new();
@@ -158,5 +195,7 @@ fn build_panel(canvas: &mut Canvas, x: i32, y: i32, w: i32, _h: i32, frame: &Fra
         (seconds / 60) % 60,
         seconds % 60
     );
-    components::info_row(canvas, x, w, row, "UPTIME", uptime.as_str());
+    if row + 8 <= bottom {
+        components::info_row(canvas, x, w, row, "UPTIME", uptime.as_str());
+    }
 }

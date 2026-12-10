@@ -4,7 +4,7 @@ use super::super::canvas::Canvas;
 use super::super::components::{self, ButtonStyle, TextProps, TextStyle};
 use super::super::i18n::{self, Key, Language};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{in_rect, mark_dirty, show_toast};
 
@@ -12,27 +12,66 @@ pub struct Layout {
     pub rows: [(i32, i32, i32, i32); 3],
 }
 
-pub fn geometry(width: i32, _height: i32) -> Layout {
+pub fn geometry(width: i32, height: i32) -> Layout {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        let avail_h = (height - FOOTER - top - 4).max(70);
+        let avail_w = width - 2 * MARGIN;
+        let gap = 8;
+        let cw = (avail_w - 2 * gap) / 3;
+        return Layout {
+            rows: [
+                (MARGIN, top + 26, cw, avail_h - 32),
+                (MARGIN + cw + gap, top + 26, cw, avail_h - 32),
+                (MARGIN + 2 * (cw + gap), top + 26, cw, avail_h - 32),
+            ],
+        };
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
-    let y0 = title_y + if narrow { 46 } else { 62 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 24 };
+    let y0 = title_y + if narrow { 42 } else { 62 };
     let avail_w = width - 2 * MARGIN;
-    let row_h = if narrow { 64 } else { 72 };
-    let gap = 12;
+    let card_h = (height - FOOTER - 10 - y0).max(150);
+    let gap = 8;
+    let row_h = ((card_h - 46 - 2 * gap) / 3).clamp(36, 72);
 
     Layout {
         rows: [
-            (MARGIN + 14, y0 + 40, avail_w - 28, row_h),
-            (MARGIN + 14, y0 + 40 + row_h + gap, avail_w - 28, row_h),
-            (MARGIN + 14, y0 + 40 + 2 * (row_h + gap), avail_w - 28, row_h),
+            (MARGIN + 14, y0 + 36, avail_w - 28, row_h),
+            (MARGIN + 14, y0 + 36 + row_h + gap, avail_w - 28, row_h),
+            (MARGIN + 14, y0 + 36 + 2 * (row_h + gap), avail_w - 28, row_h),
         ],
     }
 }
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
+    let height = canvas.height();
+    let layout = geometry(width, height);
+    let cur = i18n::lang();
+
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 6;
+        canvas.text(MARGIN, top + 4, i18n::tr(Key::LangHeader), 1, theme::text());
+        let items = [
+            (Language::En, "EN", "English"),
+            (Language::Vi, "VI", "Tieng Viet"),
+            (Language::Zh, "ZH", "中文"),
+        ];
+        for (idx, (lang_val, code, label)) in items.iter().enumerate() {
+            let rect = layout.rows[idx];
+            let active = cur == *lang_val;
+            let pressed = components::is_pressed(frame.press_pos, rect, 4);
+            components::button(canvas, rect, "", ButtonStyle::Toggle(active), pressed);
+            canvas.text_center(rect.0 + rect.2 / 2, rect.1 + 14, code, 2, if active { theme::accent() } else { theme::text() });
+            canvas.text_center(rect.0 + rect.2 / 2, rect.1 + 42, label, 1, theme::text_dim());
+        }
+        return;
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 12 } else { 24 };
     components::screen_header(
         canvas,
         MARGIN,
@@ -42,10 +81,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     );
 
     let avail_w = width - 2 * MARGIN;
-    let y0 = title_y + if narrow { 46 } else { 62 };
-    let card_h = (canvas.height() - FOOTER - 14 - y0).max(240);
-    let layout = geometry(width, canvas.height());
-    let cur = i18n::lang();
+    let y0 = title_y + if narrow { 42 } else { 62 };
+    let card_h = (height - FOOTER - 10 - y0).max(150);
 
     components::card(
         canvas,

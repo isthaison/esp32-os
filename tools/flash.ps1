@@ -12,6 +12,7 @@ param(
     [ValidateSet("auto", "usb", "uart")]
     [string]$Mode = "auto",
     [string]$Board = "s3-lcd-ev-v1-5",
+    [string]$PartitionTable = "",
     [int]$Baud = 921600,
     [switch]$Release,
     [switch]$SkipBuild,
@@ -79,10 +80,21 @@ if (-not $SkipBuild) {
     Write-Host "[1/3] Skipping build (-SkipBuild)." -ForegroundColor Yellow
 }
 
+$partFile = if (-not [string]::IsNullOrWhiteSpace($PartitionTable)) {
+    $PartitionTable
+} else {
+    $candidate = Join-Path $PSScriptRoot "..\partitions\$Board.csv"
+    if (Test-Path $candidate) { (Resolve-Path $candidate).Path } else { "" }
+}
+
 $flashStart = $sw.Elapsed.TotalSeconds
-Write-Host "[2/3] Flashing to $Port @ $Baud baud..." -ForegroundColor Cyan
+$partNote = if ($partFile) { " | part=$(Split-Path $partFile -Leaf)" } else { "" }
+Write-Host "[2/3] Flashing to $Port @ $Baud baud$partNote..." -ForegroundColor Cyan
 $espflash = Join-Path $env:USERPROFILE ".cargo\bin\espflash.exe"
 $flashArgs = @("flash", "--chip", "esp32s3", "--port", $Port, "--baud", "$Baud")
+if ($partFile) {
+    $flashArgs += @("--partition-table", $partFile)
+}
 if ($Monitor) {
     $flashArgs += "--monitor"
 } else {

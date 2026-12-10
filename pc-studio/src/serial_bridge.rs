@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -48,7 +49,7 @@ pub struct DecodedFrame {
     pub rgba: Vec<u8>,
 }
 
-pub fn decode_frame_rgba(line: &str, upscale: usize) -> Result<DecodedFrame, String> {
+pub fn decode_frame_rgba(line: &str, max_dim: usize) -> Result<DecodedFrame, String> {
     let mut parts = line.trim().splitn(4, ' ');
     let tag = parts.next().unwrap_or("");
     if tag != "FRAME565" && tag != "FRAME332" {
@@ -68,8 +69,16 @@ pub fn decode_frame_rgba(line: &str, upscale: usize) -> Result<DecodedFrame, Str
         .decode(b64)
         .map_err(|e| format!("Base64 decode error: {e}"))?;
 
-    let out_w = if upscale > 0 { upscale } else { w };
-    let out_h = if upscale > 0 { upscale } else { h };
+    // Preserve aspect ratio when scaling into max_dim x max_dim box.
+    let (out_w, out_h) = if max_dim > 0 && w > 0 && h > 0 {
+        if w >= h {
+            (max_dim, ((h * max_dim) / w).max(1))
+        } else {
+            (((w * max_dim) / h).max(1), max_dim)
+        }
+    } else {
+        (w, h)
+    };
     let mut rgba = vec![0u8; out_w * out_h * 4];
 
     if tag == "FRAME565" {
@@ -154,33 +163,97 @@ pub fn encode_rgba_png(frame: &DecodedFrame) -> Result<Vec<u8>, String> {
 struct ActiveSerial {
     port_name: String,
     uart_mode: bool,
+    board_label: String,
     port: Box<dyn SerialPort>,
 }
 
+struct MultiSerial {
+    conns: BTreeMap<String, ActiveSerial>,
+    active: Option<String>,
+}
+
+/// Thread-safe multi-board serial connection pool shared between GUI and MCP server.
 #[derive(Clone)]
 pub struct SerialBridge {
-    inner: Arc<Mutex<Option<ActiveSerial>>>,
+    inner: Arc<Mutex<MultiSerial>>,
 }
 
 impl SerialBridge {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(None)),
+            inner: Arc::new(Mutex::new(MultiSerial {
+                conns: BTreeMap::new(),
+                active: None,
+            })),
         }
     }
 
+    /// Return `(active_port_name, uart_mode)` for the currently focused board.
     pub fn connected_info(&self) -> Option<(String, bool)> {
-        let guard = self.inner.lock().unwrap();
-        guard.as_ref().map(|s| (s.port_name.clone(), s.uart_mode))
+        let g = self.inner.lock().unwrap();
+        let key = g.active.as_ref()?;
+        let s = g.conns.get(key)?;
+        Some((s.port_name.clone(), s.uart_mode))
+    }
+
+    /// Return all connected boards as `(port, board_label, uart_mode, is_active)`.
+    pub fn connected_boards(&self) -> Vec<(String, String, bool, bool)> {
+        let g = self.inner.lock().unwrap();
+        g.conns
+            .values()
+            .map(|s| {
+                let is_act = g.active.as_deref() == Some(s.port_name.as_str());
+                (
+                    s.port_name.clone(),
+                    s.board_label.clone(),
+                    s.uart_mode,
+                    is_act,
+                )
+            })
+            .collect()
+    }
+
+    pub fn select_active(&self, port_name: &str) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        if g.conns.contains_key(port_name) {
+            g.active = Some(port_name.to_string());
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn disconnect_port(&self, port_name: &str) {
+        let mut g = self.inner.lock().unwrap();
+        g.conns.remove(port_name);
+        if g.active.as_deref() == Some(port_name) {
+            g.active = g.conns.keys().next().cloned();
+        }
     }
 
     pub fn disconnect(&self) {
-        let mut guard = self.inner.lock().unwrap();
-        *guard = None;
+        let mut g = self.inner.lock().unwrap();
+        if let Some(act) = g.active.clone() {
+            g.conns.remove(&act);
+            g.active = g.conns.keys().next().cloned();
+        }
     }
 
+    pub fn disconnect_all(&self) {
+        let mut g = self.inner.lock().unwrap();
+        g.conns.clear();
+        g.active = None;
+    }
+
+    /// Connect to `port_name` (keeping any other connected boards open) and focus it.
     pub fn connect(&self, port_name: &str) -> Result<String, String> {
-        self.disconnect();
+        {
+            let mut g = self.inner.lock().unwrap();
+            if g.conns.contains_key(port_name) {
+                g.active = Some(port_name.to_string());
+                return Ok(format!("Switched focus to {port_name}"));
+            }
+        }
         let mut sp = serialport::new(port_name, 115_200)
             .timeout(Duration::from_millis(40))
             .open()
@@ -193,21 +266,28 @@ impl SerialBridge {
         std::thread::sleep(Duration::from_millis(180));
         let probe = read_available(&mut *sp);
         let uart_mode = !probe.contains("\"os\":\"esp32-os\"");
+        let board_label = extract_board_name(&probe)
+            .unwrap_or_else(|| if uart_mode { "UART Board".into() } else { "USB Board".into() });
         let mode_str = if uart_mode { "UART" } else { "USB-JTAG" };
-        let mut guard = self.inner.lock().unwrap();
-        *guard = Some(ActiveSerial {
-            port_name: port_name.to_string(),
-            uart_mode,
-            port: sp,
-        });
-        Ok(format!("Connected to {port_name} ({mode_str})"))
+
+        let mut g = self.inner.lock().unwrap();
+        g.conns.insert(
+            port_name.to_string(),
+            ActiveSerial {
+                port_name: port_name.to_string(),
+                uart_mode,
+                board_label: board_label.clone(),
+                port: sp,
+            },
+        );
+        g.active = Some(port_name.to_string());
+        Ok(format!("Connected {port_name} ({board_label}, {mode_str})"))
     }
 
     pub fn send_remote(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
-        let mut guard = self.inner.lock().unwrap();
-        let Some(active) = guard.as_mut() else {
-            return Err("Not connected to any serial port".into());
-        };
+        let mut g = self.inner.lock().unwrap();
+        let key = g.active.clone().ok_or("No active board connected")?;
+        let active = g.conns.get_mut(&key).ok_or("Active board missing")?;
         let wire = if active.uart_mode {
             format!("remote {cmd}\r")
         } else {
@@ -224,10 +304,9 @@ impl SerialBridge {
     }
 
     pub fn send_shell(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
-        let mut guard = self.inner.lock().unwrap();
-        let Some(active) = guard.as_mut() else {
-            return Err("Not connected to any serial port".into());
-        };
+        let mut g = self.inner.lock().unwrap();
+        let key = g.active.clone().ok_or("No active board connected")?;
+        let active = g.conns.get_mut(&key).ok_or("Active board missing")?;
         let wire = format!("{cmd}\r");
         let _ = active.port.clear(serialport::ClearBuffer::Input);
         active
@@ -241,10 +320,9 @@ impl SerialBridge {
 
     pub fn capture_frame(&self) -> Result<DecodedFrame, String> {
         let line = {
-            let mut guard = self.inner.lock().unwrap();
-            let Some(active) = guard.as_mut() else {
-                return Err("Not connected".into());
-            };
+            let mut g = self.inner.lock().unwrap();
+            let key = g.active.clone().ok_or("Not connected")?;
+            let active = g.conns.get_mut(&key).ok_or("Not connected")?;
             let wire = if active.uart_mode {
                 "remote FRAME\r"
             } else {
@@ -285,6 +363,14 @@ impl SerialBridge {
         };
         decode_frame_rgba(&line, 480)
     }
+}
+
+fn extract_board_name(probe: &str) -> Option<String> {
+    let key = "\"board\":\"";
+    let pos = probe.find(key)?;
+    let rest = &probe[pos + key.len()..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
 }
 
 fn read_available(port: &mut dyn SerialPort) -> String {

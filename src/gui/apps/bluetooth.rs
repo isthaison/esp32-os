@@ -5,7 +5,7 @@ use core::fmt::Write;
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
-use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
 use super::super::{STATE, in_rect, show_toast};
 
@@ -15,9 +15,21 @@ pub struct Layout {
     pub scan: (i32, i32, i32, i32),
 }
 
-pub fn geometry(width: i32, _height: i32) -> Layout {
+pub fn geometry(width: i32, height: i32) -> Layout {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 4;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let lw = 112;
+        let bh = ((avail_h - 14) / 3).clamp(24, 32);
+        return Layout {
+            toggle: (MARGIN + 4, top + 4, lw - 8, bh),
+            discoverable: (MARGIN + 4, top + 8 + bh, lw - 8, bh),
+            scan: (MARGIN + 4, top + 12 + 2 * bh, lw - 8, bh),
+        };
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 14 } else { 24 };
     let y0 = title_y + if narrow { 42 } else { 58 };
     let avail_w = width - 2 * MARGIN;
     let btn_y = y0 + if narrow { 56 } else { 66 };
@@ -30,8 +42,16 @@ pub fn geometry(width: i32, _height: i32) -> Layout {
 }
 
 pub fn list_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 4;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let rx = MARGIN + 118;
+        let rw = (width - rx - MARGIN).max(120);
+        return (rx + 6, top + 24, rw - 12, (avail_h - 28).max(40));
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 14 } else { 24 };
     let y0 = title_y + if narrow { 42 } else { 58 };
     let card_h = if narrow { 106 } else { 120 };
     let list_y = y0 + card_h + 12;
@@ -41,14 +61,39 @@ pub fn list_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
 
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
+    let height = canvas.height();
+    let layout = geometry(width, height);
+    if height < 240 {
+        let top = super::super::screens::top_bar_h(height) + 4;
+        let avail_h = (height - FOOTER - top - 4).max(90);
+        let rx = MARGIN + 118;
+        let rw = (width - rx - MARGIN).max(120);
+        components::card(canvas, MARGIN, top, 112, avail_h, "", theme::VIOLET, false);
+        components::card(canvas, rx, top, rw, avail_h, "BLE DEVICES", theme::BLUE, false);
+        components::button(canvas, layout.toggle, if frame.ble_enabled { "BLE: ON" } else { "BLE: OFF" }, ButtonStyle::Toggle(frame.ble_enabled), components::is_pressed(frame.press_pos, layout.toggle, 3));
+        components::button(canvas, layout.discoverable, if frame.ble_discoverable { "DISC: ON" } else { "DISC: OFF" }, ButtonStyle::Toggle(frame.ble_discoverable), components::is_pressed(frame.press_pos, layout.discoverable, 3));
+        components::button(canvas, layout.scan, "SCAN BLE", ButtonStyle::Primary, components::is_pressed(frame.press_pos, layout.scan, 3));
+        let lr = list_rect(width, height);
+        #[cfg(feature = "drv-ble-s3")]
+        {
+            let (devs, count) = crate::drivers::ble_s3::devices();
+            components::scroll_list(canvas, lr, count, 24, 2, frame.ble_scroll, frame.press_pos, |canvas, row_rect, idx, pressed| {
+                let d = &devs[idx];
+                let mut rssi = FmtBuf::<12>::new();
+                let _ = write!(rssi, "{}dB", d.rssi);
+                components::list_row(canvas, row_rect, truncate(d.name_str(), 18), rssi.as_str(), theme::BLUE, pressed);
+            });
+        }
+        return;
+    }
+
     let narrow = width < 640;
-    let title_y = TOP_BAR + if narrow { 14 } else { 24 };
+    let title_y = super::super::screens::top_bar_h(height) + if narrow { 14 } else { 24 };
     components::screen_header(canvas, MARGIN, title_y, "Bluetooth", "BLE & devices");
 
     let avail_w = width - 2 * MARGIN;
     let y0 = title_y + if narrow { 42 } else { 58 };
     let card_h = if narrow { 106 } else { 120 };
-    let layout = geometry(width, canvas.height());
 
     #[cfg(feature = "drv-ble-s3")]
     let ble_ready = crate::drivers::ble_s3::is_ready();

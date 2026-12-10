@@ -146,6 +146,25 @@ impl StudioApp {
         });
     }
 
+    fn connect_all_boards(&mut self) {
+        let targets: Vec<String> = self
+            .ports
+            .iter()
+            .filter(|p| p.kind == "USB" || p.kind == "UART")
+            .map(|p| p.port.clone())
+            .collect();
+        let bridge = self.bridge.clone();
+        let state = self.mcp_state.clone();
+        std::thread::spawn(move || {
+            for port in targets {
+                match bridge.connect(&port) {
+                    Ok(msg) => state.log(msg),
+                    Err(err) => state.log(err),
+                }
+            }
+        });
+    }
+
     fn trigger_frame_capture(&mut self) {
         if self.bridge.connected_info().is_none() {
             return;
@@ -213,7 +232,7 @@ impl StudioApp {
         }
         let prev_port = self.bridge.connected_info().map(|(p, _)| p);
         if do_flash {
-            self.bridge.disconnect();
+            self.bridge.disconnect_port(&self.selected_port);
         }
         let repo_root = self.repo_root.clone();
         let board = self.board.clone();
@@ -265,8 +284,14 @@ impl StudioApp {
                 parts.push("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }".into());
             }
             if do_flash {
+                let part_path = repo_root.join("partitions").join(format!("{board}.csv"));
+                let part_arg = if part_path.exists() {
+                    format!(" --partition-table \"{}\"", part_path.display())
+                } else {
+                    String::new()
+                };
                 parts.push(format!(
-                    "espflash flash --chip {chip} --port {port} --baud {baud} --non-interactive \"{elf}\" 2>&1"
+                    "espflash flash --chip {chip} --port {port} --baud {baud}{part_arg} --non-interactive \"{elf}\" 2>&1"
                 ));
             }
             let ps_cmd = parts.join("; ");
@@ -457,28 +482,73 @@ impl eframe::App for StudioApp {
                     self.refresh_ports();
                 }
 
-                let conn_info = self.bridge.connected_info();
-                if conn_info.is_some() {
-                    if ui.button("Disconnect").clicked() {
-                        self.bridge.disconnect();
-                        self.log("Disconnected.");
-                    }
-                } else if ui.button("Connect").clicked() {
+                if ui.button("Connect").clicked() {
                     self.connect_selected();
+                }
+                if ui.button("Connect All").clicked() {
+                    self.connect_all_boards();
+                }
+
+                let boards = self.bridge.connected_boards();
+                if !boards.is_empty() && ui.button("Disconnect All").clicked() {
+                    self.bridge.disconnect_all();
+                    self.texture = None;
+                    self.log("Disconnected all boards.");
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some((port, uart)) = conn_info {
+                    if let Some((port, uart)) = self.bridge.connected_info() {
                         let mode = if uart { "UART" } else { "USB-JTAG" };
                         ui.label(
-                            RichText::new(format!("Connected: {port} ({mode})"))
-                                .color(Color32::from_rgb(52, 211, 153)),
+                            RichText::new(format!(
+                                "Active: {port} ({mode}) | {} board(s)",
+                                boards.len()
+                            ))
+                            .color(Color32::from_rgb(52, 211, 153)),
                         );
                     } else {
                         ui.label(RichText::new("Disconnected").color(Color32::from_rgb(251, 191, 36)));
                     }
                 });
             });
+
+            // Multi-Board Switcher Bar (switch active board with 1 click)
+            let boards = self.bridge.connected_boards();
+            if !boards.is_empty() {
+                ui.add_space(3.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Boards:").small().color(Color32::from_rgb(148, 163, 184)));
+                    for (port, label, uart, is_active) in boards {
+                        let mode = if uart { "UART" } else { "USB" };
+                        let text = format!("● {port} ({label}, {mode})");
+                        let btn = egui::Button::new(
+                            RichText::new(text).color(if is_active {
+                                Color32::WHITE
+                            } else {
+                                Color32::from_rgb(180, 194, 210)
+                            }),
+                        )
+                        .fill(if is_active {
+                            Color32::from_rgb(14, 96, 89)
+                        } else {
+                            Color32::from_rgb(30, 41, 59)
+                        });
+                        if ui.add(btn).clicked() {
+                            if self.bridge.select_active(&port) {
+                                self.selected_port = port.clone();
+                                self.texture = None;
+                                self.trigger_frame_capture();
+                                self.log(format!("Active board -> {port} ({label})"));
+                            }
+                        }
+                        if ui.small_button("×").on_hover_text(format!("Disconnect {port}")).clicked() {
+                            self.bridge.disconnect_port(&port);
+                            self.texture = None;
+                            self.log(format!("Disconnected {port}."));
+                        }
+                    }
+                });
+            }
         });
 
         // Left panel: Live 480x480 GUI Mirror
@@ -502,10 +572,15 @@ impl eframe::App for StudioApp {
 
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(480.0, 480.0), Sense::click_and_drag());
                 ui.painter().rect_filled(rect, 4.0, Color32::from_rgb(8, 12, 18));
+                let mut img_rect = rect;
                 if let Some(tex) = &self.texture {
+                    let sz = tex.size_vec2();
+                    let scale = (rect.width() / sz.x.max(1.0)).min(rect.height() / sz.y.max(1.0));
+                    let draw_size = sz * scale;
+                    img_rect = egui::Rect::from_center_size(rect.center(), draw_size);
                     ui.painter().image(
                         tex.id(),
-                        rect,
+                        img_rect,
                         egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                         Color32::WHITE,
                     );
@@ -519,16 +594,30 @@ impl eframe::App for StudioApp {
                     );
                 }
 
-                // Mouse click -> TAP, drag -> SWIPE
+                // Mouse click -> TAP, drag -> SWIPE (normalized to active panel dimensions)
+                let map_pt = |p: Pos2| -> (i32, i32) {
+                    let nx = ((p.x - img_rect.left()) / img_rect.width().max(1.0)).clamp(0.0, 1.0);
+                    let ny = ((p.y - img_rect.top()) / img_rect.height().max(1.0)).clamp(0.0, 1.0);
+                    let (pw, ph) = if let Some(tex) = &self.texture {
+                        let s = tex.size_vec2();
+                        if (s.x - s.y).abs() > 20.0 {
+                            (320.0, 170.0)
+                        } else {
+                            (480.0, 480.0)
+                        }
+                    } else {
+                        (480.0, 480.0)
+                    };
+                    ((nx * (pw - 1.0)) as i32, (ny * (ph - 1.0)) as i32)
+                };
+
                 if resp.drag_started() {
                     self.drag_start = resp.interact_pointer_pos();
                 }
                 if resp.drag_stopped() {
                     if let (Some(p0), Some(p1)) = (self.drag_start.take(), resp.interact_pointer_pos()) {
-                        let x0 = (p0.x - rect.left()).clamp(0.0, 479.0) as i32;
-                        let y0 = (p0.y - rect.top()).clamp(0.0, 479.0) as i32;
-                        let x1 = (p1.x - rect.left()).clamp(0.0, 479.0) as i32;
-                        let y1 = (p1.y - rect.top()).clamp(0.0, 479.0) as i32;
+                        let (x0, y0) = map_pt(p0);
+                        let (x1, y1) = map_pt(p1);
                         if (x1 - x0).abs() < 12 && (y1 - y0).abs() < 12 {
                             self.send_remote_async(format!("TAP {x1} {y1}"));
                         } else {
@@ -537,8 +626,7 @@ impl eframe::App for StudioApp {
                     }
                 } else if resp.clicked() {
                     if let Some(p) = resp.interact_pointer_pos() {
-                        let x = (p.x - rect.left()).clamp(0.0, 479.0) as i32;
-                        let y = (p.y - rect.top()).clamp(0.0, 479.0) as i32;
+                        let (x, y) = map_pt(p);
                         self.send_remote_async(format!("TAP {x} {y}"));
                     }
                 }
@@ -760,6 +848,53 @@ fn detect_repo_root() -> PathBuf {
     PathBuf::from(r"e:\git\esp32-os")
 }
 
+fn apply_esp32_os_theme(ctx: &egui::Context) {
+    let mut v = egui::Visuals::dark();
+    let bg = Color32::from_rgb(12, 18, 26);         // #0C121A (esp32-os bg)
+    let chrome = Color32::from_rgb(17, 24, 34);     // #111822 (esp32-os chrome)
+    let surface = Color32::from_rgb(22, 31, 43);    // #161F2B (esp32-os surface)
+    let surface_hi = Color32::from_rgb(30, 42, 58); // #1E2A3A (esp32-os surface_hi)
+    let border = Color32::from_rgb(38, 53, 71);     // #263547 (esp32-os border)
+    let accent = Color32::from_rgb(45, 212, 191);   // #2DD4BF (esp32-os teal)
+    let accent_dark = Color32::from_rgb(14, 96, 89);// #0E6059
+    let text = Color32::from_rgb(230, 237, 243);    // #E6EDF3
+
+    v.panel_fill = bg;
+    v.window_fill = chrome;
+    v.extreme_bg_color = Color32::from_rgb(8, 12, 18);
+    v.faint_bg_color = surface;
+    v.selection.bg_fill = accent_dark;
+    v.selection.stroke = egui::Stroke::new(1.0_f32, accent);
+    v.window_rounding = egui::Rounding::same(12.0);
+    v.window_shadow = egui::epaint::Shadow::NONE;
+    v.popup_shadow = egui::epaint::Shadow::NONE;
+
+    v.widgets.noninteractive.bg_fill = surface;
+    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);
+    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, text);
+    v.widgets.noninteractive.rounding = egui::Rounding::same(8.0);
+
+    v.widgets.inactive.bg_fill = surface_hi;
+    v.widgets.inactive.weak_bg_fill = surface_hi;
+    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, border);
+    v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, text);
+    v.widgets.inactive.rounding = egui::Rounding::same(8.0);
+
+    v.widgets.hovered.bg_fill = accent_dark;
+    v.widgets.hovered.weak_bg_fill = accent_dark;
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, accent);
+    v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.hovered.rounding = egui::Rounding::same(8.0);
+
+    v.widgets.active.bg_fill = accent;
+    v.widgets.active.weak_bg_fill = accent;
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, bg);
+    v.widgets.active.rounding = egui::Rounding::same(8.0);
+
+    ctx.set_visuals(v);
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let repo_root = detect_repo_root();
@@ -787,7 +922,7 @@ fn main() -> eframe::Result<()> {
         "ESP32-OS Studio",
         options,
         Box::new(move |cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            apply_esp32_os_theme(&cc.egui_ctx);
             Ok(Box::new(StudioApp::new(repo_root)))
         }),
     )

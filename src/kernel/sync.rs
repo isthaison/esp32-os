@@ -36,10 +36,12 @@ impl<T> Mutex<T> {
 }
 
 /// A cell that can be written exactly once, useful for late initialisation.
+#[allow(dead_code)]
 pub struct Once<T> {
     inner: Mutex<Option<T>>,
 }
 
+#[allow(dead_code)]
 impl<T> Once<T> {
     pub const fn new() -> Self {
         Self {

@@ -16,6 +16,7 @@
 #![no_std]
 #![no_main]
 #![feature(alloc_error_handler)]
+#![allow(linker_messages)]
 
 extern crate alloc;
 

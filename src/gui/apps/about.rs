@@ -17,17 +17,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let logo_sz = if compact { 92 } else { 116 };
 
-    canvas.round_rect(MARGIN, top, logo_sz, logo_sz, 22, theme::ACCENT);
-    canvas.text(
-        MARGIN + if compact { 22 } else { 30 },
-        top + if compact { 20 } else { 30 },
-        "E",
-        if compact { 6 } else { 7 },
-        theme::CHROME,
-    );
+    icons::draw_os_logo(canvas, MARGIN, top, logo_sz);
 
     let text_x = MARGIN + logo_sz + 24;
-    canvas.text(text_x, top + 2, NAME, if compact { 4 } else { 5 }, theme::TEXT);
+    canvas.text(text_x, top + 2, NAME, if compact { 4 } else { 5 }, theme::text());
     components::text(
         canvas,
         text_x + 2,
@@ -35,7 +28,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         "Bare-metal ESP32 kernel",
         TextProps::new(TextStyle::Muted),
     );
-    icons::draw(canvas, text_x + 2, top + if compact { 54 } else { 72 }, Icon::Chip, 1, theme::ACCENT);
+    icons::draw(canvas, text_x + 2, top + if compact { 54 } else { 72 }, Icon::Chip, 1, theme::accent());
     components::text(
         canvas,
         text_x + 22,
@@ -46,7 +39,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 
     let version = alloc::format!("v{}", VERSION);
     let pill_y = top + if compact { 70 } else { 92 };
-    components::pill_chip(canvas, text_x + 2, pill_y, &version, theme::ACCENT, theme::ACCENT_DARK);
+    components::pill_chip(canvas, text_x + 2, pill_y, &version, theme::accent(), theme::accent_dark());
 
     let cards_y = top + logo_sz + if compact { 16 } else { 30 };
     let cards_h = if compact { 184 } else { 210 };
@@ -94,29 +87,29 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             fy += if compact { 26 } else { 30 };
         }
         if fy + 22 <= cards_y + cards_h - 8 {
-            components::pill_chip(canvas, fx, fy, feature, theme::ACCENT, theme::ACCENT_DARK);
+            components::pill_chip(canvas, fx, fy, feature, theme::accent(), theme::accent_dark());
         }
         fx += pill + 8;
     }
 
     let tip_y = cards_y + cards_h + 12;
     let tip_h = if compact { 46 } else { 58 };
-    canvas.round_rect(MARGIN, tip_y, width - 2 * MARGIN, tip_h, 12, theme::SURFACE);
-    canvas.round_rect_stroke(MARGIN, tip_y, width - 2 * MARGIN, tip_h, 12, theme::BORDER);
-    canvas.round_rect(MARGIN + 16, tip_y + (tip_h - 18) / 2, 6, 18, 3, theme::ACCENT);
+    canvas.round_rect(MARGIN, tip_y, width - 2 * MARGIN, tip_h, 12, theme::surface());
+    canvas.round_rect_stroke(MARGIN, tip_y, width - 2 * MARGIN, tip_h, 12, theme::border());
+    canvas.round_rect(MARGIN + 16, tip_y + (tip_h - 18) / 2, 6, 18, 3, theme::accent());
     canvas.text(
         MARGIN + 34,
         tip_y + if compact { 10 } else { 16 },
         "Swipe L/R to switch screens. Swipe up from bottom for Apps.",
         1,
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
     canvas.text(
         MARGIN + 34,
         tip_y + if compact { 26 } else { 32 },
         "The CONSOLE panel mirrors the serial shell in real time.",
         1,
-        theme::TEXT_FAINT,
+        theme::text_faint(),
     );
 }
 

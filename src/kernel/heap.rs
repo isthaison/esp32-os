@@ -41,23 +41,49 @@ impl HeapMetrics {
 
 pub struct KernelHeap {
     heap: Mutex<RefCell<Heap>>,
+    psram_heap: Mutex<RefCell<Heap>>,
+    psram_range: Mutex<RefCell<(usize, usize, usize)>>,
     metrics: Mutex<RefCell<HeapMetrics>>,
 }
 
 unsafe impl GlobalAlloc for KernelHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         critical_section::with(|cs| {
-            let mut heap = self.heap.borrow(cs).borrow_mut();
-            let ptr = heap
-                .allocate_first_fit(layout)
-                .map(|block| block.as_ptr())
-                .unwrap_or(null_mut());
+            let prefer_psram = layout.size() > 4096;
+            let mut ptr = null_mut();
+            if prefer_psram {
+                ptr = self
+                    .psram_heap
+                    .borrow(cs)
+                    .borrow_mut()
+                    .allocate_first_fit(layout)
+                    .map(|block| block.as_ptr())
+                    .unwrap_or(null_mut());
+            }
+            if ptr.is_null() {
+                ptr = self
+                    .heap
+                    .borrow(cs)
+                    .borrow_mut()
+                    .allocate_first_fit(layout)
+                    .map(|block| block.as_ptr())
+                    .unwrap_or(null_mut());
+            }
+            if ptr.is_null() && !prefer_psram {
+                ptr = self
+                    .psram_heap
+                    .borrow(cs)
+                    .borrow_mut()
+                    .allocate_first_fit(layout)
+                    .map(|block| block.as_ptr())
+                    .unwrap_or(null_mut());
+            }
             let mut m = self.metrics.borrow(cs).borrow_mut();
             if ptr.is_null() {
                 m.oom_count = m.oom_count.saturating_add(1);
             } else {
                 m.allocs = m.allocs.saturating_add(1);
-                let used = heap.used();
+                let used = self.heap.borrow(cs).borrow().used();
                 if used > m.peak_used {
                     m.peak_used = used;
                 }
@@ -69,8 +95,14 @@ unsafe impl GlobalAlloc for KernelHeap {
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: `ptr` was returned by `alloc` with the same `layout`.
         critical_section::with(|cs| unsafe {
-            let ptr = core::ptr::NonNull::new_unchecked(ptr);
-            self.heap.borrow(cs).borrow_mut().deallocate(ptr, layout);
+            let addr = ptr as usize;
+            let (p_start, p_end, _) = *self.psram_range.borrow(cs).borrow();
+            let nn = core::ptr::NonNull::new_unchecked(ptr);
+            if p_end > p_start && addr >= p_start && addr < p_end {
+                self.psram_heap.borrow(cs).borrow_mut().deallocate(nn, layout);
+            } else {
+                self.heap.borrow(cs).borrow_mut().deallocate(nn, layout);
+            }
             let mut m = self.metrics.borrow(cs).borrow_mut();
             m.frees = m.frees.saturating_add(1);
         })
@@ -80,6 +112,8 @@ unsafe impl GlobalAlloc for KernelHeap {
 #[global_allocator]
 pub static ALLOCATOR: KernelHeap = KernelHeap {
     heap: Mutex::new(RefCell::new(Heap::empty())),
+    psram_heap: Mutex::new(RefCell::new(Heap::empty())),
+    psram_range: Mutex::new(RefCell::new((0, 0, 0))),
     metrics: Mutex::new(RefCell::new(HeapMetrics::new())),
 };
 
@@ -229,6 +263,19 @@ pub struct PsramStats {
 
 pub fn register_psram(base: usize, total: usize, used: usize) {
     critical_section::with(|cs| {
+        let heap_start = (base + used + 15) & !15;
+        let heap_end = base + total;
+        let heap_size = heap_end.saturating_sub(heap_start);
+        if heap_size >= 64 * 1024 {
+            unsafe {
+                ALLOCATOR
+                    .psram_heap
+                    .borrow(cs)
+                    .borrow_mut()
+                    .init(heap_start as *mut u8, heap_size);
+            }
+            *ALLOCATOR.psram_range.borrow(cs).borrow_mut() = (heap_start, heap_end, used);
+        }
         ALLOCATOR.metrics.borrow(cs).borrow_mut().psram = Some(PsramStats {
             base,
             total,
@@ -239,7 +286,18 @@ pub fn register_psram(base: usize, total: usize, used: usize) {
 }
 
 pub fn psram_stats() -> Option<PsramStats> {
-    critical_section::with(|cs| ALLOCATOR.metrics.borrow(cs).borrow().psram)
+    critical_section::with(|cs| {
+        let base_stats = ALLOCATOR.metrics.borrow(cs).borrow().psram?;
+        let (_, _, fb_used) = *ALLOCATOR.psram_range.borrow(cs).borrow();
+        let pheap = ALLOCATOR.psram_heap.borrow(cs).borrow();
+        let used = fb_used + pheap.used();
+        Some(PsramStats {
+            base: base_stats.base,
+            total: base_stats.total,
+            used,
+            free: base_stats.total.saturating_sub(used),
+        })
+    })
 }
 
 pub fn stats() -> Stats {

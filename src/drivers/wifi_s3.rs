@@ -10,7 +10,7 @@ use crate::kernel::executor;
 use crate::kernel::sync::Mutex;
 use crate::kernel::time;
 
-pub const MAX_APS: usize = 12;
+pub const MAX_APS: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConnectStatus {
@@ -24,6 +24,7 @@ pub enum ConnectStatus {
 pub struct ApEntry {
     pub ssid: [u8; 32],
     pub ssid_len: u8,
+    pub bssid: [u8; 6],
     pub channel: u8,
     pub rssi: i8,
 }
@@ -33,6 +34,7 @@ impl ApEntry {
         Self {
             ssid: [0; 32],
             ssid_len: 0,
+            bssid: [0; 6],
             channel: 0,
             rssi: 0,
         }
@@ -101,7 +103,7 @@ pub fn is_ready() -> bool {
 }
 
 pub fn is_scanning() -> bool {
-    STATE.with(|s| s.scanning)
+    STATE.with(|s| s.scanning || s.scan_requested)
 }
 
 /// Request an asynchronous Wi-Fi scan. Returns `false` if Wi-Fi is not ready.
@@ -127,8 +129,18 @@ pub fn connected_ssid() -> ([u8; 32], usize) {
     STATE.with(|s| (s.target_ssid, s.target_ssid_len))
 }
 
-/// Request an asynchronous Wi-Fi STA connection with `ssid` and `password`.
+/// Request an asynchronous Wi-Fi STA connection with `ssid` and `password` and save to flash.
 pub fn request_connect(ssid: &str, password: &str) -> bool {
+    if request_connect_no_save(ssid, password) {
+        crate::kernel::config::set_wifi_credentials(ssid, password);
+        true
+    } else {
+        false
+    }
+}
+
+/// Request an asynchronous Wi-Fi STA connection without rewriting flash.
+pub fn request_connect_no_save(ssid: &str, password: &str) -> bool {
     if ssid.is_empty() || ssid.len() > 32 || password.len() > 64 {
         return false;
     }
@@ -226,6 +238,7 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                             let len = bytes.len().min(32);
                             entry.ssid[..len].copy_from_slice(&bytes[..len]);
                             entry.ssid_len = len as u8;
+                            entry.bssid = ap.bssid;
                             entry.channel = ap.channel;
                             entry.rssi = ap.signal_strength;
                             s.aps[count] = entry;

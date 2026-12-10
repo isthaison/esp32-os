@@ -3,7 +3,7 @@
 use core::fmt::Write;
 
 use super::super::canvas::{Canvas, FmtBuf, truncate};
-use super::super::components::{self, ButtonStyle, TextInputProps, TextProps, TextStyle};
+use super::super::components::{self, ButtonStyle, KeyboardEvent, TextInputProps, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
 use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
 use super::super::theme;
@@ -91,8 +91,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     #[cfg(not(feature = "drv-wifi-s3"))]
     let (s3_wifi_ready, conn_status, conn_ssid) = (false, (), ([0u8; 32], 0usize));
 
+    let p = theme::current();
     let (badge, badge_col) = if !frame.wifi_enabled {
-        ("DISABLED", theme::TEXT_DIM)
+        ("DISABLED", p.text_dim)
     } else if cfg!(feature = "chip-esp32p4") {
         ("C6 READY", theme::GREEN)
     } else if s3_wifi_ready {
@@ -125,7 +126,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 let _ = write!(buf, "Failed: {} (tap AP to retry)", target);
             }
             _ => {
-                let _ = write!(buf, "Tap SCAN AP, then tap a network to join");
+                let _ = write!(buf, "Tap SCAN, then tap a network");
             }
         }
         buf
@@ -145,7 +146,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         );
         buf
     };
-    canvas.text(MARGIN + 16, y0 + 36, status_line.as_str(), 1, theme::TEXT_DIM);
+    canvas.text(MARGIN + 16, y0 + 36, status_line.as_str(), 1, p.text_dim);
 
     let t_lbl = if frame.wifi_enabled { "WI-FI: ON" } else { "WI-FI: OFF" };
     components::button(
@@ -162,7 +163,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         ButtonStyle::Primary,
         components::is_pressed(frame.press_pos, layout.scan, 4),
     );
-    icons::draw(canvas, layout.scan.0 + 14, layout.scan.1 + 10, Icon::Search, 1, theme::ACCENT);
+    icons::draw(canvas, layout.scan.0 + 14, layout.scan.1 + 10, Icon::Search, 1, p.accent);
 
     let list_y = layout.list_y;
     let list_h = layout.list_h;
@@ -173,7 +174,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         avail_w,
         list_h,
         "NETWORKS",
-        theme::ACCENT,
+        p.accent,
         false,
     );
     let msg_y = layout.row_y0 + 4;
@@ -221,7 +222,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                                 row_rect,
                                 truncate(ap.ssid_str(), max_ssid),
                                 meta.as_str(),
-                                if active { theme::GREEN } else { theme::ACCENT },
+                                if active { theme::GREEN } else { p.accent },
                                 pressed,
                             );
                             if active {
@@ -261,6 +262,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             }
             s.wifi_enabled
         });
+        crate::kernel::config::set_wifi_enabled(on);
         if on {
             #[cfg(feature = "chip-esp32p4")]
             {
@@ -337,86 +339,21 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     }
 }
 
-fn kb_rows(mode: u8) -> [&'static [&'static str]; 3] {
-    match mode {
-        1 => [
-            &["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
-            &["A", "S", "D", "F", "G", "H", "J", "K", "L"],
-            &["low", "Z", "X", "C", "V", "B", "N", "M", "DEL"],
-        ],
-        2 => [
-            &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
-            &["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"],
-            &["_", "-", "+", "=", "/", ":", ";", "?", ".", ","],
-        ],
-        _ => [
-            &["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-            &["a", "s", "d", "f", "g", "h", "j", "k", "l"],
-            &["CAP", "z", "x", "c", "v", "b", "n", "m", "DEL"],
-        ],
-    }
-}
-
-fn kb_start_y() -> i32 {
-    TOP_BAR + 88
-}
-
-fn kb_key_h(height: i32) -> i32 {
-    ((height - FOOTER - 12 - kb_start_y() - 18) / 4).clamp(40, 56)
-}
-
-fn kb_row_step(height: i32) -> i32 {
-    kb_key_h(height) + 6
-}
-
 fn kb_cancel_rect(width: i32) -> (i32, i32, i32, i32) {
     (width - MARGIN - 76, TOP_BAR + 10, 76, 26)
-}
-
-fn kb_row_key_rect(width: i32, height: i32, row: usize, col: usize, count: usize) -> (i32, i32, i32, i32) {
-    let gap = 4;
-    let avail = width - 2 * MARGIN;
-    let key_w = (avail - gap * (count as i32 - 1)) / count as i32;
-    let total_w = key_w * count as i32 + gap * (count as i32 - 1);
-    let x0 = (width - total_w) / 2;
-    let y = kb_start_y() + row as i32 * kb_row_step(height);
-    (x0 + col as i32 * (key_w + gap), y, key_w, kb_key_h(height))
-}
-
-fn kb_bottom_row(width: i32, height: i32, mode: u8) -> [(i32, i32, i32, i32, &'static str); 4] {
-    let y = kb_start_y() + 3 * kb_row_step(height);
-    let h = kb_key_h(height);
-    let avail = width - 2 * MARGIN;
-    let gap = 6;
-    let w_mode = 76;
-    let w_join = 112;
-    let w_dot = 46;
-    let w_mid = (avail - w_mode - w_join - w_dot - 3 * gap).max(60);
-    let x0 = MARGIN;
-    let x1 = x0 + w_mode + gap;
-    let x2 = x1 + w_mid + gap;
-    let x3 = x2 + w_dot + gap;
-    let mode_lbl = if mode == 2 { "abc" } else { "123" };
-    let mid_lbl = if mode == 2 { "DEL" } else { "SPACE" };
-    let dot_lbl = if mode == 1 { "-" } else { "." };
-    [
-        (x0, y, w_mode, h, mode_lbl),
-        (x1, y, w_mid, h, mid_lbl),
-        (x2, y, w_dot, h, dot_lbl),
-        (x3, y, w_join, h, "JOIN"),
-    ]
 }
 
 fn draw_keyboard(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
+    let p = theme::current();
     let ssid = core::str::from_utf8(&frame.wifi_selected_ssid[..frame.wifi_selected_len])
         .unwrap_or("Network");
 
     let mut hdr = FmtBuf::<40>::new();
     let _ = write!(hdr, "Join: {}", ssid);
-    icons::draw(canvas, MARGIN, TOP_BAR + 13, Icon::Lock, 1, theme::ACCENT);
-    canvas.text(MARGIN + 22, TOP_BAR + 14, hdr.as_str(), 2, theme::TEXT);
+    icons::draw(canvas, MARGIN, TOP_BAR + 13, Icon::Lock, 1, p.accent);
+    canvas.text(MARGIN + 22, TOP_BAR + 14, hdr.as_str(), 2, p.text);
     components::button(
         canvas,
         kb_cancel_rect(width),
@@ -432,7 +369,7 @@ fn draw_keyboard(canvas: &mut Canvas, frame: &Frame) {
         box_rect,
         TextInputProps {
             value: pass,
-            placeholder: "Password (empty = Open)",
+            placeholder: "Password (or type via UART kbd)",
             focused: true,
             masked: false,
             pressed: components::is_pressed(frame.press_pos, box_rect, 2),
@@ -440,68 +377,34 @@ fn draw_keyboard(canvas: &mut Canvas, frame: &Frame) {
         },
     );
 
-    let rows = kb_rows(frame.wifi_kb_mode);
-    for (r_idx, row) in rows.iter().enumerate() {
-        let count = row.len();
-        for (c_idx, label) in row.iter().enumerate() {
-            let rect = kb_row_key_rect(width, height, r_idx, c_idx, count);
-            let style = if *label == "DEL" {
-                ButtonStyle::Danger
-            } else if *label == "CAP" || *label == "low" {
-                ButtonStyle::Primary
-            } else {
-                ButtonStyle::Secondary
-            };
-            components::button(
-                canvas,
-                rect,
-                label,
-                style,
-                components::is_pressed(frame.press_pos, rect, 2),
-            );
-        }
-    }
-
-    for (x, y, w, h, label) in kb_bottom_row(width, height, frame.wifi_kb_mode) {
-        let style = if label == "JOIN" {
-            ButtonStyle::Success
-        } else if label == "DEL" {
-            ButtonStyle::Danger
-        } else {
-            ButtonStyle::Secondary
-        };
-        components::button(
-            canvas,
-            (x, y, w, h),
-            label,
-            style,
-            components::is_pressed(frame.press_pos, (x, y, w, h), 2),
-        );
-    }
+    components::keyboard(
+        canvas,
+        width,
+        TOP_BAR + 88,
+        height - FOOTER - 12,
+        MARGIN,
+        frame.wifi_kb_mode,
+        "JOIN",
+        frame.press_pos,
+    );
 }
 
-fn push_pass_byte(b: u8) {
-    STATE.with(|s| {
-        if s.wifi_pass_len < s.wifi_pass.len() {
-            s.wifi_pass[s.wifi_pass_len] = b;
-            s.wifi_pass_len += 1;
-        }
-    });
-}
-
-fn handle_kb_label(label: &str) {
-    match label {
-        "CAP" => STATE.with(|s| s.wifi_kb_mode = 1),
-        "low" | "abc" => STATE.with(|s| s.wifi_kb_mode = 0),
-        "123" => STATE.with(|s| s.wifi_kb_mode = 2),
-        "DEL" => STATE.with(|s| {
+pub fn on_keyboard_event(ev: KeyboardEvent) {
+    match ev {
+        KeyboardEvent::Mode(m) => STATE.with(|s| s.wifi_kb_mode = m),
+        KeyboardEvent::Backspace => STATE.with(|s| {
             if s.wifi_pass_len > 0 {
                 s.wifi_pass_len -= 1;
                 s.wifi_pass[s.wifi_pass_len] = 0;
             }
         }),
-        "SPACE" => push_pass_byte(b' '),
-        "JOIN" => {
+        KeyboardEvent::Char(b) => STATE.with(|s| {
+            if s.wifi_pass_len < s.wifi_pass.len() {
+                s.wifi_pass[s.wifi_pass_len] = b;
+                s.wifi_pass_len += 1;
+            }
+        }),
+        KeyboardEvent::Submit => {
             let (ssid_buf, slen, pass_buf, plen) = STATE.with(|s| {
                 s.wifi_kb_open = false;
                 (
@@ -527,11 +430,6 @@ fn handle_kb_label(label: &str) {
                 show_toast("No S3 Wi-Fi driver");
             }
         }
-        other => {
-            if let Some(&b) = other.as_bytes().first() {
-                push_pass_byte(b);
-            }
-        }
     }
 }
 
@@ -541,21 +439,16 @@ fn kb_touch(x: i32, y: i32, width: i32, height: i32, mode: u8) {
         return;
     }
 
-    for (r_idx, row) in kb_rows(mode).iter().enumerate() {
-        let count = row.len();
-        for (c_idx, label) in row.iter().enumerate() {
-            let rect = kb_row_key_rect(width, height, r_idx, c_idx, count);
-            if in_rect(x, y, rect) {
-                handle_kb_label(label);
-                return;
-            }
-        }
-    }
-
-    for (kx, ky, kw, kh, label) in kb_bottom_row(width, height, mode) {
-        if in_rect(x, y, (kx, ky, kw, kh)) {
-            handle_kb_label(label);
-            return;
-        }
+    if let Some(ev) = components::keyboard_touch(
+        x,
+        y,
+        width,
+        TOP_BAR + 88,
+        height - FOOTER - 12,
+        MARGIN,
+        mode,
+        "JOIN",
+    ) {
+        on_keyboard_event(ev);
     }
 }

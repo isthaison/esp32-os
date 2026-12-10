@@ -14,9 +14,11 @@ use super::super::theme;
 use super::super::{STATE, in_rect, show_toast};
 
 pub struct Layout {
+    pub vol_slider: (i32, i32, i32, i32),
     pub vol_down: (i32, i32, i32, i32),
     pub vol_up: (i32, i32, i32, i32),
     pub beep: (i32, i32, i32, i32),
+    pub bright_slider: (i32, i32, i32, i32),
     pub bright_down: (i32, i32, i32, i32),
     pub bright_up: (i32, i32, i32, i32),
     pub clear_log: (i32, i32, i32, i32),
@@ -36,11 +38,14 @@ pub fn geometry(width: i32, _height: i32) -> Layout {
     let bright_btn_y = sys_y + if narrow { 54 } else { 62 };
     let sys_btn_y = bright_btn_y + 42;
     let sys_btn_w = (avail_w - 36) / 2;
+    let slider_w = avail_w - 52;
 
     Layout {
+        vol_slider: (MARGIN + 36, y0 + 34, slider_w, 20),
         vol_down: (MARGIN + 14, btn_y, btn_w, btn_h),
         vol_up: (MARGIN + 14 + btn_w + 10, btn_y, btn_w, btn_h),
         beep: (MARGIN + 14 + 2 * (btn_w + 10), btn_y, btn_w, btn_h),
+        bright_slider: (MARGIN + 36, sys_y + 32, slider_w, 20),
         bright_down: (MARGIN + 14, bright_btn_y, sys_btn_w, btn_h),
         bright_up: (MARGIN + 14 + sys_btn_w + 10, bright_btn_y, sys_btn_w, btn_h),
         clear_log: (MARGIN + 14, sys_btn_y, sys_btn_w, btn_h),
@@ -77,9 +82,16 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         }
     }
     let vol_pct = frame.audio_vol.unwrap_or(0);
-    let bar_w = avail_w - 52;
     icons::draw(canvas, MARGIN + 14, y0 + 36, Icon::Volume, 1, theme::BLUE);
-    components::progress_bar(canvas, MARGIN + 36, y0 + 40, bar_w, 10, vol_pct, theme::BLUE);
+    components::slider(
+        canvas,
+        layout.vol_slider,
+        vol_pct as u32,
+        0,
+        100,
+        theme::BLUE,
+        components::is_pressed(frame.press_pos, layout.vol_slider, 10),
+    );
 
     components::button(
         canvas,
@@ -102,7 +114,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         ButtonStyle::Primary,
         components::is_pressed(frame.press_pos, layout.beep, 4),
     );
-    icons::draw(canvas, layout.beep.0 + 10, layout.beep.1 + 9, Icon::Bell, 1, theme::ACCENT);
+    icons::draw(canvas, layout.beep.0 + 10, layout.beep.1 + 9, Icon::Bell, 1, theme::accent());
 
     let sys_y = y0 + audio_h + 10;
     let sys_h = canvas.height() - FOOTER - 12 - sys_y;
@@ -120,7 +132,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let _ = write!(bri_str, "BRIGHT {}%", frame.brightness);
     canvas.text_right(MARGIN + avail_w - 16, sys_y + 14, bri_str.as_str(), 1, theme::AMBER);
     icons::draw(canvas, MARGIN + 14, sys_y + 34, Icon::Brightness, 1, theme::AMBER);
-    components::progress_bar(canvas, MARGIN + 36, sys_y + 38, bar_w, 8, frame.brightness, theme::AMBER);
+    components::slider(
+        canvas,
+        layout.bright_slider,
+        frame.brightness as u32,
+        10,
+        100,
+        theme::AMBER,
+        components::is_pressed(frame.press_pos, layout.bright_slider, 10),
+    );
 
     components::button(
         canvas,
@@ -144,7 +164,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         ButtonStyle::Secondary,
         components::is_pressed(frame.press_pos, layout.clear_log, 4),
     );
-    icons::draw(canvas, layout.clear_log.0 + 12, layout.clear_log.1 + 9, Icon::Trash, 1, theme::TEXT_DIM);
+    icons::draw(canvas, layout.clear_log.0 + 12, layout.clear_log.1 + 9, Icon::Trash, 1, theme::text_dim());
     let reboot_lbl = if frame.reboot_armed {
         "CONFIRM"
     } else {
@@ -167,23 +187,44 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         layout.reboot.1 + 9,
         Icon::Power,
         1,
-        if frame.reboot_armed { theme::CHROME } else { theme::RED },
+        if frame.reboot_armed { theme::chrome() } else { theme::RED },
     );
 
     let info_y = layout.clear_log.1 + layout.clear_log.3 + 16;
     if info_y + 24 < sys_y + sys_h {
-        canvas.text(MARGIN + 16, info_y, "BOARD", 1, theme::TEXT_FAINT);
-        canvas.text_right(MARGIN + avail_w - 16, info_y, BOARD.name, 1, theme::TEXT_DIM);
+        canvas.text(MARGIN + 16, info_y, "BOARD", 1, theme::text_faint());
+        canvas.text_right(MARGIN + avail_w - 16, info_y, BOARD.name, 1, theme::text_dim());
         if info_y + 38 < sys_y + sys_h {
-            canvas.text(MARGIN + 16, info_y + 18, "MEMORY", 1, theme::TEXT_FAINT);
+            canvas.text(MARGIN + 16, info_y + 18, "MEMORY", 1, theme::text_faint());
             let mut mem = FmtBuf::<32>::new();
             let _ = write!(mem, "{} MiB Flash | {} MiB PSRAM", BOARD.flash_mb, BOARD.psram_mb);
-            canvas.text_right(MARGIN + avail_w - 16, info_y + 18, mem.as_str(), 1, theme::TEXT_DIM);
+            canvas.text_right(MARGIN + avail_w - 16, info_y + 18, mem.as_str(), 1, theme::text_dim());
         }
     }
 }
 
+pub fn on_slider(x: i32, y: i32, width: i32, height: i32) -> bool {
+    let layout = geometry(width, height);
+    if components::slider_hit(x, y, layout.vol_slider) {
+        #[cfg(feature = "drv-audio-es8311")]
+        {
+            let val = components::slider_value(x, layout.vol_slider, 0, 100) as u8;
+            let _ = crate::drivers::audio::set_volume(val);
+        }
+        return true;
+    }
+    if components::slider_hit(x, y, layout.bright_slider) {
+        let val = components::slider_value(x, layout.bright_slider, 10, 100) as u8;
+        super::super::set_brightness(val);
+        return true;
+    }
+    false
+}
+
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
+    if on_slider(x, y, width, height) {
+        return;
+    }
     let layout = geometry(width, height);
     if in_rect(x, y, layout.vol_down) {
         #[cfg(feature = "drv-audio-es8311")]

@@ -4,6 +4,7 @@ use super::canvas::Canvas;
 use super::theme::Color;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Icon {
     Dashboard,
     Tasks,
@@ -22,6 +23,9 @@ pub enum Icon {
     Trash,
     Bell,
     Check,
+    OsLogo,
+    Map,
+    Globe,
 }
 
 impl Icon {
@@ -333,6 +337,60 @@ impl Icon {
                 0b0000_0000_0000_0000,
                 0b0000_0000_0000_0000,
             ],
+            Icon::OsLogo => &[
+                0b0000_0100_1001_0000,
+                0b0000_0100_1001_0000,
+                0b0011_1111_1111_1100,
+                0b0010_0000_0000_0100,
+                0b1110_0111_1110_0111,
+                0b0010_0110_0000_0100,
+                0b0010_0110_0000_0100,
+                0b1110_0111_1100_0111,
+                0b0010_0110_0000_0100,
+                0b0010_0110_0000_0100,
+                0b1110_0111_1110_0111,
+                0b0010_0000_0000_0100,
+                0b0011_1111_1111_1100,
+                0b0000_0100_1001_0000,
+                0b0000_0100_1001_0000,
+                0b0000_0000_0000_0000,
+            ],
+            Icon::Map => &[
+                0b0000_0000_0000_0000,
+                0b0000_0111_1110_0000,
+                0b0000_1111_1111_0000,
+                0b0001_1100_0111_1000,
+                0b0001_1000_0011_1000,
+                0b0001_1000_0011_1000,
+                0b0001_1100_0111_1000,
+                0b0000_1111_1111_0000,
+                0b0000_0111_1110_0000,
+                0b0000_0011_1100_0000,
+                0b0000_0001_1000_0000,
+                0b0011_1000_0001_1100,
+                0b0110_0111_1110_0110,
+                0b1100_0000_0000_0011,
+                0b1111_1111_1111_1111,
+                0b0000_0000_0000_0000,
+            ],
+            Icon::Globe => &[
+                0b0000_0000_0000_0000,
+                0b0000_0111_1110_0000,
+                0b0001_1001_1001_1000,
+                0b0010_0101_1010_0100,
+                0b0100_1001_1001_0010,
+                0b0111_1111_1111_1110,
+                0b1000_1001_1001_0001,
+                0b1000_1001_1001_0001,
+                0b1000_1001_1001_0001,
+                0b0111_1111_1111_1110,
+                0b0100_1001_1001_0010,
+                0b0010_0101_1010_0100,
+                0b0001_1001_1001_1000,
+                0b0000_0111_1110_0000,
+                0b0000_0000_0000_0000,
+                0b0000_0000_0000_0000,
+            ],
         }
     }
 }
@@ -367,4 +425,58 @@ pub fn badge(canvas: &mut Canvas, x: i32, y: i32, size: i32, icon: Icon, fg: Col
     let ix = x + (size - icon_sz) / 2;
     let iy = y + (size - icon_sz) / 2;
     draw(canvas, ix, iy, icon, scale, fg);
+}
+
+/// Draw the scalable ESP32-OS brand logo icon (rounded accent tile with chip pins & stylized E-core).
+pub fn draw_os_logo(canvas: &mut Canvas, x: i32, y: i32, size: i32) {
+    let fg = super::theme::chrome();
+    let accent = super::theme::accent();
+    let accent_dark = super::theme::accent_dark();
+    let radius = (size / 4).max(6);
+
+    canvas.round_rect(x, y, size, size, radius, accent);
+    canvas.round_rect_stroke(x, y, size, size, radius, accent_dark);
+
+    // Chip package body centered inside the badge.
+    let die = (size * 56 / 100).max(16);
+    let dx = x + (size - die) / 2;
+    let dy = y + (size - die) / 2;
+    let die_r = (die / 6).max(3);
+
+    // 3 pins on each of the 4 sides.
+    let pin_len = (size * 10 / 100).max(2);
+    let pin_th = (size / 18).max(2);
+    for i in 0..3 {
+        let offset = die * (i + 1) / 4 - pin_th / 2;
+        canvas.fill_rect(dx + offset, dy - pin_len, pin_th, pin_len, fg);
+        canvas.fill_rect(dx + offset, dy + die, pin_th, pin_len, fg);
+        canvas.fill_rect(dx - pin_len, dy + offset, pin_len, pin_th, fg);
+        canvas.fill_rect(dx + die, dy + offset, pin_len, pin_th, fg);
+    }
+
+    canvas.round_rect(dx, dy, die, die, die_r, fg);
+
+    // Stylized 3-bar 'E' circuit trace inside the chip die.
+    let pad = (die * 22 / 100).max(3);
+    let bar_th = (die * 14 / 100).max(2);
+    let inner_w = (die - 2 * pad).max(6);
+    let inner_h = (die - 2 * pad).max(6);
+    let ex = dx + pad;
+    let ey = dy + pad;
+
+    // Vertical spine + top, middle, bottom bars.
+    canvas.fill_rect(ex, ey, bar_th, inner_h, accent);
+    canvas.fill_rect(ex, ey, inner_w, bar_th, accent);
+    canvas.fill_rect(ex, ey + (inner_h - bar_th) / 2, inner_w * 4 / 5, bar_th, accent);
+    canvas.fill_rect(ex, ey + inner_h - bar_th, inner_w, bar_th, accent);
+
+    // Core node dot at the tip of the middle trace.
+    let dot = (bar_th + 2).min(die / 5);
+    canvas.fill_rect(
+        ex + inner_w - dot,
+        ey + (inner_h - dot) / 2,
+        dot,
+        dot,
+        accent_dark,
+    );
 }

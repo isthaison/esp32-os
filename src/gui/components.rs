@@ -81,7 +81,7 @@ pub fn button(
     canvas.text_center(x + w / 2 + dy, y + (h - 8) / 2 + dy, label, 1, fg);
 }
 
-/// Surface card with drop shadow and `onpress` border & surface highlight.
+/// Flat surface card with `onpress` border & surface highlight (no drop shadow).
 pub fn card(
     canvas: &mut Canvas,
     x: i32,
@@ -93,7 +93,6 @@ pub fn card(
     pressed: bool,
 ) {
     let p = theme::current();
-    canvas.round_rect(x, y + 3, w, h, 14, p.shadow);
     canvas.round_rect(
         x,
         y,
@@ -108,6 +107,7 @@ pub fn card(
 }
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub enum TextStyle {
     Title,
     Body,
@@ -120,6 +120,7 @@ pub enum TextStyle {
 }
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub enum TextAlign {
     Left,
     Center,
@@ -223,6 +224,62 @@ pub fn progress_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, pct: u8
         let fill_w = (w * pct.min(100) as i32 / 100).max(h.min(w));
         canvas.round_rect(x, y, fill_w, h, h / 2, color);
     }
+}
+
+/// Interactive flat horizontal slider with track, filled bar and thumb knob.
+pub fn slider(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    value: u32,
+    min: u32,
+    max: u32,
+    accent: Color,
+    active: bool,
+) {
+    let (x, y, w, h) = rect;
+    let p = theme::current();
+    let track_h = 8;
+    let track_y = y + (h - track_h) / 2;
+    let knob_d = 18.min(h.max(14));
+    let usable = (w - knob_d).max(1);
+    let span = max.saturating_sub(min).max(1);
+    let clamped = value.clamp(min, max) - min;
+    let knob_x = x + (clamped as i64 * usable as i64 / span as i64) as i32;
+    let knob_y = y + (h - knob_d) / 2;
+
+    canvas.round_rect(x, track_y, w, track_h, track_h / 2, p.surface_hi);
+    let fill_w = (knob_x - x + knob_d / 2).clamp(track_h, w);
+    canvas.round_rect(x, track_y, fill_w, track_h, track_h / 2, accent);
+
+    canvas.round_rect(knob_x, knob_y, knob_d, knob_d, knob_d / 2, p.chrome);
+    canvas.round_rect_stroke(
+        knob_x,
+        knob_y,
+        knob_d,
+        knob_d,
+        knob_d / 2,
+        if active { p.text } else { accent },
+    );
+}
+
+/// Map a touch X coordinate inside `rect` to `[min, max]`.
+pub fn slider_value(x: i32, rect: (i32, i32, i32, i32), min: u32, max: u32) -> u32 {
+    let (rx, _, rw, _) = rect;
+    let knob_d = 18;
+    let usable = (rw - knob_d).max(1);
+    let rel = (x - (rx + knob_d / 2)).clamp(0, usable) as u32;
+    let span = max.saturating_sub(min);
+    min + (rel * span + usable as u32 / 2) / usable as u32
+}
+
+/// Hit-test a slider rect with generous vertical touch margin.
+pub fn slider_hit(x: i32, y: i32, rect: (i32, i32, i32, i32)) -> bool {
+    const PAD_X: i32 = 8;
+    const PAD_Y: i32 = 10;
+    x >= rect.0 - PAD_X
+        && x < rect.0 + rect.2 + PAD_X
+        && y >= rect.1 - PAD_Y
+        && y < rect.1 + rect.3 + PAD_Y
 }
 
 /// Key-value row inside a card.

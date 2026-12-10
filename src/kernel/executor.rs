@@ -104,6 +104,7 @@ impl Executor {
         killed
     }
 
+    #[allow(dead_code)]
     pub fn total(&self) -> usize {
         self.tasks.with(|tasks| tasks.len())
     }

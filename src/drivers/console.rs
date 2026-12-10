@@ -166,6 +166,25 @@ pub fn flush() {
     });
 }
 
+/// Write a large string reliably over the serial port (draining the TX ring buffer as needed).
+pub fn write_str_blocking(s: &str) {
+    for chunk in s.as_bytes().chunks(256) {
+        while has_pending() {
+            flush();
+        }
+        CONSOLE.with(|slot| {
+            if let Some(console) = slot {
+                for &b in chunk {
+                    console.push(b);
+                }
+            }
+        });
+    }
+    while has_pending() {
+        flush();
+    }
+}
+
 /// True if there is still output waiting to be transmitted.
 pub fn has_pending() -> bool {
     CONSOLE.with(|slot| {

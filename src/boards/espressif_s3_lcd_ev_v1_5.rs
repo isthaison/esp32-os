@@ -4,7 +4,7 @@
 //! Sub-board 3 (800x480 ST7262 + GT1151 @ 0x14), plus TCA9554 and ES8311 audio.
 
 use alloc::boxed::Box;
-use esp_hal::peripherals::{DMA_CH0, DMA_CH1, FROM_CPU_INTR0, I2C0, I2S0, LCD_CAM, PSRAM, TIMG1, WIFI};
+use esp_hal::peripherals::{BT, DMA_CH0, DMA_CH1, FROM_CPU_INTR0, I2C0, I2S0, LCD_CAM, PSRAM, TIMG1, USB_DEVICE, WIFI};
 
 use crate::drivers;
 use crate::gui;
@@ -58,6 +58,24 @@ pub const BOARD: Board = Board {
 };
 
 pub fn bring_up_board(flush_console: fn()) {
+    let cfg = crate::kernel::config::load();
+    gui::theme::set_mode(if cfg.theme_mode != 0 {
+        gui::theme::ThemeMode::Light
+    } else {
+        gui::theme::ThemeMode::Dark
+    });
+    gui::theme::set_accent(match cfg.accent {
+        1 => gui::theme::AccentPreset::Blue,
+        2 => gui::theme::AccentPreset::Violet,
+        3 => gui::theme::AccentPreset::Green,
+        4 => gui::theme::AccentPreset::Amber,
+        _ => gui::theme::AccentPreset::Teal,
+    });
+    gui::i18n::set_lang(match cfg.lang {
+        1 => gui::i18n::Language::Vi,
+        2 => gui::i18n::Language::Zh,
+        _ => gui::i18n::Language::En,
+    });
     let mut touch: Option<Box<dyn drivers::TouchDevice>> = None;
     let mut use_gc9503_480x480 = false;
 
@@ -174,9 +192,40 @@ pub fn bring_up_board(flush_console: fn()) {
         unsafe { FROM_CPU_INTR0::steal() },
         unsafe { WIFI::steal() },
     ) {
-        Ok(()) => kprintln!("wifi: ESP32-S3 radio STA ready"),
+        Ok(()) => {
+            kprintln!("wifi: ESP32-S3 radio STA ready");
+            if let Err(reason) = drivers::net_s3::init() {
+                kprintln!("net: unavailable ({})", reason);
+            } else {
+                kprintln!("net: smoltcp DHCP/DNS/TCP ready");
+            }
+            if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && cfg.wifi_ssid_len > 0 {
+                let ssid = cfg.ssid_str();
+                let pass = cfg.pass_str();
+                if !ssid.is_empty() && drivers::wifi_s3::request_connect_no_save(ssid, pass) {
+                    kprintln!("wifi: auto-connecting to '{}'...", ssid);
+                }
+            }
+        }
         Err(reason) => kprintln!("wifi: unavailable ({})", reason),
     }
+
+    #[cfg(feature = "drv-ble-s3")]
+    match drivers::ble_s3::init(unsafe { BT::steal() }) {
+        Ok(()) => {
+            drivers::ble_s3::set_enabled(cfg.ble_enabled != 0);
+            drivers::ble_s3::set_discoverable(cfg.ble_discoverable != 0);
+            kprintln!(
+                "ble: ESP32-S3 BLE HCI ready (on={}, disc={})",
+                cfg.ble_enabled != 0,
+                cfg.ble_discoverable != 0
+            );
+        }
+        Err(reason) => kprintln!("ble: unavailable ({})", reason),
+    }
+
+    drivers::usb_remote::init(unsafe { USB_DEVICE::steal() });
+    kprintln!("usb: USB-Serial-JTAG remote control ready");
 
     flush_console();
 }

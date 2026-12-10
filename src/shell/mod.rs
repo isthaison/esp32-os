@@ -174,10 +174,15 @@ fn execute(line: &str) {
         "uptime" => cmd_uptime(),
         "time" => cmd_time(args),
         "ui" => cmd_ui(args),
+        "kbd" => cmd_kbd(args),
         "i2c" => cmd_i2c(args),
         "audio" => cmd_audio(args),
         "c6" => cmd_c6(args),
         "wifi" => cmd_wifi(args),
+        "net" => cmd_net(args),
+        "config" => cmd_config(args),
+        "remote" => cmd_remote(args),
+        "lang" => cmd_lang(args),
         "ble" | "bt" => cmd_ble(args),
         "echo" => console::print_fmt(format_args!(
             "{}\r\n",
@@ -210,7 +215,8 @@ fn cmd_help() {
          \x20 sleep <ms>        spawn a task that sleeps, then prints\r\n\
          \x20 demo [n] [ms]     spawn n counter tasks (default 3, 1000 ms)\r\n\
          \x20 kill <id>         stop a task\r\n\
-         \x20 ui [screen]      show the GUI: status|on|off|next|1-5\r\n\
+         \x20 ui [screen]      show the GUI: status|on|off|next|1-8\r\n\
+         \x20 kbd <cmd|text>   external keyboard input: <text>|bs|enter|esc\r\n\
          \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
          \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset\r\n\
          \x20 wifi <cmd>        Wi-Fi via C6: status|init|mac|scan|connect|disconnect\r\n\
@@ -839,6 +845,126 @@ fn cmd_wifi(_args: &[&str]) {
     console::print_fmt(format_args!("wifi: not implemented on this board yet\r\n"));
 }
 
+fn cmd_lang(args: &[&str]) {
+    #[cfg(feature = "has-display")]
+    {
+        use crate::gui::i18n::{self, Language};
+        match args.get(1).copied() {
+            Some("en") => {
+                i18n::set_lang(Language::En);
+                crate::kernel::config::set_lang(0);
+                crate::gui::mark_dirty();
+                console::print_fmt(format_args!("lang: English\r\n"));
+            }
+            Some("vi") => {
+                i18n::set_lang(Language::Vi);
+                crate::kernel::config::set_lang(1);
+                crate::gui::mark_dirty();
+                console::print_fmt(format_args!("lang: Tiếng Việt\r\n"));
+            }
+            Some("zh") => {
+                i18n::set_lang(Language::Zh);
+                crate::kernel::config::set_lang(2);
+                crate::gui::mark_dirty();
+                console::print_fmt(format_args!("lang: 中文\r\n"));
+            }
+            _ => console::print_fmt(format_args!(
+                "lang: {:?} (usage: lang en|vi|zh)\r\n",
+                i18n::lang() as u8
+            )),
+        }
+    }
+    #[cfg(not(feature = "has-display"))]
+    {
+        let _ = args;
+        console::print_fmt(format_args!("lang: no display\r\n"));
+    }
+}
+
+fn cmd_remote(args: &[&str]) {
+    #[cfg(feature = "chip-esp32s3")]
+    {
+        if args.len() <= 1 || args.get(1).copied() == Some("info") {
+            let (ready, rx) = crate::drivers::usb_remote::stats();
+            console::print_fmt(format_args!(
+                "remote: usb_jtag={} rx_cmds={} (usage: remote <PING|STATE|SCREEN|TAP|SWIPE|BRI|VOL|THEME|BEEP>)\r\n",
+                ready, rx
+            ));
+            return;
+        }
+        let line = args[1..].join(" ");
+        let resp = crate::drivers::usb_remote::handle_command(&line);
+        console::write_str_blocking(&resp);
+        console::write_str_blocking("\r\n");
+    }
+    #[cfg(not(feature = "chip-esp32s3"))]
+    {
+        let _ = args;
+        console::print_fmt(format_args!("remote: not implemented on this chip yet\r\n"));
+    }
+}
+
+fn cmd_config(args: &[&str]) {
+    if args.get(1).copied() == Some("reset") {
+        crate::kernel::config::reset();
+        console::print_fmt(format_args!("config: reset to defaults\r\n"));
+        return;
+    }
+    let c = crate::kernel::config::current();
+    let ssid = if c.wifi_ssid_len > 0 { c.ssid_str() } else { "<none>" };
+    console::print_fmt(format_args!(
+        "config: wifi={} auto={} ssid='{}' | ble={} disc={} | theme={} accent={} bri={}%\r\n",
+        c.wifi_enabled != 0,
+        c.wifi_auto != 0,
+        ssid,
+        c.ble_enabled != 0,
+        c.ble_discoverable != 0,
+        c.theme_mode,
+        c.accent,
+        c.brightness
+    ));
+}
+
+#[cfg(feature = "drv-wifi-s3")]
+fn cmd_net(args: &[&str]) {
+    use crate::drivers::net_s3::{self, HttpStatus};
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => match net_s3::ip_addr() {
+            Some(ip) => console::print_fmt(format_args!(
+                "net: online IP {}.{}.{}.{}\r\n",
+                ip[0], ip[1], ip[2], ip[3]
+            )),
+            None => console::print_fmt(format_args!("net: offline (no DHCP IP)\r\n")),
+        },
+        "get" => {
+            let host = args.get(2).copied().unwrap_or("router.project-osrm.org");
+            let path = args.get(3).copied().unwrap_or("/route/v1/driving/106.6980,10.7725;106.7218,10.7950?overview=false");
+            if net_s3::request_http_get(host, 80, path) {
+                console::print_fmt(format_args!("net: fetching http://{}{}\r\n", host, path));
+            } else {
+                console::print_fmt(format_args!("net: offline or busy\r\n"));
+            }
+        }
+        "resp" => match net_s3::http_status() {
+            HttpStatus::Idle => console::print_fmt(format_args!("net: idle\r\n")),
+            HttpStatus::Busy => console::print_fmt(format_args!("net: busy...\r\n")),
+            HttpStatus::Error => console::print_fmt(format_args!("net: error ({})\r\n", net_s3::http_error())),
+            HttpStatus::Done => {
+                let body = net_s3::take_http_body();
+                let preview = core::str::from_utf8(&body[..body.len().min(320)]).unwrap_or("<binary>");
+                console::print_fmt(format_args!("net: {} bytes\r\n{}\r\n", body.len(), preview));
+            }
+        },
+        _ => console::print_fmt(format_args!("usage: net [status|get <host> <path>|resp]\r\n")),
+    }
+}
+
+#[cfg(not(feature = "drv-wifi-s3"))]
+fn cmd_net(_args: &[&str]) {
+    console::print_fmt(format_args!("net: not implemented on this board yet\r\n"));
+}
+
 #[cfg(feature = "chip-esp32p4")]
 fn cmd_ble(args: &[&str]) {
     use crate::drivers::{ble, c6_link};
@@ -889,7 +1015,91 @@ fn cmd_ble(args: &[&str]) {
     }
 }
 
-#[cfg(not(feature = "chip-esp32p4"))]
+#[cfg(feature = "drv-ble-s3")]
+fn cmd_ble(args: &[&str]) {
+    use crate::drivers::ble_s3;
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => console::print_fmt(format_args!(
+            "ble: ready={} enabled={} scanning={} disc={}\r\n",
+            ble_s3::is_ready(),
+            ble_s3::is_enabled(),
+            ble_s3::is_scanning(),
+            ble_s3::is_discoverable()
+        )),
+        "addr" => {
+            let a = ble_s3::bd_addr();
+            console::print_fmt(format_args!(
+                "ble: BD_ADDR {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\r\n",
+                a[0], a[1], a[2], a[3], a[4], a[5]
+            ));
+        }
+        "scan" => {
+            if ble_s3::request_scan() {
+                console::print_fmt(format_args!("ble: scan started (run 'ble list' after ~2.5s)\r\n"));
+            } else {
+                console::print_fmt(format_args!("ble: driver not ready\r\n"));
+            }
+        }
+        "list" => {
+            let (devs, count) = ble_s3::devices();
+            console::print_fmt(format_args!("ble: {} devices found\r\n", count));
+            for d in devs[..count].iter() {
+                console::print_fmt(format_args!(
+                    "  {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | {:4} dBm | {}\r\n",
+                    d.addr[0],
+                    d.addr[1],
+                    d.addr[2],
+                    d.addr[3],
+                    d.addr[4],
+                    d.addr[5],
+                    d.rssi,
+                    if d.name_len == 0 {
+                        "<unnamed>"
+                    } else {
+                        d.name_str()
+                    }
+                ));
+            }
+        }
+        _ => console::print_fmt(format_args!("usage: ble [status|addr|scan|list]\r\n")),
+    }
+}
+
+#[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
 fn cmd_ble(_args: &[&str]) {
     console::print_fmt(format_args!("ble: not implemented on this board yet\r\n"));
+}
+
+#[cfg(feature = "has-display")]
+fn cmd_kbd(args: &[&str]) {
+    use crate::gui::{self, components::KeyboardEvent};
+
+    let Some(first) = args.get(1).copied() else {
+        console::print_fmt(format_args!(
+            "usage: kbd <text> | kbd bs | kbd enter | kbd esc\r\n"
+        ));
+        return;
+    };
+
+    let handled = match first {
+        "bs" | "backspace" => gui::handle_external_key(KeyboardEvent::Backspace),
+        "enter" | "submit" => gui::handle_external_key(KeyboardEvent::Submit),
+        "esc" | "cancel" => gui::cancel_external_input(),
+        _ => {
+            let text = args[1..].join(" ");
+            gui::type_external_text(&text)
+        }
+    };
+
+    if handled {
+        console::print_fmt(format_args!("kbd: ok\r\n"));
+    } else {
+        console::print_fmt(format_args!("kbd: no active input field\r\n"));
+    }
+}
+
+#[cfg(not(feature = "has-display"))]
+fn cmd_kbd(_args: &[&str]) {
+    console::print_fmt(format_args!("kbd: display/gui is not enabled\r\n"));
 }

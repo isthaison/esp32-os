@@ -14,9 +14,12 @@
 
 pub mod apps;
 pub mod canvas;
+pub mod cjk_font;
 pub mod components;
+pub mod i18n;
 pub mod icons;
 pub mod log;
+pub mod png_dec;
 pub mod screens;
 pub mod theme;
 
@@ -35,18 +38,24 @@ pub enum Screen {
     Control,
     Wifi,
     Bluetooth,
+    Theme,
+    Language,
+    Maps,
     About,
     Apps,
 }
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 10] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
         Screen::Wifi,
         Screen::Bluetooth,
+        Screen::Theme,
+        Screen::Language,
+        Screen::Maps,
         Screen::About,
         Screen::Apps,
     ];
@@ -59,8 +68,11 @@ impl Screen {
             Screen::Control => 2,
             Screen::Wifi => 3,
             Screen::Bluetooth => 4,
-            Screen::About => 5,
-            Screen::Apps => 6,
+            Screen::Theme => 5,
+            Screen::Language => 6,
+            Screen::Maps => 7,
+            Screen::About => 8,
+            Screen::Apps => 9,
         }
     }
 
@@ -72,6 +84,9 @@ impl Screen {
             Screen::Control => "control",
             Screen::Wifi => "wifi",
             Screen::Bluetooth => "bluetooth",
+            Screen::Theme => "theme",
+            Screen::Language => "language",
+            Screen::Maps => "maps",
             Screen::About => "about",
             Screen::Apps => "apps",
         }
@@ -88,7 +103,7 @@ impl Screen {
         Screen::ALL[(self.index() + len - 1) % len]
     }
 
-    /// Parse a shell argument (`1`..=`7` or a screen name).
+    /// Parse a shell argument (`1`..=`8` or a screen name).
     pub fn from_arg(text: &str) -> Option<Screen> {
         match text {
             "1" | "dash" | "dashboard" | "home" => Some(Screen::Dashboard),
@@ -96,8 +111,11 @@ impl Screen {
             "3" | "ctrl" | "control" | "settings" => Some(Screen::Control),
             "4" | "wifi" | "net" | "network" => Some(Screen::Wifi),
             "5" | "bt" | "ble" | "bluetooth" => Some(Screen::Bluetooth),
-            "6" | "about" | "info" => Some(Screen::About),
-            "7" | "apps" | "launcher" => Some(Screen::Apps),
+            "6" | "theme" | "dark" | "light" => Some(Screen::Theme),
+            "7" | "lang" | "language" => Some(Screen::Language),
+            "8" | "map" | "maps" | "nav" => Some(Screen::Maps),
+            "9" | "about" | "info" => Some(Screen::About),
+            "10" | "apps" | "launcher" => Some(Screen::Apps),
             _ => None,
         }
     }
@@ -133,6 +151,7 @@ struct UiState {
     wifi_pass_len: usize,
     wifi_scroll: i32,
     tasks_scroll: i32,
+    ble_scroll: i32,
     ble_enabled: bool,
     ble_discoverable: bool,
     ble_scanned: bool,
@@ -172,6 +191,7 @@ impl UiState {
             wifi_pass_len: 0,
             wifi_scroll: 0,
             tasks_scroll: 0,
+            ble_scroll: 0,
             ble_enabled: false,
             ble_discoverable: false,
             ble_scanned: false,
@@ -194,15 +214,60 @@ pub(self) fn show_toast(msg: &str) {
 }
 
 pub(self) static STATE: Mutex<UiState> = Mutex::new(UiState::new());
+static MIRROR_FRAME: Mutex<(usize, usize, [u8; 120 * 120])> =
+    Mutex::new((0, 0, [0u8; 120 * 120]));
+
+/// RLE-encode the latest 120x120 RGB332 frame directly from static memory (zero stack buffer).
+pub fn encode_frame_rle_rgb332(rle: &mut alloc::vec::Vec<u8>) -> (usize, usize) {
+    MIRROR_FRAME.with(|m| {
+        let w = m.0;
+        let h = m.1;
+        let n = (w * h).min(m.2.len());
+        let mut i = 0usize;
+        while i < n {
+            let val = m.2[i];
+            let mut cnt = 1u8;
+            while i + (cnt as usize) < n && cnt < 255 && m.2[i + cnt as usize] == val {
+                cnt += 1;
+            }
+            rle.push(cnt);
+            rle.push(val);
+            i += cnt as usize;
+        }
+        (w, h)
+    })
+}
 
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
 pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>>) {
     let width = display.width();
     let height = display.height();
+    let cfg = crate::kernel::config::current();
+    theme::set_mode(if cfg.theme_mode != 0 {
+        theme::ThemeMode::Light
+    } else {
+        theme::ThemeMode::Dark
+    });
+    theme::set_accent(match cfg.accent {
+        1 => theme::AccentPreset::Blue,
+        2 => theme::AccentPreset::Violet,
+        3 => theme::AccentPreset::Green,
+        4 => theme::AccentPreset::Amber,
+        _ => theme::AccentPreset::Teal,
+    });
+    i18n::set_lang(match cfg.lang {
+        1 => i18n::Language::Vi,
+        2 => i18n::Language::Zh,
+        _ => i18n::Language::En,
+    });
     STATE.with(|state| {
         state.touch_ready = touch.is_some();
         state.width = width;
         state.height = height;
+        state.wifi_enabled = cfg.wifi_enabled != 0;
+        state.ble_enabled = cfg.ble_enabled != 0;
+        state.ble_discoverable = cfg.ble_discoverable != 0;
+        state.brightness = cfg.brightness.clamp(10, 100);
     });
     if let Some(driver) = touch {
         let _ = executor::spawn("touch", touch_task(driver, width, height));
@@ -251,6 +316,7 @@ pub fn set_brightness(pct: u8) -> u8 {
         state.brightness = clamped;
         state.dirty = true;
     });
+    crate::kernel::config::set_brightness(clamped);
     clamped
 }
 
@@ -294,6 +360,46 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
     acted
 }
 
+/// Forward a hardware/external keyboard event (e.g. USB-Serial/UART without BLE) to the active TextInput.
+pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
+    let kb_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
+    if !kb_active {
+        return false;
+    }
+    apps::wifi::on_keyboard_event(ev);
+    mark_dirty();
+    true
+}
+
+/// Type a string from an external non-BLE keyboard into the active TextInput.
+pub fn type_external_text(text: &str) -> bool {
+    let kb_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
+    if !kb_active {
+        return false;
+    }
+    for &b in text.as_bytes() {
+        if (0x20..=0x7E).contains(&b) {
+            apps::wifi::on_keyboard_event(components::KeyboardEvent::Char(b));
+        }
+    }
+    mark_dirty();
+    true
+}
+
+/// Cancel/close the active TextInput from an external keyboard (`Esc`).
+pub fn cancel_external_input() -> bool {
+    let kb_active = STATE.with(|s| {
+        if s.screen == Screen::Wifi && s.wifi_kb_open {
+            s.wifi_kb_open = false;
+            s.dirty = true;
+            true
+        } else {
+            false
+        }
+    });
+    kb_active
+}
+
 /// Inject a simulated swipe through the real `GestureTracker` pipeline (for automated self-tests).
 pub fn inject_swipe(x0: u16, y0: u16, x1: u16, y1: u16) -> bool {
     let (w, h) = STATE.with(|s| (s.width, s.height));
@@ -318,6 +424,8 @@ struct GestureTracker {
     last_x: i32,
     last_y: i32,
     triggered: bool,
+    dragging_slider: bool,
+    panning_map: bool,
     release_count: u8,
 }
 
@@ -330,6 +438,8 @@ impl GestureTracker {
             last_x: 0,
             last_y: 0,
             triggered: false,
+            dragging_slider: false,
+            panning_map: false,
             release_count: 0,
         }
     }
@@ -343,6 +453,8 @@ impl GestureTracker {
         let Some((raw_x, raw_y)) = sample else {
             if !self.active {
                 self.triggered = false;
+                self.dragging_slider = false;
+                self.panning_map = false;
                 self.release_count = 0;
                 return false;
             }
@@ -356,12 +468,16 @@ impl GestureTracker {
                 if dx.abs() < TAP_MAX_DRIFT && dy.abs() < TAP_MAX_DRIFT {
                     handle_tap(self.start_x, self.start_y, width, height);
                     self.active = false;
+                    self.dragging_slider = false;
+                    self.panning_map = false;
                     self.release_count = 0;
                     return true;
                 }
             }
             self.active = false;
             self.triggered = false;
+            self.dragging_slider = false;
+            self.panning_map = false;
             self.release_count = 0;
             return false;
         };
@@ -383,6 +499,8 @@ impl GestureTracker {
         if !self.active {
             self.active = true;
             self.triggered = false;
+            self.dragging_slider = false;
+            self.panning_map = false;
             self.start_x = x;
             self.start_y = y;
             self.last_x = x;
@@ -390,11 +508,22 @@ impl GestureTracker {
             return false;
         }
 
+        let step_dx = x - self.last_x;
         let step_dy = y - self.last_y;
         self.last_x = x;
         self.last_y = y;
 
         if self.triggered {
+            if self.dragging_slider {
+                return try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+            }
+            if self.panning_map {
+                if step_dx != 0 || step_dy != 0 {
+                    apps::maps::on_pan(step_dx, step_dy);
+                    return true;
+                }
+                return false;
+            }
             if step_dy != 0 {
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
                 return true;
@@ -406,6 +535,25 @@ impl GestureTracker {
         let dy = y - self.start_y;
         let shade_open = STATE.with(|s| s.control_shade);
 
+        // Slider drag (both inside Control Center shade and Control app).
+        if try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32) {
+            self.dragging_slider = true;
+            self.triggered = true;
+            return true;
+        }
+
+        // Map panning inside Maps viewport.
+        if !shade_open
+            && (dx.abs() >= 18 || dy.abs() >= 18)
+            && STATE.with(|s| s.screen == Screen::Maps)
+            && apps::maps::can_pan(self.start_x, self.start_y, width as i32, height as i32)
+        {
+            apps::maps::on_pan(dx, dy);
+            self.panning_map = true;
+            self.triggered = true;
+            return true;
+        }
+
         // If slide-down Control Center is open, swipe up closes it.
         if shade_open {
             if dy <= -40 && dy.abs() > dx.abs() {
@@ -416,17 +564,18 @@ impl GestureTracker {
             return false;
         }
 
+        let top_bar_zone = self.start_y < 88;
+        let home_bar_zone = self.start_y >= height as i32 - 96;
+
         // Priority 0: Swipe down from top Status Bar opens slide-down Control Center.
-        if self.start_y < 88 && dy >= 40 && dy.abs() > dx.abs() {
+        if top_bar_zone && dy >= 36 && dy.abs() * 3 >= dx.abs() * 2 {
             STATE.with(|s| s.control_shade = true);
             self.triggered = true;
             return true;
         }
 
-        let home_bar_zone = self.start_y >= height as i32 - 88;
-
         // Priority 1: Bottom-edge Home Bar swipe up ALWAYS opens Apps / returns to Dashboard.
-        if home_bar_zone && dy <= -40 && dy.abs() > dx.abs() {
+        if home_bar_zone && dy <= -32 && dy.abs() * 3 >= dx.abs() * 2 {
             let current = STATE.with(|state| state.screen);
             set_screen(if current == Screen::Apps {
                 Screen::Dashboard
@@ -469,8 +618,8 @@ impl GestureTracker {
             }
         }
 
-        // Priority 5: Clearly horizontal swipe left/right between screens.
-        if dx.abs() >= 56 && dx.abs() * 2 > dy.abs() * 3 {
+        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar).
+        if !home_bar_zone && !top_bar_zone && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
             if dx < 0 {
                 next_screen();
             } else {
@@ -559,6 +708,27 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     let frame = snapshot(screen, width, height);
                     screens::draw(&mut canvas, &frame);
                 }
+
+                let step = if width >= 480 { 4 } else if width >= 240 { 2 } else { 1 };
+                let mw = (width / step).min(120);
+                let mh = (height / step).min(120);
+                MIRROR_FRAME.with(|m| {
+                    m.0 = mw;
+                    m.1 = mh;
+                    let mut idx = 0usize;
+                    for dy in 0..mh {
+                        let row = (dy * step) * width;
+                        for dx in 0..mw {
+                            let px = buffer[row + dx * step];
+                            // Convert RGB565 -> RGB332 (RRRGGGBB)
+                            let r3 = ((px >> 13) & 0x07) as u8;
+                            let g3 = ((px >> 8) & 0x07) as u8;
+                            let b2 = ((px >> 3) & 0x03) as u8;
+                            m.2[idx] = (r3 << 5) | (g3 << 2) | b2;
+                            idx += 1;
+                        }
+                    }
+                });
             }
 
             display.set_brightness(bright);
@@ -610,6 +780,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_pass_len,
         wifi_scroll,
         tasks_scroll,
+        ble_scroll,
         ble_enabled,
         ble_discoverable,
         ble_scanned,
@@ -656,6 +827,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.wifi_pass_len,
             state.wifi_scroll,
             state.tasks_scroll,
+            state.ble_scroll,
             state.ble_enabled,
             state.ble_discoverable,
             state.ble_scanned,
@@ -699,6 +871,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_pass_len,
         wifi_scroll,
         tasks_scroll,
+        ble_scroll,
         ble_enabled,
         ble_discoverable,
         ble_scanned,
@@ -735,6 +908,9 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         Screen::Control => apps::control::on_touch(x, y, width as i32, height as i32),
         Screen::Wifi => apps::wifi::on_touch(x, y, width as i32, height as i32),
         Screen::Bluetooth => apps::bluetooth::on_touch(x, y, width as i32, height as i32),
+        Screen::Theme => apps::theme_app::on_touch(x, y, width as i32, height as i32),
+        Screen::Language => apps::language::on_touch(x, y, width as i32, height as i32),
+        Screen::Maps => apps::maps::on_touch(x, y, width as i32, height as i32),
         Screen::Apps => apps::launcher::on_touch(x, y, width as i32, height as i32),
         Screen::About => {}
     }
@@ -805,6 +981,24 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             });
             true
         }
+        Screen::Bluetooth => {
+            let list_rect = apps::bluetooth::list_rect(width, height);
+            if !in_rect(start_x, start_y, list_rect) {
+                return false;
+            }
+            #[cfg(feature = "drv-ble-s3")]
+            let count = crate::drivers::ble_s3::devices().1;
+            #[cfg(not(feature = "drv-ble-s3"))]
+            let count = 0usize;
+            let metrics = components::scroll_list_metrics(list_rect.3, count, 24, 2);
+            if metrics.max_scroll == 0 {
+                return false;
+            }
+            STATE.with(|s| {
+                s.ble_scroll = (s.ble_scroll - delta_y).clamp(0, metrics.max_scroll);
+            });
+            true
+        }
         _ => false,
     }
 }
@@ -823,10 +1017,62 @@ pub(self) fn stop_counter_app() {
     }
 }
 
+fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> bool {
+    if STATE.with(|s| s.control_shade) {
+        let layout = screens::shade_geometry(width);
+        if components::slider_hit(start_x, start_y, layout.vol_slider) {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
+                let _ = crate::drivers::audio::set_volume(val);
+            }
+            return true;
+        }
+        if components::slider_hit(start_x, start_y, layout.bright_slider) {
+            let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
+            set_brightness(val);
+            return true;
+        }
+        return false;
+    }
+
+    if STATE.with(|s| s.screen == Screen::Control) {
+        let layout = apps::control::geometry(width, height);
+        if components::slider_hit(start_x, start_y, layout.vol_slider) {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
+                let _ = crate::drivers::audio::set_volume(val);
+            }
+            return true;
+        }
+        if components::slider_hit(start_x, start_y, layout.bright_slider) {
+            let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
+            set_brightness(val);
+            return true;
+        }
+    }
+    false
+}
+
 fn control_shade_touch(x: i32, y: i32, width: i32) {
     let layout = screens::shade_geometry(width);
     if !in_rect(x, y, layout.panel) || in_rect(x, y, layout.close) {
         STATE.with(|s| s.control_shade = false);
+        return;
+    }
+
+    if components::slider_hit(x, y, layout.vol_slider) {
+        #[cfg(feature = "drv-audio-es8311")]
+        {
+            let val = components::slider_value(x, layout.vol_slider, 0, 100) as u8;
+            let _ = crate::drivers::audio::set_volume(val);
+        }
+        return;
+    }
+    if components::slider_hit(x, y, layout.bright_slider) {
+        let val = components::slider_value(x, layout.bright_slider, 10, 100) as u8;
+        set_brightness(val);
         return;
     }
 
@@ -835,12 +1081,19 @@ fn control_shade_touch(x: i32, y: i32, width: i32) {
             s.wifi_enabled = !s.wifi_enabled;
             s.wifi_enabled
         });
+        crate::kernel::config::set_wifi_enabled(on);
         show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
     } else if in_rect(x, y, layout.ble) {
-        let on = STATE.with(|s| {
+        let (on, disc) = STATE.with(|s| {
             s.ble_enabled = !s.ble_enabled;
-            s.ble_enabled
+            if !s.ble_enabled {
+                s.ble_discoverable = false;
+            }
+            (s.ble_enabled, s.ble_discoverable)
         });
+        #[cfg(feature = "drv-ble-s3")]
+        crate::drivers::ble_s3::set_enabled(on);
+        crate::kernel::config::set_ble(on, disc);
         show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
     } else if in_rect(x, y, layout.vol_down) {
         #[cfg(feature = "drv-audio-es8311")]

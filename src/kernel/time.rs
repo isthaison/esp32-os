@@ -9,7 +9,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::sync::atomic::Ordering;
 use core::task::{Context, Poll, Waker};
-use portable_atomic::{AtomicBool, AtomicU64};
+use portable_atomic::{AtomicBool, AtomicI8, AtomicU64};
 
 use super::sync::Mutex;
 
@@ -118,22 +118,53 @@ impl Future for Sleep {
     }
 }
 
-static WALL_OFFSET_SECS: AtomicU64 = AtomicU64::new(0);
+static UTC_OFFSET_SECS: AtomicU64 = AtomicU64::new(0);
 static WALL_SYNCED: AtomicBool = AtomicBool::new(false);
+static TZ_OFFSET_HOURS: AtomicI8 = AtomicI8::new(7); // Default UTC+7 (Vietnam)
+static USE_24H: AtomicBool = AtomicBool::new(true);
 
 /// Override the wall-clock offset (used to keep `millis()` monotonic across
 /// deep sleeps once we add power management).
+#[allow(dead_code)]
 pub fn set_boot_millis(offset: u64) {
     BOOT_MILLIS.store(offset, Ordering::Relaxed);
 }
 
-/// Set the real-time wall clock to `hour:minute:second` (24-hour).
-pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
+pub fn tz_offset_hours() -> i8 {
+    TZ_OFFSET_HOURS.load(Ordering::Relaxed)
+}
+
+pub fn set_tz_offset_hours(hours: i8) {
+    TZ_OFFSET_HOURS.store(hours.clamp(-12, 14), Ordering::Relaxed);
+}
+
+pub fn use_24h() -> bool {
+    USE_24H.load(Ordering::Relaxed)
+}
+
+pub fn set_use_24h(v: bool) {
+    USE_24H.store(v, Ordering::Relaxed);
+}
+
+pub fn is_wall_synced() -> bool {
+    WALL_SYNCED.load(Ordering::Acquire)
+}
+
+/// Set the real-time UTC clock from an Internet time server (`HH:MM:SS` GMT).
+pub fn set_utc_hms(hour: u8, minute: u8, second: u8) {
     let target = (hour as u64 % 24) * 3600 + (minute as u64 % 60) * 60 + (second as u64 % 60);
     let up_secs = (millis() / 1000) % 86_400;
     let offset = (target + 86_400 - up_secs) % 86_400;
-    WALL_OFFSET_SECS.store(offset, Ordering::Relaxed);
+    UTC_OFFSET_SECS.store(offset, Ordering::Relaxed);
     WALL_SYNCED.store(true, Ordering::Release);
+}
+
+/// Set the real-time local wall clock to `hour:minute:second` (24-hour).
+pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
+    let local = (hour as i64 % 24) * 3600 + (minute as i64 % 60) * 60 + (second as i64 % 60);
+    let tz_s = (tz_offset_hours() as i64) * 3600;
+    let utc = (local - tz_s).rem_euclid(86_400) as u64;
+    set_utc_hms((utc / 3600) as u8, ((utc / 60) % 60) as u8, (utc % 60) as u8);
 }
 
 /// Clear the synced wall clock (falls back to uptime).
@@ -141,11 +172,36 @@ pub fn clear_wall_time() {
     WALL_SYNCED.store(false, Ordering::Release);
 }
 
-/// Current real-time `(hour, minute, second)` if synced.
+/// Current local real-time `(hour, minute, second)` (0..23) adjusted for timezone if synced.
 pub fn wall_hms() -> Option<(u8, u8, u8)> {
     if !WALL_SYNCED.load(Ordering::Acquire) {
         return None;
     }
-    let secs = ((millis() / 1000) + WALL_OFFSET_SECS.load(Ordering::Relaxed)) % 86_400;
-    Some(((secs / 3600) as u8, ((secs / 60) % 60) as u8, (secs % 60) as u8))
+    let utc_secs = ((millis() / 1000) + UTC_OFFSET_SECS.load(Ordering::Relaxed)) % 86_400;
+    let tz_s = (tz_offset_hours() as i64) * 3600;
+    let local = (utc_secs as i64 + tz_s).rem_euclid(86_400) as u64;
+    Some(((local / 3600) as u8, ((local / 60) % 60) as u8, (local % 60) as u8))
+}
+
+/// Format `(hour, minute, opt_second)` into 12h AM/PM or 24h mode.
+pub fn format_clock<W: core::fmt::Write>(out: &mut W, hour: u8, minute: u8, sec: Option<u8>) {
+    if use_24h() {
+        if let Some(s) = sec {
+            let _ = write!(out, "{:02}:{:02}:{:02}", hour, minute, s);
+        } else {
+            let _ = write!(out, "{:02}:{:02}", hour, minute);
+        }
+    } else {
+        let pm = hour >= 12;
+        let h12 = match hour % 12 {
+            0 => 12,
+            v => v,
+        };
+        let suf = if pm { "PM" } else { "AM" };
+        if let Some(s) = sec {
+            let _ = write!(out, "{:02}:{:02}:{:02} {}", h12, minute, s, suf);
+        } else {
+            let _ = write!(out, "{:02}:{:02} {}", h12, minute, suf);
+        }
+    }
 }

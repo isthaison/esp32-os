@@ -88,7 +88,6 @@ pub struct Palette {
     pub surface_hi: Color,
     pub border: Color,
     pub divider: Color,
-    pub shadow: Color,
     pub text: Color,
     pub text_dim: Color,
     pub text_faint: Color,
@@ -119,7 +118,6 @@ pub fn current() -> Palette {
             surface_hi: rgb(226, 232, 240),
             border: rgb(203, 213, 225),
             divider: rgb(226, 232, 240),
-            shadow: rgb(203, 213, 225),
             text: rgb(15, 23, 42),
             text_dim: rgb(71, 85, 105),
             text_faint: rgb(100, 116, 139),
@@ -134,7 +132,6 @@ pub fn current() -> Palette {
             surface_hi: rgb(22, 31, 43),
             border: rgb(32, 45, 59),
             divider: rgb(24, 35, 47),
-            shadow: rgb(5, 8, 12),
             text: rgb(230, 237, 243),
             text_dim: rgb(148, 162, 180),
             text_faint: rgb(96, 110, 128),
@@ -150,7 +147,6 @@ pub fn surface() -> Color { current().surface }
 pub fn surface_hi() -> Color { current().surface_hi }
 pub fn border() -> Color { current().border }
 pub fn divider() -> Color { current().divider }
-pub fn shadow() -> Color { current().shadow }
 pub fn text() -> Color { current().text }
 pub fn text_dim() -> Color { current().text_dim }
 pub fn text_faint() -> Color { current().text_faint }

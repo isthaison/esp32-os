@@ -13,6 +13,7 @@ use super::theme::Color;
 /// Width of a glyph cell, in pixels.
 pub const GLYPH_W: i32 = 8;
 /// Height of a glyph cell, in pixels.
+#[allow(dead_code)]
 pub const GLYPH_H: i32 = 8;
 
 /// A drawing surface over one frame buffer.
@@ -147,6 +148,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// Vertical gradient rectangle.
+    #[allow(dead_code)]
     pub fn v_gradient(&mut self, x: i32, y: i32, w: i32, h: i32, top: Color, bottom: Color) {
         if h <= 0 {
             return;
@@ -162,6 +164,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// A horizontal progress bar with a rounded track and fill.
+    #[allow(dead_code)]
     pub fn progress(
         &mut self,
         x: i32,
@@ -207,11 +210,50 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Blit a clipped RGB565 image buffer (used for Google Maps raster tiles).
+    pub fn blit_rgb565(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: &[u16],
+        clip: (i32, i32, i32, i32),
+    ) {
+        let (cx, cy, cw, ch) = clip;
+        let x0 = x.max(cx).max(0);
+        let y0 = y.max(cy).max(0);
+        let x1 = (x + w).min(cx + cw).min(self.width);
+        let y1 = (y + h).min(cy + ch).min(self.height);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let span = (x1 - x0) as usize;
+        for py in y0..y1 {
+            let sy = (py - y) as usize;
+            let sx = (x0 - x) as usize;
+            let src_off = sy * w as usize + sx;
+            let dst_off = py as usize * self.width as usize + x0 as usize;
+            if src_off + span <= src.len() && dst_off + span <= self.buf.len() {
+                self.buf[dst_off..dst_off + span].copy_from_slice(&src[src_off..src_off + span]);
+            }
+        }
+    }
+
     // ── Text ────────────────────────────────────────────────────────────────
 
     /// Width in pixels of `text` at the given scale (no character tracking).
     pub fn text_width(text: &str, scale: i32) -> i32 {
-        text.chars().count() as i32 * GLYPH_W * scale
+        text.chars()
+            .map(|ch| {
+                let w = if super::cjk_font::lookup_cjk(ch).is_some() {
+                    12
+                } else {
+                    GLYPH_W
+                };
+                w * scale
+            })
+            .sum()
     }
 
     /// Draw text at `(x, y)`; returns the x coordinate just past the text.
@@ -232,8 +274,8 @@ impl<'a> Canvas<'a> {
     ) -> i32 {
         let mut cx = x;
         for ch in text.chars() {
-            self.glyph(cx, y, ch, scale, color);
-            cx += (GLYPH_W + tracking) * scale;
+            let w = self.glyph(cx, y, ch, scale, color);
+            cx += (w + tracking) * scale;
         }
         cx
     }
@@ -261,9 +303,22 @@ impl<'a> Canvas<'a> {
         )
     }
 
-    /// Blit one glyph, scaling each font pixel into a `scale`x`scale` square.
-    fn glyph(&mut self, x: i32, y: i32, ch: char, scale: i32, color: Color) {
-        let bitmap = BASIC_FONTS.get(ch).unwrap_or_else(|| {
+    /// Blit one glyph (ASCII, Vietnamese with diacritics, or 12x12 CJK) and return its base width.
+    fn glyph(&mut self, x: i32, y: i32, ch: char, scale: i32, color: Color) -> i32 {
+        if let Some(cjk) = super::cjk_font::lookup_cjk(ch) {
+            let cy = y - 2 * scale;
+            for (row, &bits) in cjk.iter().enumerate() {
+                for col in 0..12 {
+                    if bits & (1u16 << col) != 0 {
+                        self.fill_rect(x + col * scale, cy + row as i32 * scale, scale, scale, color);
+                    }
+                }
+            }
+            return 12;
+        }
+
+        let (base, shape, tone) = decompose_vi(ch);
+        let bitmap = BASIC_FONTS.get(base).unwrap_or_else(|| {
             BASIC_FONTS
                 .get('?')
                 .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
@@ -276,6 +331,88 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
+
+        // Vietnamese diacritic shapes: 1=stroke(đ/Đ), 2=circumflex(^), 3=breve(ă), 4=horn(ơ/ư)
+        match shape {
+            1 => {
+                let by = if base == 'D' { y + 3 * scale } else { y + 2 * scale };
+                self.fill_rect(x + scale, by, 4 * scale, scale, color);
+            }
+            2 => {
+                self.fill_rect(x + 3 * scale, y - 2 * scale, 2 * scale, scale, color);
+                self.fill_rect(x + 2 * scale, y - scale, scale, scale, color);
+                self.fill_rect(x + 5 * scale, y - scale, scale, scale, color);
+            }
+            3 => {
+                self.fill_rect(x + 2 * scale, y - 2 * scale, scale, scale, color);
+                self.fill_rect(x + 5 * scale, y - 2 * scale, scale, scale, color);
+                self.fill_rect(x + 3 * scale, y - scale, 2 * scale, scale, color);
+            }
+            4 => {
+                self.fill_rect(x + 6 * scale, y, scale, 2 * scale, color);
+                self.fill_rect(x + 7 * scale, y - scale, scale, scale, color);
+            }
+            _ => {}
+        }
+
+        // Vietnamese tones: 1=acute(´), 2=grave(`), 3=hook(̉), 4=tilde(~), 5=dot(.)
+        let ty = if shape >= 2 { y - 4 * scale } else { y - 2 * scale };
+        match tone {
+            1 => {
+                self.fill_rect(x + 5 * scale, ty, scale, scale, color);
+                self.fill_rect(x + 4 * scale, ty + scale, scale, scale, color);
+            }
+            2 => {
+                self.fill_rect(x + 2 * scale, ty, scale, scale, color);
+                self.fill_rect(x + 3 * scale, ty + scale, scale, scale, color);
+            }
+            3 => {
+                self.fill_rect(x + 3 * scale, ty, 2 * scale, scale, color);
+                self.fill_rect(x + 4 * scale, ty + scale, scale, scale, color);
+            }
+            4 => {
+                self.fill_rect(x + 2 * scale, ty + scale, 2 * scale, scale, color);
+                self.fill_rect(x + 4 * scale, ty, 2 * scale, scale, color);
+            }
+            5 => {
+                self.fill_rect(x + 3 * scale, y + 8 * scale, 2 * scale, scale, color);
+            }
+            _ => {}
+        }
+
+        GLYPH_W
+    }
+}
+
+/// Decompose a Vietnamese Unicode character into `(base_ascii, shape, tone)`.
+fn decompose_vi(ch: char) -> (char, u8, u8) {
+    match ch {
+        'Đ' => ('D', 1, 0), 'đ' => ('d', 1, 0),
+        'Á' => ('A', 0, 1), 'À' => ('A', 0, 2), 'Ả' => ('A', 0, 3), 'Ã' => ('A', 0, 4), 'Ạ' => ('A', 0, 5),
+        'á' => ('a', 0, 1), 'à' => ('a', 0, 2), 'ả' => ('a', 0, 3), 'ã' => ('a', 0, 4), 'ạ' => ('a', 0, 5),
+        'Ă' => ('A', 3, 0), 'Ắ' => ('A', 3, 1), 'Ằ' => ('A', 3, 2), 'Ẳ' => ('A', 3, 3), 'Ẵ' => ('A', 3, 4), 'Ặ' => ('A', 3, 5),
+        'ă' => ('a', 3, 0), 'ắ' => ('a', 3, 1), 'ằ' => ('a', 3, 2), 'ẳ' => ('a', 3, 3), 'ẵ' => ('a', 3, 4), 'ặ' => ('a', 3, 5),
+        'Â' => ('A', 2, 0), 'Ấ' => ('A', 2, 1), 'Ầ' => ('A', 2, 2), 'Ẩ' => ('A', 2, 3), 'Ẫ' => ('A', 2, 4), 'Ậ' => ('A', 2, 5),
+        'â' => ('a', 2, 0), 'ấ' => ('a', 2, 1), 'ầ' => ('a', 2, 2), 'ẩ' => ('a', 2, 3), 'ẫ' => ('a', 2, 4), 'ậ' => ('a', 2, 5),
+        'É' => ('E', 0, 1), 'È' => ('E', 0, 2), 'Ẻ' => ('E', 0, 3), 'Ẽ' => ('E', 0, 4), 'Ẹ' => ('E', 0, 5),
+        'é' => ('e', 0, 1), 'è' => ('e', 0, 2), 'ẻ' => ('e', 0, 3), 'ẽ' => ('e', 0, 4), 'ẹ' => ('e', 0, 5),
+        'Ê' => ('E', 2, 0), 'Ế' => ('E', 2, 1), 'Ề' => ('E', 2, 2), 'Ể' => ('E', 2, 3), 'Ễ' => ('E', 2, 4), 'Ệ' => ('E', 2, 5),
+        'ê' => ('e', 2, 0), 'ế' => ('e', 2, 1), 'ề' => ('e', 2, 2), 'ể' => ('e', 2, 3), 'ễ' => ('e', 2, 4), 'ệ' => ('e', 2, 5),
+        'Í' => ('I', 0, 1), 'Ì' => ('I', 0, 2), 'Ỉ' => ('I', 0, 3), 'Ĩ' => ('I', 0, 4), 'Ị' => ('I', 0, 5),
+        'í' => ('i', 0, 1), 'ì' => ('i', 0, 2), 'ỉ' => ('i', 0, 3), 'ĩ' => ('i', 0, 4), 'ị' => ('i', 0, 5),
+        'Ó' => ('O', 0, 1), 'Ò' => ('O', 0, 2), 'Ỏ' => ('O', 0, 3), 'Õ' => ('O', 0, 4), 'Ọ' => ('O', 0, 5),
+        'ó' => ('o', 0, 1), 'ò' => ('o', 0, 2), 'ỏ' => ('o', 0, 3), 'õ' => ('o', 0, 4), 'ọ' => ('o', 0, 5),
+        'Ô' => ('O', 2, 0), 'Ố' => ('O', 2, 1), 'Ồ' => ('O', 2, 2), 'Ổ' => ('O', 2, 3), 'Ỗ' => ('O', 2, 4), 'Ộ' => ('O', 2, 5),
+        'ô' => ('o', 2, 0), 'ố' => ('o', 2, 1), 'ồ' => ('o', 2, 2), 'ổ' => ('o', 2, 3), 'ỗ' => ('o', 2, 4), 'ộ' => ('o', 2, 5),
+        'Ơ' => ('O', 4, 0), 'Ớ' => ('O', 4, 1), 'Ờ' => ('O', 4, 2), 'Ở' => ('O', 4, 3), 'Ỡ' => ('O', 4, 4), 'Ợ' => ('O', 4, 5),
+        'ơ' => ('o', 4, 0), 'ớ' => ('o', 4, 1), 'ờ' => ('o', 4, 2), 'ở' => ('o', 4, 3), 'ỡ' => ('o', 4, 4), 'ợ' => ('o', 4, 5),
+        'Ú' => ('U', 0, 1), 'Ù' => ('U', 0, 2), 'Ủ' => ('U', 0, 3), 'Ũ' => ('U', 0, 4), 'Ụ' => ('U', 0, 5),
+        'ú' => ('u', 0, 1), 'ù' => ('u', 0, 2), 'ủ' => ('u', 0, 3), 'ũ' => ('u', 0, 4), 'ụ' => ('u', 0, 5),
+        'Ư' => ('U', 4, 0), 'Ứ' => ('U', 4, 1), 'Ừ' => ('U', 4, 2), 'Ử' => ('U', 4, 3), 'Ữ' => ('U', 4, 4), 'Ự' => ('U', 4, 5),
+        'ư' => ('u', 4, 0), 'ứ' => ('u', 4, 1), 'ừ' => ('u', 4, 2), 'ử' => ('u', 4, 3), 'ữ' => ('u', 4, 4), 'ự' => ('u', 4, 5),
+        'Ý' => ('Y', 0, 1), 'Ỳ' => ('Y', 0, 2), 'Ỷ' => ('Y', 0, 3), 'Ỹ' => ('Y', 0, 4), 'Ỵ' => ('Y', 0, 5),
+        'ý' => ('y', 0, 1), 'ỳ' => ('y', 0, 2), 'ỷ' => ('y', 0, 3), 'ỹ' => ('y', 0, 4), 'ỵ' => ('y', 0, 5),
+        _ => (ch, 0, 0),
     }
 }
 

@@ -7,13 +7,16 @@ pub mod about;
 pub mod bluetooth;
 pub mod control;
 pub mod dashboard;
+pub mod language;
 pub mod launcher;
+pub mod maps;
 pub mod tasks;
+pub mod theme_app;
 pub mod wifi;
 
 use super::Screen;
 use super::canvas::{Canvas, FmtBuf};
-use super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
+use super::screens::Frame;
 use crate::kernel::heap::Stats;
 use core::fmt::Write;
 
@@ -25,6 +28,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::Control => control::draw(canvas, frame),
         Screen::Wifi => wifi::draw(canvas, frame),
         Screen::Bluetooth => bluetooth::draw(canvas, frame),
+        Screen::Theme => theme_app::draw(canvas, frame),
+        Screen::Language => language::draw(canvas, frame),
+        Screen::Maps => maps::draw(canvas, frame),
         Screen::About => about::draw(canvas, frame),
         Screen::Apps => launcher::draw(canvas, frame),
     }
@@ -42,8 +48,4 @@ pub fn heap_percent(stats: &Stats) -> u32 {
 pub fn kib(buffer: &mut FmtBuf<24>, bytes: usize) {
     let tenths = (bytes as u64 * 10 + 512) / 1024;
     let _ = write!(buffer, "{}.{} KiB", tenths / 10, tenths % 10);
-}
-
-pub const fn layout_margins() -> (i32, i32, i32) {
-    (MARGIN, TOP_BAR, FOOTER)
 }

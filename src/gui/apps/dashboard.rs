@@ -86,7 +86,7 @@ fn system_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fram
         w,
         h,
         "SYSTEM",
-        theme::ACCENT,
+        theme::accent(),
         components::is_pressed(frame.press_pos, (x, y, w, h), 4),
     );
 
@@ -134,7 +134,7 @@ fn memory_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fram
         3,
         theme::level_color(percent),
     );
-    canvas.text_right(x + w - 18, y + 48, "heap in use", 1, theme::TEXT_FAINT);
+    canvas.text_right(x + w - 18, y + 48, "heap in use", 1, theme::text_faint());
 
     components::progress_bar(
         canvas,
@@ -169,7 +169,7 @@ fn memory_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fram
         24,
         samples,
         theme::BLUE.shade(180),
-        theme::DIVIDER,
+        theme::divider(),
     );
 }
 
@@ -185,29 +185,29 @@ fn scheduler_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &F
         components::is_pressed(frame.press_pos, (x, y, w, h), 4),
     );
 
-    canvas.text(x + 44, y + 44, "ID", 1, theme::TEXT_FAINT);
-    canvas.text(x + 66, y + 44, "TASK", 1, theme::TEXT_FAINT);
-    canvas.text_right(x + w - 18, y + 44, "POLLS", 1, theme::TEXT_FAINT);
+    canvas.text(x + 44, y + 44, "ID", 1, theme::text_faint());
+    canvas.text(x + 66, y + 44, "TASK", 1, theme::text_faint());
+    canvas.text_right(x + w - 18, y + 44, "POLLS", 1, theme::text_faint());
 
     let mut row = y + 62;
     for task in frame.tasks.iter().take(5) {
         let mut id = FmtBuf::<8>::new();
         let _ = write!(id, "{}", task.id);
-        canvas.text_right(x + 56, row, id.as_str(), 1, theme::TEXT_DIM);
+        canvas.text_right(x + 56, row, id.as_str(), 1, theme::text_dim());
 
         canvas.round_rect(x + 66, row + 3, 5, 5, 2, theme::state_color(task.state));
-        canvas.text(x + 78, row, truncate(task.name, 12), 1, theme::TEXT);
+        canvas.text(x + 78, row, truncate(task.name, 12), 1, theme::text());
 
         let mut polls = FmtBuf::<12>::new();
         let _ = write!(polls, "{}", task.polls);
-        canvas.text_right(x + w - 18, row, polls.as_str(), 1, theme::TEXT_DIM);
+        canvas.text_right(x + w - 18, row, polls.as_str(), 1, theme::text_dim());
 
         row += 21;
     }
 
     let mut summary = FmtBuf::<32>::new();
     let _ = write!(summary, "{} spawned | {} total", frame.spawned, frame.tasks.len());
-    canvas.text(x + 18, y + h - 24, summary.as_str(), 1, theme::TEXT_FAINT);
+    canvas.text(x + 18, y + h - 24, summary.as_str(), 1, theme::text_faint());
 }
 
 fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
@@ -296,7 +296,7 @@ fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fra
     let max_rows = ((h - 44) / 18).max(0) as usize;
     let mut row_y = y + 36;
     for (label, value) in rows.into_iter().take(max_rows) {
-        canvas.text(x + 14, row_y, label, 1, theme::TEXT_FAINT);
+        canvas.text(x + 14, row_y, label, 1, theme::text_faint());
         let color = if value == "READY" {
             theme::GREEN
         } else {
@@ -309,7 +309,7 @@ fn devices_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fra
 
 fn console_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Frame) {
     components::card(canvas, x, y, w, h, "CONSOLE", theme::GREEN, false);
-    canvas.text_right(x + w - 18, y + 14, "serial mirror", 1, theme::TEXT_FAINT);
+    canvas.text_right(x + w - 18, y + 14, "serial mirror", 1, theme::text_faint());
 
     let line_height = 14;
     let visible = ((h - 48) / line_height) as usize;
@@ -322,13 +322,13 @@ fn console_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, frame: &Fra
         for (index, line) in lines.iter().enumerate() {
             let text = core::str::from_utf8(line).unwrap_or("<binary>");
             let newest = index + 1 == lines.len();
-            let color = if newest { theme::TEXT } else { theme::TEXT_DIM };
+            let color = if newest { theme::text() } else { theme::text_dim() };
             end_x = canvas.text(x + 18, line_y, truncate(text, max_chars), 1, color);
             line_y += line_height;
         }
 
         if end_x < x + w - 24 && (frame.now_ms / 500) % 2 == 0 {
-            canvas.fill_rect(end_x + 2, line_y - line_height + 1, 6, 8, theme::ACCENT);
+            canvas.fill_rect(end_x + 2, line_y - line_height + 1, 6, 8, theme::accent());
         }
     });
 }

@@ -45,7 +45,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let _ = write!(badge, "{} alive", frame.alive);
     let badge_w = Canvas::text_width(badge.as_str(), 1) + 18;
     let badge_x = spawn_x - badge_w - 8;
-    canvas.round_rect(badge_x, title_y + 3, badge_w, 20, 10, theme::SURFACE_HI);
+    canvas.round_rect(badge_x, title_y + 3, badge_w, 20, 10, theme::surface_hi());
     canvas.text(badge_x + 9, title_y + 9, badge.as_str(), 1, theme::GREEN);
 
     let panel_y = title_y + if narrow { 46 } else { 62 };
@@ -58,7 +58,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         panel_w,
         panel_h,
         "RUNNING TASKS",
-        theme::ACCENT,
+        theme::accent(),
         false,
     );
     if !narrow {
@@ -67,7 +67,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             panel_y + 14,
             "tap app-counter row to stop",
             1,
-            theme::TEXT_FAINT,
+            theme::text_faint(),
         );
     }
 
@@ -79,10 +79,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let name_max = if panel_w < 500 { 16 } else { 32 };
 
     let header_y = panel_y + 42;
-    canvas.text(MARGIN + 20, header_y, "ID", 1, theme::TEXT_FAINT);
-    canvas.text(MARGIN + 72, header_y, "NAME", 1, theme::TEXT_FAINT);
-    canvas.text(state_x, header_y, "STATE", 1, theme::TEXT_FAINT);
-    canvas.text_right(MARGIN + panel_w - 18, header_y, "POLLS", 1, theme::TEXT_FAINT);
+    canvas.text(MARGIN + 20, header_y, "ID", 1, theme::text_faint());
+    canvas.text(MARGIN + 72, header_y, "NAME", 1, theme::text_faint());
+    canvas.text(state_x, header_y, "STATE", 1, theme::text_faint());
+    canvas.text_right(MARGIN + panel_w - 18, header_y, "POLLS", 1, theme::text_faint());
 
     let rect = list_rect(canvas.width(), canvas.height());
     let tasks_slice = &frame.tasks;
@@ -98,24 +98,24 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             let task = &tasks_slice[index];
             let stoppable = task.name == "app-counter" && task.state != "finished";
             if stoppable && pressed {
-                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::ACCENT_DARK);
+                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::accent_dark());
                 canvas.round_rect_stroke(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::RED);
             } else if index % 2 == 0 {
-                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::SURFACE_HI);
+                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::surface_hi());
             }
 
             let ry = row_rect.1 + 7;
             let color = theme::state_color(task.state);
             let mut id = FmtBuf::<8>::new();
             let _ = write!(id, "{}", task.id);
-            canvas.text_right(row_rect.0 + 36, ry, id.as_str(), 1, theme::TEXT_DIM);
+            canvas.text_right(row_rect.0 + 36, ry, id.as_str(), 1, theme::text_dim());
             canvas.round_rect(row_rect.0 + 46, ry + 3, 5, 5, 2, color);
-            canvas.text(row_rect.0 + 60, ry, truncate(task.name, name_max), 1, theme::TEXT);
+            canvas.text(row_rect.0 + 60, ry, truncate(task.name, name_max), 1, theme::text());
             canvas.text(state_x, ry, task.state, 1, color);
 
             let mut polls = FmtBuf::<12>::new();
             let _ = write!(polls, "{}", task.polls);
-            canvas.text_right(row_rect.0 + row_rect.2 - 6, ry, polls.as_str(), 1, theme::TEXT_DIM);
+            canvas.text_right(row_rect.0 + row_rect.2 - 6, ry, polls.as_str(), 1, theme::text_dim());
         },
     );
 

@@ -4,6 +4,7 @@ use core::fmt::Write;
 
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components;
+use super::super::i18n::{self, Key};
 use super::super::icons::{self, Icon};
 use super::super::screens::{Frame, FOOTER, MARGIN, TOP_BAR};
 use super::super::theme;
@@ -14,7 +15,7 @@ pub struct Layout {
     pub tile_w: i32,
     pub tile_h: i32,
     xs_buf: [i32; 3],
-    ys_buf: [i32; 4],
+    ys_buf: [i32; 6],
     rows: usize,
 }
 
@@ -28,13 +29,13 @@ impl Layout {
 }
 
 pub fn geometry(width: i32, height: i32) -> Layout {
-    let gap = 10;
+    let gap = 6;
     if width < 640 {
         let cols = 2;
-        let rows = 4;
+        let rows = 6;
         let tile_w = (width - 2 * MARGIN - gap) / 2;
-        let tile_h = 68;
-        let y0 = TOP_BAR + 60;
+        let tile_h = 46;
+        let y0 = TOP_BAR + 52;
         return Layout {
             cols,
             rows,
@@ -46,23 +47,32 @@ pub fn geometry(width: i32, height: i32) -> Layout {
                 y0 + tile_h + gap,
                 y0 + 2 * (tile_h + gap),
                 y0 + 3 * (tile_h + gap),
+                y0 + 4 * (tile_h + gap),
+                y0 + 5 * (tile_h + gap),
             ],
         };
     }
 
     let tile_w = (width - 2 * MARGIN - 2 * gap) / 3;
     let (tile_h, y0) = if height >= 560 {
-        (108, 152)
+        (80, 144)
     } else {
-        (92, 144)
+        (68, 136)
     };
     Layout {
         cols: 3,
-        rows: 3,
+        rows: 4,
         tile_w,
         tile_h,
         xs_buf: [MARGIN, MARGIN + tile_w + gap, MARGIN + 2 * (tile_w + gap)],
-        ys_buf: [y0, y0 + tile_h + gap, y0 + 2 * (tile_h + gap), 0],
+        ys_buf: [
+            y0,
+            y0 + tile_h + gap,
+            y0 + 2 * (tile_h + gap),
+            y0 + 3 * (tile_h + gap),
+            0,
+            0,
+        ],
     }
 }
 
@@ -72,8 +82,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         canvas,
         MARGIN,
         title_y,
-        "Applications",
-        "Apps & quick actions",
+        i18n::tr(Key::AppsTitle),
+        i18n::tr(Key::AppsSub),
     );
 
     let running = frame
@@ -82,14 +92,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         .filter(|task| task.name == "app-counter" && task.state != "finished")
         .count();
     let cards = [
-        ("SYSTEM", "Status & RAM", theme::BLUE, Icon::Dashboard),
-        ("TASKS", "Tasks & CPU", theme::VIOLET, Icon::Tasks),
-        ("CONTROL", "Audio & light", theme::AMBER, Icon::Control),
-        ("WI-FI", "WLAN & APs", theme::BLUE, Icon::Wifi),
-        ("BLUETOOTH", "BLE devices", theme::VIOLET, Icon::Bluetooth),
-        ("START CNT", "New counter", theme::GREEN, Icon::Play),
-        ("STOP CNT", "Kill counter", theme::RED, Icon::Stop),
-        ("ABOUT OS", "Build & chip", theme::ACCENT, Icon::Info),
+        (i18n::tr(Key::TileSystem), "Status & RAM", theme::BLUE, Icon::Dashboard),
+        (i18n::tr(Key::TileTasks), "Tasks & CPU", theme::VIOLET, Icon::Tasks),
+        (i18n::tr(Key::TileControl), "Audio & light", theme::AMBER, Icon::Control),
+        (i18n::tr(Key::TileWifi), "WLAN & APs", theme::BLUE, Icon::Wifi),
+        (i18n::tr(Key::TileBt), "BLE devices", theme::VIOLET, Icon::Bluetooth),
+        (i18n::tr(Key::TileTheme), "Dark & color", theme::AMBER, Icon::Brightness),
+        (i18n::tr(Key::LangHeader), "EN / VI / ZH", theme::GREEN, Icon::Globe),
+        (i18n::tr(Key::TileMaps), "Google Maps", theme::GREEN, Icon::Map),
+        (i18n::tr(Key::TileStartCnt), "New counter", theme::GREEN, Icon::Play),
+        (i18n::tr(Key::TileStopCnt), "Kill counter", theme::RED, Icon::Stop),
+        (i18n::tr(Key::TileAbout), "Build & chip", theme::accent(), Icon::OsLogo),
     ];
 
     let layout = geometry(canvas.width(), canvas.height());
@@ -103,23 +116,23 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         icons::badge(
             canvas,
             x + 12,
-            y + 32,
-            26,
+            y + 28,
+            24,
             *icon,
             *accent,
-            theme::SURFACE_HI,
+            theme::surface_hi(),
         );
         canvas.text(
-            x + 44,
-            y + 38,
-            truncate(description, ((layout.tile_w - 54) / 6).max(10) as usize),
+            x + 42,
+            y + 34,
+            truncate(description, ((layout.tile_w - 50) / 6).max(10) as usize),
             1,
-            theme::TEXT_DIM,
+            theme::text_dim(),
         );
-        if index == 5 {
+        if index == 8 {
             let mut count = FmtBuf::<24>::new();
             let _ = write!(count, "{} / {} running", running, MAX_APP_COUNTERS);
-            canvas.text(x + 44, y + layout.tile_h - 15, count.as_str(), 1, theme::GREEN);
+            canvas.text(x + 42, y + layout.tile_h - 12, count.as_str(), 1, theme::GREEN);
         }
     }
 
@@ -149,9 +162,12 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         2 => set_screen(Screen::Control),
         3 => set_screen(Screen::Wifi),
         4 => set_screen(Screen::Bluetooth),
-        5 => spawn_counter_app(),
-        6 => stop_counter_app(),
-        7 => set_screen(Screen::About),
+        5 => set_screen(Screen::Theme),
+        6 => set_screen(Screen::Language),
+        7 => set_screen(Screen::Maps),
+        8 => spawn_counter_app(),
+        9 => stop_counter_app(),
+        10 => set_screen(Screen::About),
         _ => {}
     }
 }

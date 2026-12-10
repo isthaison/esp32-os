@@ -32,6 +32,7 @@ pub use espressif_p4_function_ev::{BOARD, bring_up_board};
 
 /// Which serial peripheral carries the console.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum ConsoleKind {
     /// Classic UART0 with external TX/RX pins.
     Uart,
@@ -131,6 +132,7 @@ pub struct C6Profile {
 
 /// User-controllable LED.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub enum LedKind {
     /// Addressable RGB LED (WS2812-style), driven through RMT.
     Rgb(u8),

@@ -52,8 +52,28 @@ pub struct DisplayProfile {
     pub reset: u8,
 }
 
+/// 16-bit RGB565 parallel LCD wired to `LCD_CAM` (e.g. Waveshare ESP32-S3-Touch-LCD-4.3).
+#[cfg(feature = "chip-esp32s3")]
+#[derive(Clone, Copy)]
+pub struct RgbDisplayProfile {
+    pub width: u16,
+    pub height: u16,
+    pub pclk_mhz: u32,
+    pub vsync: u8,
+    pub hsync: u8,
+    pub de: u8,
+    pub pclk: u8,
+    /// B3..B7 (0..5), G2..G7 (5..11), R3..R7 (11..16).
+    pub data: [u8; 16],
+    pub hsw: u16,
+    pub hbp: u16,
+    pub hfp: u16,
+    pub vsw: u16,
+    pub vbp: u16,
+    pub vfp: u16,
+}
+
 /// Capacitive touch controller connected over I2C.
-#[cfg(feature = "chip-esp32p4")]
 #[derive(Clone, Copy)]
 pub struct TouchProfile {
     /// I2C SDA GPIO.
@@ -62,6 +82,35 @@ pub struct TouchProfile {
     pub scl: u8,
     /// 7-bit I2C address.
     pub address: u8,
+}
+
+/// Onboard ES8311 I2S audio codec + speaker PA.
+#[cfg(feature = "chip-esp32p4")]
+#[derive(Clone, Copy)]
+pub struct AudioProfile {
+    /// 7-bit I2C address of the ES8311 codec (0x18).
+    pub codec_addr: u8,
+    pub mclk: u8,
+    pub bclk: u8,
+    pub ws: u8,
+    pub dout: u8,
+    pub din: u8,
+    /// Optional speaker power-amplifier enable GPIO (active-high).
+    pub pa_ctrl: Option<u8>,
+}
+
+/// Onboard ESP32-C6 wireless coprocessor connected via SDHOST Slot 1 (SDIO).
+#[cfg(feature = "chip-esp32p4")]
+#[derive(Clone, Copy)]
+pub struct C6Profile {
+    pub clk: u8,
+    pub cmd: u8,
+    pub d0: u8,
+    pub d1: u8,
+    pub d2: u8,
+    pub d3: u8,
+    /// Active-low reset / EN pin to the ESP32-C6.
+    pub reset: u8,
 }
 
 /// User-controllable LED.
@@ -97,9 +146,17 @@ pub struct Board {
     pub psram_mb: u16,
     /// MIPI-DSI panel, if the board has one.
     pub display: Option<DisplayProfile>,
-    #[cfg(feature = "chip-esp32p4")]
+    #[cfg(feature = "chip-esp32s3")]
+    /// Parallel 16-bit RGB565 panel (`LCD_CAM`), if the board has one.
+    pub rgb_display: Option<RgbDisplayProfile>,
     /// Touch controller, if the board has one.
     pub touch: Option<TouchProfile>,
+    #[cfg(feature = "chip-esp32p4")]
+    /// Onboard I2S audio codec (speaker + mic), if the board has one.
+    pub audio: Option<AudioProfile>,
+    #[cfg(feature = "chip-esp32p4")]
+    /// Onboard ESP32-C6 SDIO coprocessor, if the board has one.
+    pub c6: Option<C6Profile>,
     /// Free-form notes shown by the `board` shell command.
     pub notes: &'static str,
 }
@@ -117,7 +174,47 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 8,
     display: None,
+    rgb_display: None,
+    touch: None,
     notes: "N16R8 module; BOOT button on GPIO0, RGB LED on GPIO48",
+};
+
+#[cfg(feature = "board-waveshare-s3-lcd-4-3")]
+pub const BOARD: Board = Board {
+    name: "Waveshare ESP32-S3-Touch-LCD-4.3",
+    short_name: "WS-S3-LCD-4.3",
+    manufacturer: "Waveshare",
+    chip: "ESP32-S3",
+    console: ConsoleKind::UsbSerialJtag,
+    uart: Some(UartPins { tx: 43, rx: 44 }),
+    led: None,
+    button: None,
+    flash_mb: 16,
+    psram_mb: 8,
+    display: None,
+    rgb_display: Some(RgbDisplayProfile {
+        width: 800,
+        height: 480,
+        pclk_mhz: 16,
+        vsync: 3,
+        hsync: 46,
+        de: 5,
+        pclk: 7,
+        // B3..B7, G2..G7, R3..R7 per Waveshare ESP32-S3-Touch-LCD-4.3 schematic.
+        data: [14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 21, 1, 2, 42, 41, 40],
+        hsw: 4,
+        hbp: 8,
+        hfp: 8,
+        vsw: 4,
+        vbp: 8,
+        vfp: 8,
+    }),
+    touch: Some(TouchProfile {
+        sda: 8,
+        scl: 9,
+        address: 0x5D,
+    }),
+    notes: "4.3\" 800x480 16-bit RGB LCD (LCD_CAM); CH422G I2C expander + GT911 touch (GPIO8/9); 8MB Octal PSRAM",
 };
 
 #[cfg(feature = "board-p4-function-ev")]
@@ -147,5 +244,23 @@ pub const BOARD: Board = Board {
         scl: 8,
         address: 0x5D,
     }),
-    notes: "USB-UART on CP2102N; 7\" MIPI-DSI panel with GT911 touch (I2C GPIO7/8); ESP32-C6 radio coprocessor",
+    audio: Some(AudioProfile {
+        codec_addr: 0x18,
+        mclk: 13,
+        bclk: 12,
+        ws: 10,
+        dout: 9,
+        din: 11,
+        pa_ctrl: Some(53),
+    }),
+    c6: Some(C6Profile {
+        clk: 18,
+        cmd: 19,
+        d0: 14,
+        d1: 15,
+        d2: 16,
+        d3: 17,
+        reset: 54,
+    }),
+    notes: "USB-UART on CP2102N; 7\" MIPI-DSI panel with GT911 touch (I2C GPIO7/8); ES8311 audio; ESP32-C6 coprocessor",
 };

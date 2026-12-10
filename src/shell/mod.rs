@@ -173,6 +173,10 @@ fn execute(line: &str) {
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
         "ui" => cmd_ui(args),
+        "audio" => cmd_audio(args),
+        "c6" => cmd_c6(args),
+        "wifi" => cmd_wifi(args),
+        "ble" | "bt" => cmd_ble(args),
         "echo" => console::print_fmt(format_args!(
             "{}\r\n",
             args.get(1..).unwrap_or(&[]).join(" ")
@@ -205,6 +209,10 @@ fn cmd_help() {
          \x20 demo [n] [ms]     spawn n counter tasks (default 3, 1000 ms)\r\n\
          \x20 kill <id>         stop a task\r\n\
          \x20 ui [screen]      show the GUI: status|on|off|next|1-4\r\n\
+         \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
+         \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset\r\n\
+         \x20 wifi <cmd>        Wi-Fi via C6: status|init|mac|scan|connect|disconnect\r\n\
+         \x20 ble <cmd>         BLE via C6 HCI: status|reset|addr|scan\r\n\
          \x20 clear             clear the screen\r\n\
          \x20 reboot            reset the chip\r\n\
          \x20 panic             trigger a kernel panic (test)\r\n"
@@ -413,4 +421,251 @@ fn cmd_ui(_args: &[&str]) {
     console::print_fmt(format_args!(
         "ui: this board has no display; the GUI is only built for the ESP32-P4\r\n"
     ));
+}
+
+#[cfg(feature = "chip-esp32p4")]
+fn cmd_audio(args: &[&str]) {
+    use crate::drivers::audio;
+
+    let sub = args.get(1).copied().unwrap_or("status");
+    match sub {
+        "status" => match audio::info() {
+            Some(info) => console::print_fmt(format_args!(
+                "audio: ES8311 (id={:#04x}{:02x}) | {} Hz 16-bit I2S | vol {}% | PA GPIO{:?}\r\n",
+                info.chip_id[0], info.chip_id[1], info.sample_rate, info.volume, info.pa_pin
+            )),
+            None => console::print_fmt(format_args!("audio: not initialised\r\n")),
+        },
+        "beep" => match audio::play_tone(880, 250) {
+            Ok(()) => console::print_fmt(format_args!("audio: beep 880 Hz (250 ms)\r\n")),
+            Err(e) => console::print_fmt(format_args!("audio: beep failed ({})\r\n", e)),
+        },
+        "tone" => {
+            let hz = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(440);
+            let ms = args.get(3).and_then(|s| s.parse::<u32>().ok()).unwrap_or(400);
+            match audio::play_tone(hz, ms) {
+                Ok(()) => console::print_fmt(format_args!("audio: tone {} Hz ({} ms)\r\n", hz, ms)),
+                Err(e) => console::print_fmt(format_args!("audio: tone failed ({})\r\n", e)),
+            }
+        }
+        "vol" | "volume" => {
+            let Some(v) = args.get(2).and_then(|s| s.parse::<u8>().ok()) else {
+                console::print_fmt(format_args!("usage: audio vol <0-100>\r\n"));
+                return;
+            };
+            match audio::set_volume(v) {
+                Ok(actual) => console::print_fmt(format_args!("audio: volume {}%\r\n", actual)),
+                Err(e) => console::print_fmt(format_args!("audio: vol failed ({})\r\n", e)),
+            }
+        }
+        "mic" => {
+            let ms = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(500);
+            match audio::record_stats(ms) {
+                Ok(st) => {
+                    let bars = ((st.rms as usize) * 20 / 4000).min(20);
+                    let mut meter = [b'.'; 20];
+                    for b in meter.iter_mut().take(bars) {
+                        *b = b'#';
+                    }
+                    let meter_str = core::str::from_utf8(&meter).unwrap_or("");
+                    console::print_fmt(format_args!(
+                        "audio: mic {} samples | peak={} rms={} dc={} [{}]\r\n",
+                        st.samples, st.peak, st.rms, st.dc_offset, meter_str
+                    ));
+                }
+                Err(e) => console::print_fmt(format_args!("audio: mic failed ({})\r\n", e)),
+            }
+        }
+        "echo" => {
+            let ms = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(800);
+            console::print_fmt(format_args!("audio: recording {} ms...\r\n", ms));
+            console::flush();
+            match audio::echo(ms) {
+                Ok(st) => console::print_fmt(format_args!(
+                    "audio: played back {} samples (peak={}, rms={})\r\n",
+                    st.samples, st.peak, st.rms
+                )),
+                Err(e) => console::print_fmt(format_args!("audio: echo failed ({})\r\n", e)),
+            }
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: audio [status|beep|tone <hz> <ms>|vol <0-100>|mic [ms]|echo [ms]]\r\n"
+        )),
+    }
+}
+
+#[cfg(not(feature = "chip-esp32p4"))]
+fn cmd_audio(_args: &[&str]) {
+    console::print_fmt(format_args!("audio: not supported on this board\r\n"));
+}
+
+#[cfg(feature = "chip-esp32p4")]
+fn cmd_c6(args: &[&str]) {
+    use crate::drivers::{c6_link, wifi};
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => match c6_link::status() {
+            Some(st) => {
+                console::print_fmt(format_args!(
+                    "c6: SDIO up | RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz | tx={} rx={} (tx_bufs={} rx_bytes={})\r\n",
+                    st.card.rca,
+                    st.card.manfid,
+                    st.card.prodid,
+                    st.card.bus_width,
+                    st.card.clock_khz,
+                    st.tx_packets,
+                    st.rx_packets,
+                    st.tx_avail_bufs,
+                    st.rx_avail_bytes
+                ));
+                if let Ok(fw) = wifi::get_fw_version() {
+                    console::print_fmt(format_args!(
+                        "c6: ESP-Hosted FW v{}.{}.{}\r\n",
+                        fw.major, fw.minor, fw.patch
+                    ));
+                }
+            }
+            None => console::print_fmt(format_args!("c6: SDIO link down\r\n")),
+        },
+        "reset" => match c6_link::reset() {
+            Ok(card) => console::print_fmt(format_args!(
+                "c6: reset ok (RCA={:#06x} MANFID={:#06x}:{:#06x} {} kHz)\r\n",
+                card.rca, card.manfid, card.prodid, card.clock_khz
+            )),
+            Err(e) => console::print_fmt(format_args!("c6: reset failed ({})\r\n", e)),
+        },
+        _ => console::print_fmt(format_args!("usage: c6 [status|reset]\r\n")),
+    }
+}
+
+#[cfg(not(feature = "chip-esp32p4"))]
+fn cmd_c6(_args: &[&str]) {
+    console::print_fmt(format_args!("c6: not present on this board\r\n"));
+}
+
+#[cfg(feature = "chip-esp32p4")]
+fn cmd_wifi(args: &[&str]) {
+    use crate::drivers::{c6_link, wifi};
+
+    if !c6_link::is_ready() {
+        console::print_fmt(format_args!("wifi: C6 SDIO link is not ready (try 'c6 reset')\r\n"));
+        return;
+    }
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => match wifi::get_fw_version() {
+            Ok(fw) => console::print_fmt(format_args!(
+                "wifi: C6 ESP-Hosted FW v{}.{}.{}\r\n",
+                fw.major, fw.minor, fw.patch
+            )),
+            Err(e) => console::print_fmt(format_args!("wifi: status failed ({})\r\n", e)),
+        },
+        "init" | "start" => match wifi::start_sta() {
+            Ok(()) => console::print_fmt(format_args!("wifi: STA started\r\n")),
+            Err(e) => console::print_fmt(format_args!("wifi: start failed ({})\r\n", e)),
+        },
+        "mac" => match wifi::get_mac() {
+            Ok(m) => console::print_fmt(format_args!(
+                "wifi: STA MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\r\n",
+                m[0], m[1], m[2], m[3], m[4], m[5]
+            )),
+            Err(e) => console::print_fmt(format_args!("wifi: mac failed ({})\r\n", e)),
+        },
+        "scan" => {
+            console::print_fmt(format_args!("wifi: scanning...\r\n"));
+            console::flush();
+            match wifi::scan(12) {
+                Ok(aps) => {
+                    console::print_fmt(format_args!("wifi: {} APs found\r\n", aps.len()));
+                    for ap in aps {
+                        console::print_fmt(format_args!(
+                            "  ch {:2} | {:4} dBm | {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | {}\r\n",
+                            ap.channel,
+                            ap.rssi,
+                            ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5],
+                            ap.ssid
+                        ));
+                    }
+                }
+                Err(e) => console::print_fmt(format_args!("wifi: scan failed ({})\r\n", e)),
+            }
+        }
+        "connect" => {
+            let Some(ssid) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: wifi connect <ssid> [password]\r\n"));
+                return;
+            };
+            let pass = args.get(3).copied().unwrap_or("");
+            match wifi::connect(ssid, pass) {
+                Ok(()) => console::print_fmt(format_args!("wifi: connecting to '{}'...\r\n", ssid)),
+                Err(e) => console::print_fmt(format_args!("wifi: connect failed ({})\r\n", e)),
+            }
+        }
+        "disconnect" => match wifi::disconnect() {
+            Ok(()) => console::print_fmt(format_args!("wifi: disconnected\r\n")),
+            Err(e) => console::print_fmt(format_args!("wifi: disconnect failed ({})\r\n", e)),
+        },
+        _ => console::print_fmt(format_args!(
+            "usage: wifi [status|init|mac|scan|connect <ssid> [pass]|disconnect]\r\n"
+        )),
+    }
+}
+
+#[cfg(not(feature = "chip-esp32p4"))]
+fn cmd_wifi(_args: &[&str]) {
+    console::print_fmt(format_args!("wifi: not implemented on this board yet\r\n"));
+}
+
+#[cfg(feature = "chip-esp32p4")]
+fn cmd_ble(args: &[&str]) {
+    use crate::drivers::{ble, c6_link};
+
+    if !c6_link::is_ready() {
+        console::print_fmt(format_args!("ble: C6 SDIO link is not ready (try 'c6 reset')\r\n"));
+        return;
+    }
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => match ble::read_local_version() {
+            Ok(v) => console::print_fmt(format_args!(
+                "ble: HCI v{} LMP v{} mfr={:#06x}\r\n",
+                v.hci_ver, v.lmp_ver, v.manufacturer
+            )),
+            Err(e) => console::print_fmt(format_args!("ble: status failed ({})\r\n", e)),
+        },
+        "reset" => match ble::reset() {
+            Ok(()) => console::print_fmt(format_args!("ble: HCI reset ok\r\n")),
+            Err(e) => console::print_fmt(format_args!("ble: reset failed ({})\r\n", e)),
+        },
+        "addr" => match ble::read_bd_addr() {
+            Ok(a) => console::print_fmt(format_args!(
+                "ble: BD_ADDR {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\r\n",
+                a[0], a[1], a[2], a[3], a[4], a[5]
+            )),
+            Err(e) => console::print_fmt(format_args!("ble: addr failed ({})\r\n", e)),
+        },
+        "scan" => {
+            let ms = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1500);
+            console::print_fmt(format_args!("ble: scanning {} ms...\r\n", ms));
+            console::flush();
+            match ble::scan(ms) {
+                Ok(devs) => {
+                    console::print_fmt(format_args!("ble: {} devices found\r\n", devs.len()));
+                    for d in devs {
+                        console::print_fmt(format_args!(
+                            "  {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | {:4} dBm | {}\r\n",
+                            d.addr[0], d.addr[1], d.addr[2], d.addr[3], d.addr[4], d.addr[5],
+                            d.rssi,
+                            if d.name.is_empty() { "<unnamed>" } else { &d.name }
+                        ));
+                    }
+                }
+                Err(e) => console::print_fmt(format_args!("ble: scan failed ({})\r\n", e)),
+            }
+        }
+        _ => console::print_fmt(format_args!("usage: ble [status|reset|addr|scan [ms]]\r\n")),
+    }
+}
+
+#[cfg(not(feature = "chip-esp32p4"))]
+fn cmd_ble(_args: &[&str]) {
+    console::print_fmt(format_args!("ble: not implemented on this board yet\r\n"));
 }

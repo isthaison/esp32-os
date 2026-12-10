@@ -34,7 +34,7 @@ const MAX_FBS: usize = 3;
 /// LLIs in the circular DMA ring.  The ISR re-arms each one immediately after
 /// the DMA consumes it, so the ring never suspends regardless of ring depth.
 /// Two is sufficient; keeping it small reduces ISR overhead.
-const NUM_LLIS: usize = 2;
+const NUM_LLIS: usize = 4;
 const DMA_BURST_LEN: u32 = 256;
 const FIFO_EMPTY_THRESHOLD: u32 = 1024 - DMA_BURST_LEN;
 
@@ -144,7 +144,12 @@ pub struct DpiConfig {
 fn vdma_block_done_isr() {
     let channel_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed) as usize;
     let ch = VDMA::regs().ch(channel_id);
+    let stat = ch.intstatus0().read().bits();
     ch.intclear0().write(|w| unsafe { w.bits(0xFFFFFFFF) });
+
+    if (stat & 0x2001) == 0 {
+        return;
+    }
 
     LLI_STORAGE.with(|storage| {
         let mut storage = storage.get_mut();
@@ -257,15 +262,17 @@ impl<'d> DsiDpi<'d> {
         // - lp_vact_en: going LP during the active pixel burst corrupts video.
         // - frame_bta_ack_en: requesting a per-frame BTA stalls the host if the panel does not
         //   respond, freezing the video stream.
-        host.vid_mode_cfg().modify(|_, w| unsafe {
-            w.vid_mode_type().bits(2); // burst with sync pulses
-            w.lp_vsa_en().set_bit();
-            w.lp_vbp_en().set_bit();
-            w.lp_vfp_en().set_bit();
-            w.lp_hbp_en().set_bit();
-            w.lp_hfp_en().set_bit();
-            w.lp_cmd_en().set_bit()
-        });
+        unsafe {
+            host.vid_mode_cfg().write_with_zero(|w| {
+                w.vid_mode_type().bits(2); // burst with sync pulses
+                w.lp_vsa_en().set_bit();
+                w.lp_vbp_en().set_bit();
+                w.lp_vfp_en().set_bit();
+                w.lp_hbp_en().set_bit();
+                w.lp_hfp_en().set_bit();
+                w.lp_cmd_en().set_bit()
+            });
+        }
 
         let t = &config.timing;
         host.vid_pkt_size()
@@ -339,7 +346,10 @@ impl<'d> DsiDpi<'d> {
         });
         bridge
             .dpi_misc_config()
-            .modify(|_, w| unsafe { w.fifo_underrun_discard_vcnt().bits(t.h_active as u16) });
+            .modify(|_, w| unsafe {
+                w.fifo_underrun_discard_vcnt()
+                    .bits((t.vsw + t.vbp + t.v_active + t.vfp) as u16)
+            });
         bridge.pixel_type().modify(|_, w| unsafe {
             w.raw_type().bits(config.in_color_format.raw_type());
             w.dpi_type().bits(config.out_color_format.dpi_type());
@@ -386,6 +396,22 @@ impl<'d> DsiDpi<'d> {
         let vdma_channel_id = bus.guard.vdma_channel_id;
         VDMA_ISR_CHANNEL.store(vdma_channel_id, atomic::Ordering::Relaxed);
 
+        let mut vdma_ch = VdmaChannel::new(vdma_channel_id);
+        // ── VDMA block-done interrupt ──────────────────────────────────────
+        // Enable only block-transfer-done before starting the channel so
+        // per-burst interrupts (e.g. dst_transcomp) do not fire.
+        {
+            let ch = VDMA::regs().ch(vdma_channel_id as usize);
+            unsafe {
+                ch.intstatus_enable0()
+                    .write_with_zero(|w| w.ch1_enable_block_tfr_done_intstat().set_bit());
+                ch.intsignal_enable0()
+                    .write_with_zero(|w| w.ch1_enable_block_tfr_done_intsignal().set_bit());
+                ch.intclear0().write(|w| w.bits(0xFFFFFFFF));
+            }
+        }
+        interrupt::bind_handler(Interrupt::DMA, vdma_block_done_isr);
+
         LLI_STORAGE.with(|storage| {
             let mut storage = storage.get_mut();
             for i in 0..NUM_LLIS {
@@ -396,20 +422,8 @@ impl<'d> DsiDpi<'d> {
             // Flush the LLI descriptors from CPU cache → SRAM so the DMA sees them.
             storage.writeback();
 
-            VdmaChannel::new(vdma_channel_id).start(&storage[0]);
+            vdma_ch.start(&storage[0]);
         });
-
-        // ── VDMA block-done interrupt ──────────────────────────────────────
-        // Enable the block-transfer-done signal so the ISR fires after every
-        // frame block and re-arms the consumed LLI.
-        {
-            let ch = VDMA::regs().ch(vdma_channel_id as usize);
-            ch.intstatus_enable0()
-                .write(|w| w.ch1_enable_block_tfr_done_intstat().set_bit());
-            ch.intsignal_enable0()
-                .write(|w| w.ch1_enable_block_tfr_done_intsignal().set_bit());
-        }
-        interrupt::bind_handler(Interrupt::DMA, vdma_block_done_isr);
 
         // ── Enable video mode ──────────────────────────────────────────────
         host.mode_cfg()
@@ -461,13 +475,13 @@ impl<'d> DsiDpi<'d> {
         // block is unaffected; the new pixels appear on the next block boundary.
         let src = self.fb_ptrs[back] as u32;
         LLI_STORAGE.with(|storage| {
-            let storage = storage.get_mut();
+            let mut storage = storage.get_mut();
             for lli in storage.iter() {
                 lli.set_source(src);
+                lli.rearm();
             }
+            storage.writeback();
         });
-
-        // The ISR will flush the cache, no need to do it here.
 
         self.current_fb = back;
     }
@@ -478,9 +492,12 @@ impl<'d> DsiDpi<'d> {
     /// that is already pending (i.e. fired while the CPU was busy rendering)
     /// returns immediately.
     pub fn wait_for_vsync(&mut self) {
-        let bridge = MIPI_DSI_BRIDGE::regs();
-        while !bridge.int_raw().read().vsync().bit_is_set() {}
-        bridge.int_clr().write(|w| w.vsync().clear_bit_by_one());
+        #[cfg(not(feature = "p4-v01"))]
+        {
+            let bridge = MIPI_DSI_BRIDGE::regs();
+            while !bridge.int_raw().read().vsync().bit_is_set() {}
+            bridge.int_clr().write(|w| w.vsync().clear_bit_by_one());
+        }
     }
 
     /// Async: yield until the next vsync event.

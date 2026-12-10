@@ -26,13 +26,13 @@ RESERVED_L2_CACHE = 0;
 
 MEMORY
 {
-    RAM : ORIGIN = 0x4FF00000 + RESERVED_L2_CACHE, LENGTH = 0xADFC0 - RESERVED_L2_CACHE
+    /* On ESP32-P4 rev < v3.0 (v0.0 / v0.1), L2 cache sits at the top of
+       L2MEM (0x4FFA0000..0x4FFC0000 for 128 KB), and ROM/bootloader reserves
+       0x4FF2BBD0..0x4FF40000. Keep HP RAM strictly within 0x4FF40000..0x4FFA0000
+       so PSRAM/cache traffic never overwrites the stack. */
+    RAM : ORIGIN = 0x4FF40000, LENGTH = 0x60000
 
-    /* Memory available after the 2nd stage bootloader finishes.
-       Upper bound is __stack_app = 0x4ffbefc0.
-       Source: esp-idf C:\_Espressif\esp-idf\components\bootloader\subproject\main\ld\esp32p4\bootloader.memory.ld.in
-    */
-    dram2_seg ( RW ): ORIGIN = ORIGIN(RAM) + LENGTH(RAM), len = 0x4ffbefc0 - (ORIGIN(RAM) + LENGTH(RAM))
+    dram2_seg ( RW ): ORIGIN = ORIGIN(RAM) + LENGTH(RAM), len = 0
 
     /* External flash (XIP via cache); +0x20 skips the IDF app image header. */
     ROM : ORIGIN = 0x40000000 + 0x20, LENGTH = 0x400000 - 0x20

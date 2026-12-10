@@ -6,6 +6,9 @@ use crate::{peripherals::HP_SYS_CLKRST, system::Peripheral};
 pub(crate) fn set_tx_clock(peripheral: Peripheral, clock_settings: &I2sClockDividers) {
     let clkm_div = clock_settings.mclk_dividers();
     let clkrst = HP_SYS_CLKRST::regs();
+    #[cfg(feature = "p4-v01")]
+    let clock_source: u8 = 0; // XTAL (40 MHz); PLL_160M (3) is P4 rev >= v3.0 only.
+    #[cfg(not(feature = "p4-v01"))]
     let clock_source = property!("i2s.default_clock_source");
 
     match peripheral {
@@ -113,6 +116,9 @@ pub(crate) fn set_tx_clock(peripheral: Peripheral, clock_settings: &I2sClockDivi
 pub(crate) fn set_rx_clock(peripheral: Peripheral, clock_settings: &I2sClockDividers) {
     let clkm_div = clock_settings.mclk_dividers();
     let clkrst = HP_SYS_CLKRST::regs();
+    #[cfg(feature = "p4-v01")]
+    let clock_source: u8 = 0; // XTAL (40 MHz); PLL_160M (3) is P4 rev >= v3.0 only.
+    #[cfg(not(feature = "p4-v01"))]
     let clock_source = property!("i2s.default_clock_source");
 
     match peripheral {

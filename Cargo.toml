@@ -40,6 +40,7 @@ chip-esp32p4 = [
 
 # Board profiles. Each one pulls in the matching chip.
 board-s3-devkitc-1 = ["chip-esp32s3"]
+board-waveshare-s3-lcd-4-3 = ["chip-esp32s3"]
 board-p4-function-ev = ["chip-esp32p4"]
 
 # The board currently attached to the development machine.

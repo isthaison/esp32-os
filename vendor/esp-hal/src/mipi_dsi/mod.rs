@@ -186,7 +186,17 @@ impl<'d> MipiDsi<'d> {
             MipiDsiInstance::MipiDsi.configure_phy_pll_refclk(clocks, config.phy_pll_refclk);
             MipiDsiInstance::MipiDsi.request_phy_pll_refclk(clocks);
 
-            MipiDsiInstance::phy_pll_refclk_config_frequency(clocks, config.phy_pll_refclk)
+            #[cfg(feature = "p4-v01")]
+            {
+                // On ESP32-P4 rev < v3.0, the D-PHY PLL reference clock shares
+                // the D-PHY configuration clock (PLL_F20M = 20 MHz) rather than
+                // using the rev v3.0 peri_clk_ctrl03 PLL refclk mux.
+                20_000_000u32
+            }
+            #[cfg(not(feature = "p4-v01"))]
+            {
+                MipiDsiInstance::phy_pll_refclk_config_frequency(clocks, config.phy_pll_refclk)
+            }
         });
         let ref_freq_mhz = ref_freq_hz as f32 / 1_000_000.0;
 

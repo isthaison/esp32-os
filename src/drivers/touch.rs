@@ -1,11 +1,7 @@
-//! GT911 capacitive touch controller for the ESP32-P4-Function-EV-Board.
-
-use esp_hal::gpio::AnyPin;
-use esp_hal::i2c::master::{Config, I2c};
-use esp_hal::peripherals::I2C0;
-use esp_hal::time::Rate;
+//! GT911 capacitive touch controller over the shared I2C0 bus.
 
 use crate::board::TouchProfile;
+use crate::drivers::i2c_bus;
 
 const REG_PRODUCT_ID: u16 = 0x8140;
 const REG_STATUS: u16 = 0x814E;
@@ -19,24 +15,14 @@ pub struct Point {
 }
 
 pub struct Touch {
-    i2c: I2c<'static, esp_hal::Blocking>,
     address: u8,
     pressed: bool,
 }
 
 impl Touch {
-    /// Initialise the I2C bus and verify that a GT911 responds.
-    pub fn init(peripheral: I2C0<'static>, profile: TouchProfile) -> Result<Self, &'static str> {
-        let i2c = I2c::new(
-            peripheral,
-            Config::default().with_frequency(Rate::from_khz(400)),
-        )
-        .map_err(|_| "invalid touch I2C configuration")?
-        .with_sda(unsafe { AnyPin::steal(profile.sda) })
-        .with_scl(unsafe { AnyPin::steal(profile.scl) });
-
+    /// Verify that a GT911 responds on the shared I2C0 bus.
+    pub fn init(profile: TouchProfile) -> Result<Self, &'static str> {
         let mut touch = Self {
-            i2c,
             address: profile.address,
             pressed: false,
         };
@@ -71,7 +57,7 @@ impl Touch {
             })
         };
 
-        self.i2c.write(self.address, &[0x81, 0x4E, 0])?;
+        i2c_bus::write(self.address, &[0x81, 0x4E, 0])?;
 
         match point {
             Some(point) if !self.pressed => {
@@ -92,6 +78,6 @@ impl Touch {
         buffer: &mut [u8],
     ) -> Result<(), esp_hal::i2c::master::Error> {
         let address = [(register >> 8) as u8, register as u8];
-        self.i2c.write_read(self.address, &address, buffer)
+        i2c_bus::write_read(self.address, &address, buffer)
     }
 }

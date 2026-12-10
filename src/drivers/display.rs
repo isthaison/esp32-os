@@ -140,7 +140,7 @@ impl Display {
                     MipiDsiPhyPllRefclkSclk::Xtal,
                     0,
                 ))
-                .with_force_clock_lane_hs(false),
+                .with_force_clock_lane_hs(true),
         )
         .map_err(|_| "MIPI-DSI D-PHY did not lock")?;
 
@@ -178,7 +178,7 @@ impl Display {
                         v_active: HEIGHT as u32,
                         vsw: 1,
                         vbp: 20,
-                        vfp: 20,
+                        vfp: 10,
                     },
                 },
                 &framebuffers,

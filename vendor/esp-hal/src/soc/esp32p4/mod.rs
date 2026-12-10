@@ -59,7 +59,11 @@ pub(crate) unsafe fn cache_writeback_addr(addr: u32, size: u32) {
     }
 
     unsafe {
-        Cache_WriteBack_Addr(CACHE_MAP_L1_DCACHE | cache_l2_bus(addr), addr, size);
+        Cache_WriteBack_Addr(CACHE_MAP_L1_DCACHE, addr, size);
+        let l2 = cache_l2_bus(addr);
+        if l2 != 0 {
+            Cache_WriteBack_Addr(l2, addr, size);
+        }
     }
 }
 
@@ -91,5 +95,12 @@ pub(crate) unsafe fn cache_invalidate_icache_addr(addr: u32, size: u32) {
 #[cfg(i2s_driver_supported)]
 #[cfg_attr(not(feature = "unstable"), allow(unused))]
 pub(crate) fn i2s_sclk_frequency() -> u32 {
-    clocks::pll_f160m_frequency()
+    #[cfg(feature = "p4-v01")]
+    {
+        40_000_000
+    }
+    #[cfg(not(feature = "p4-v01"))]
+    {
+        clocks::pll_f160m_frequency()
+    }
 }

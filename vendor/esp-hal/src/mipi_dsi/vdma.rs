@@ -40,8 +40,8 @@ const CTRL_LO: u32 = PORT_MEMORY        // bit  0: sms
     | (8         << 14)                 // bits 17:14 src_msize     (512)
     | (7         << 18); // bits 21:18 dst_msize     (256)
 
-/// CTL1 base: arlen_en=1, arlen=16, awlen_en=1, awlen=16.
-const CTRL_HI_BASE: u32 = (1 << 6) | (16 << 7) | (1 << 15) | (16 << 16);
+/// CTL1 base: arlen_en=1, arlen=16, awlen_en=1, awlen=16, ioc_blktfr=1 (bit 26).
+const CTRL_HI_BASE: u32 = (1 << 6) | (16 << 7) | (1 << 15) | (16 << 16) | (1 << 26);
 
 const LLI_VALID: u32 = 1 << 31;
 

@@ -2,15 +2,26 @@
 //!
 //! Everything that differs between the supported chips is behind `cfg` here.
 
+use core::cell::RefCell;
+
+use critical_section::Mutex;
 use esp_hal::time::Duration;
 use esp_hal::timer::PeriodicTimer;
 use esp_hal::timer::timg::{Timer, TimerGroup};
 
 use crate::kernel::time::TICK_HZ;
 
+static SCHED_TIMER: Mutex<RefCell<Option<PeriodicTimer<'static, esp_hal::Blocking>>>> =
+    Mutex::new(RefCell::new(None));
+
 /// Timer interrupt handler. Runs every scheduler tick.
 #[esp_hal::handler]
 fn timer_tick() {
+    critical_section::with(|cs| {
+        if let Some(timer) = SCHED_TIMER.borrow_ref_mut(cs).as_mut() {
+            timer.clear_interrupt();
+        }
+    });
     crate::kernel::time::on_tick();
 }
 
@@ -27,6 +38,10 @@ pub fn start_timer(timg0: esp_hal::peripherals::TIMG0<'static>) {
         .start(period)
         .expect("failed to arm the scheduler timer");
     timer.listen();
+
+    critical_section::with(|cs| {
+        *SCHED_TIMER.borrow_ref_mut(cs) = Some(timer);
+    });
 
     enable_interrupts();
 }

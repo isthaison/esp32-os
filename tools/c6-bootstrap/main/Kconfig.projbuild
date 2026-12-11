@@ -1,0 +1,19 @@
+menu "C6 SDIO bootstrap"
+
+    config C6_BOOT_GPIO
+        int "P4 GPIO wired to C6 IO9 (BOOT)"
+        range 0 54
+        default 48
+        help
+            Free P4 GPIO connected to J2 pin 6 (C6_IO9). Pulled low while the
+            C6 is reset to enter SDIO download mode. GPIO48 is J1 pin 33.
+
+    config C6_RESET_GPIO
+        int "P4 GPIO wired to C6 CHIP_PU (EN)"
+        range 0 54
+        default 54
+        help
+            P4 GPIO connected to the C6 reset line. The board already wires
+            C6_EN to GPIO54.
+
+endmenu

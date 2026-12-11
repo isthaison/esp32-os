@@ -10,6 +10,7 @@ default-run = "esp32-os"
 [features]
 # Chip selection. Enable exactly one chip (board features do this for you).
 baremetal = []
+c6-ota = []
 chip-esp32s3 = [
     "baremetal",
     "dep:esp-backtrace",
@@ -40,7 +41,7 @@ chip-esp32p4 = [
 ]
 
 # Driver capabilities (enabled by board profiles below).
-has-display = ["dep:miniz_oxide"]
+has-display = []
 drv-ch422g = []
 drv-tca9554 = []
 drv-s3-rgb = []
@@ -60,6 +61,7 @@ drv-wifi-s3 = [
     "dep:embedded-tls",
     "dep:embedded-io",
     "dep:rand_core",
+    "dep:miniz_oxide",
     "esp-radio/wifi",
     "esp-radio/unstable",
     "esp-radio/esp32s3",
@@ -113,7 +115,6 @@ board-p4-function-ev = [
     "has-display",
     "drv-touch-goodix",
     "drv-audio-es8311",
-    "drv-audio-es7210",
     "drv-camera-p4",
 ]
 

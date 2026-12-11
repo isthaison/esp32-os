@@ -123,14 +123,16 @@ pub fn bring_up_board(flush_console: fn()) {
 
     #[cfg(feature = "drv-camera-p4")]
     match drivers::camera::init() {
-        Ok(cam) => kprintln!(
-            "camera: {} ready on I2C0 ({:#04x}, id={:#06x}, {}x{})",
-            cam.sensor_name,
-            cam.i2c_addr,
-            cam.chip_id,
-            cam.width,
-            cam.height
-        ),
+        Ok(cam) => {
+            kprintln!(
+                "camera: {} ready on I2C0 ({:#04x}, id={:#06x}, {}x{}; run 'camera csi' to stream)",
+                cam.sensor_name,
+                cam.i2c_addr,
+                cam.chip_id,
+                cam.width,
+                cam.height
+            );
+        }
         Err(reason) => kprintln!("camera: {} (preview simulation active)", reason),
     }
 
@@ -138,14 +140,24 @@ pub fn bring_up_board(flush_console: fn()) {
         kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
         flush_console();
         match drivers::c6_link::init(c6_cfg) {
-            Ok(card) => kprintln!(
-                "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
-                card.rca,
-                card.manfid,
-                card.prodid,
-                card.bus_width,
-                card.clock_khz
-            ),
+            Ok(card) => {
+                kprintln!(
+                    "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
+                    card.rca,
+                    card.manfid,
+                    card.prodid,
+                    card.bus_width,
+                    card.clock_khz
+                );
+                match drivers::wifi::start_sta() {
+                    Ok(()) => kprintln!("wifi: ESP32-C6 station mode started"),
+                    Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
+                }
+                match drivers::ble::reset() {
+                    Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
+                    Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
+                }
+            }
             Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
         }
     }

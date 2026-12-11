@@ -227,7 +227,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     if in_rect(x, y, layout.beep) {
         #[cfg(feature = "drv-audio-es8311")]
         {
-            if crate::drivers::audio::play_tone(880, 120).is_ok() {
+            if crate::drivers::audio::play_tone(880, 220).is_ok() {
                 show_toast("Played 880 Hz beep");
             } else {
                 show_toast("Audio not ready");

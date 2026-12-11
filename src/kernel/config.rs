@@ -66,7 +66,7 @@ impl OsConfig {
             ble_discoverable: 0,
             theme_mode: 0,
             accent: 0,
-            brightness: 90,
+            brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 90 },
             lang: 0,
             wifi_ssid: [0; 32],
             wifi_pass: [0; 64],

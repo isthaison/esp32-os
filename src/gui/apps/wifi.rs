@@ -460,10 +460,12 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         });
         #[cfg(feature = "chip-esp32p4")]
         {
-            let _ = crate::drivers::wifi::start_sta();
-            match crate::drivers::wifi::scan(4) {
+            match crate::drivers::wifi::scan(crate::drivers::wifi::MAX_APS as u32) {
                 Ok(_) => show_toast("Wi-Fi scan complete"),
-                Err(_) => show_toast("Wi-Fi scan failed"),
+                Err(reason) => {
+                    STATE.with(|s| s.wifi_scanned = false);
+                    show_toast(reason);
+                }
             }
         }
         #[cfg(feature = "drv-wifi-s3")]
@@ -477,6 +479,34 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
         show_toast("No Wi-Fi driver linked");
         return;
+    }
+
+    #[cfg(feature = "chip-esp32p4")]
+    if x >= layout.row_x
+        && x < layout.row_x + layout.row_w
+        && y >= layout.row_y0
+        && y < layout.list_y + layout.list_h
+    {
+        let scroll = STATE.with(|s| s.wifi_scroll);
+        let offset = y - layout.row_y0 + scroll;
+        if offset >= 0 {
+            let idx = (offset / layout.row_step) as usize;
+            let row_rem = offset % layout.row_step;
+            if row_rem <= layout.row_h {
+                let (aps, count) = crate::drivers::wifi::aps();
+                if idx < count && aps[idx].ssid_len > 0 {
+                    let ap = aps[idx];
+                    STATE.with(|s| {
+                        s.wifi_selected_ssid = ap.ssid;
+                        s.wifi_selected_len = ap.ssid_len as usize;
+                        s.wifi_pass = [0; 32];
+                        s.wifi_pass_len = 0;
+                        s.wifi_kb_mode = 0;
+                        s.wifi_kb_open = true;
+                    });
+                }
+            }
+        }
     }
 
     #[cfg(feature = "drv-wifi-s3")]

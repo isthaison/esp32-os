@@ -177,6 +177,7 @@ fn execute(line: &str) {
         "kbd" => cmd_kbd(args),
         "i2c" => cmd_i2c(args),
         "audio" => cmd_audio(args),
+        "camera" | "cam" => cmd_camera(args),
         "c6" => cmd_c6(args),
         "wifi" => cmd_wifi(args),
         "net" => cmd_net(args),
@@ -219,7 +220,8 @@ fn cmd_help() {
          \x20 remote <cmd>     remote control: PING|STATE|FRAME|SCREEN|TAP|SWIPE|KEY\r\n\
          \x20 kbd <cmd|text>   external keyboard input: <text>|bs|enter|esc\r\n\
          \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
-         \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset\r\n\
+         \x20 camera <cmd>      MIPI-CSI camera: status|info|csi|link\r\n\
+         \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset|ota\r\n\
          \x20 wifi <cmd>        Wi-Fi via C6: status|init|mac|scan|connect|disconnect\r\n\
          \x20 ble <cmd>         BLE via C6 HCI: status|reset|addr|scan\r\n\
          \x20 clear             clear the screen\r\n\
@@ -506,6 +508,18 @@ fn cmd_ui(args: &[&str]) {
                 t_errs,
                 t_last
             ));
+            #[cfg(feature = "chip-esp32p4")]
+            {
+                let h = esp_hal::peripherals::MIPI_DSI_HOST::regs();
+                let b = esp_hal::peripherals::MIPI_DSI_BRIDGE::regs();
+                console::print_fmt(format_args!(
+                    "dsi: int_st0={:#010x} int_st1={:#010x} phy_st={:#010x} brg_raw={:#010x}\r\n",
+                    h.int_st0().read().bits(),
+                    h.int_st1().read().bits(),
+                    h.phy_status().read().bits(),
+                    b.int_raw().read().bits(),
+                ));
+            }
         }
         "on" | "enable" => {
             gui::set_enabled(true);
@@ -676,6 +690,67 @@ fn cmd_audio(_args: &[&str]) {
     console::print_fmt(format_args!("audio: not supported on this board\r\n"));
 }
 
+#[cfg(feature = "drv-camera-p4")]
+fn print_csi_status(st: &crate::drivers::cam_csi::CsiStatus) {
+    console::print_fmt(format_args!(
+        "csi: host v{:08x} | stop-state samples {}x | d0 active {}/{} d1 active {}/{} | link {}\r\n",
+        st.version,
+        st.samples,
+        st.data0_active,
+        st.samples,
+        st.data1_active,
+        st.samples,
+        if st.link_alive() { "ALIVE" } else { "idle" }
+    ));
+    console::print_fmt(format_args!(
+        "csi: int_main={:#010x} int_phy={:#010x} int_phy_fatal={:#010x}\r\n",
+        st.int_st_main, st.int_st_phy, st.int_st_phy_fatal
+    ));
+}
+
+#[cfg(feature = "drv-camera-p4")]
+fn cmd_camera(args: &[&str]) {
+    use crate::drivers::{cam_csi, camera};
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" | "info" => {
+            let cam = camera::info();
+            console::print_fmt(format_args!(
+                "camera: {} on I2C0 {:#04x} | {}x{} | hw_ready={} | exposure {:+} EV | zoom {} | filter {} | photos {}\r\n",
+                cam.sensor_name,
+                cam.i2c_addr,
+                cam.width,
+                cam.height,
+                cam.hw_ready,
+                cam.exposure,
+                if cam.zoom_2x { "2x" } else { "1x" },
+                cam.filter.label(),
+                cam.photos_taken
+            ));
+        }
+        "csi" => match cam_csi::start() {
+            Ok(st) => {
+                console::print_fmt(format_args!(
+                    "csi: SC2336 {}x{} RAW8, {} lanes @ {} Mbps\r\n",
+                    cam_csi::WIDTH,
+                    cam_csi::HEIGHT,
+                    cam_csi::LANES,
+                    cam_csi::LANE_MBPS
+                ));
+                print_csi_status(&st);
+            }
+            Err(reason) => console::print_fmt(format_args!("csi: bring-up failed ({})\r\n", reason)),
+        },
+        "link" => print_csi_status(&cam_csi::sample_link()),
+        _ => console::print_fmt(format_args!("usage: camera [status|info|csi|link]\r\n")),
+    }
+}
+
+#[cfg(not(feature = "drv-camera-p4"))]
+fn cmd_camera(_args: &[&str]) {
+    console::print_fmt(format_args!("camera: not supported on this board\r\n"));
+}
+
 #[cfg(feature = "chip-esp32p4")]
 fn cmd_c6(args: &[&str]) {
     use crate::drivers::{c6_link, wifi};
@@ -711,7 +786,37 @@ fn cmd_c6(args: &[&str]) {
             )),
             Err(e) => console::print_fmt(format_args!("c6: reset failed ({})\r\n", e)),
         },
-        _ => console::print_fmt(format_args!("usage: c6 [status|reset]\r\n")),
+        "ota" => {
+            #[cfg(feature = "c6-ota")]
+            {
+                console::print_fmt(format_args!("c6: updating ESP-Hosted firmware...\r\n"));
+                console::flush();
+                let mut last_bucket = 0usize;
+                match crate::drivers::c6_ota::update(|written, total| {
+                    let bucket = written * 10 / total;
+                    if bucket > last_bucket {
+                        last_bucket = bucket;
+                        console::print_fmt(format_args!(
+                            "c6: OTA {}% ({}/{} bytes)\r\n",
+                            written * 100 / total,
+                            written,
+                            total
+                        ));
+                        console::flush();
+                    }
+                }) {
+                    Ok(()) => console::print_fmt(format_args!(
+                        "c6: OTA accepted; coprocessor will reboot in about 5 seconds\r\n"
+                    )),
+                    Err(e) => console::print_fmt(format_args!("c6: OTA failed ({})\r\n", e)),
+                }
+            }
+            #[cfg(not(feature = "c6-ota"))]
+            console::print_fmt(format_args!(
+                "c6: OTA image not embedded; build with 'bash tools/build-p4-ota.sh'\r\n"
+            ));
+        }
+        _ => console::print_fmt(format_args!("usage: c6 [status|reset|ota]\r\n")),
     }
 }
 
@@ -725,17 +830,49 @@ fn cmd_wifi(args: &[&str]) {
     use crate::drivers::{c6_link, wifi};
 
     if !c6_link::is_ready() {
-        console::print_fmt(format_args!("wifi: C6 SDIO link is not ready (try 'c6 reset')\r\n"));
+        console::print_fmt(format_args!(
+            "wifi: C6 SDIO link is down; check ESP-Hosted firmware and stable 5 V power\r\n"
+        ));
         return;
     }
     match args.get(1).copied().unwrap_or("status") {
-        "status" => match wifi::get_fw_version() {
-            Ok(fw) => console::print_fmt(format_args!(
-                "wifi: C6 ESP-Hosted FW v{}.{}.{}\r\n",
-                fw.major, fw.minor, fw.patch
-            )),
-            Err(e) => console::print_fmt(format_args!("wifi: status failed ({})\r\n", e)),
-        },
+        "status" => {
+            if let Ok(fw) = wifi::get_fw_version() {
+                console::print_fmt(format_args!(
+                    "wifi: C6 ESP-Hosted FW v{}.{}.{}\r\n",
+                    fw.major, fw.minor, fw.patch
+                ));
+            }
+            if let Ok(m) = wifi::get_mac() {
+                console::print_fmt(format_args!(
+                    "wifi: STA MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | ready={}\r\n",
+                    m[0], m[1], m[2], m[3], m[4], m[5],
+                    wifi::is_ready()
+                ));
+            }
+            if let Some(info) = wifi::refresh_connection_info() {
+                let ssid = core::str::from_utf8(&info.ssid[..info.ssid_len as usize]).unwrap_or("?");
+                console::print_fmt(format_args!(
+                    "wifi: connected to '{}' (ch {} bssid {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} rssi {:?} dBm)\r\n",
+                    ssid,
+                    info.channel,
+                    info.bssid[0], info.bssid[1], info.bssid[2],
+                    info.bssid[3], info.bssid[4], info.bssid[5],
+                    info.rssi
+                ));
+            } else {
+                console::print_fmt(format_args!(
+                    "wifi: state={:?}\r\n",
+                    match wifi::connect_status() {
+                        wifi::ConnectStatus::Idle => "idle",
+                        wifi::ConnectStatus::Connecting => "connecting",
+                        wifi::ConnectStatus::Connected => "connected",
+                        wifi::ConnectStatus::Disconnecting => "disconnecting",
+                        wifi::ConnectStatus::Failed => "failed",
+                    }
+                ));
+            }
+        }
         "init" | "start" => match wifi::start_sta() {
             Ok(()) => console::print_fmt(format_args!("wifi: STA started\r\n")),
             Err(e) => console::print_fmt(format_args!("wifi: start failed ({})\r\n", e)),
@@ -970,7 +1107,9 @@ fn cmd_ble(args: &[&str]) {
     use crate::drivers::{ble, c6_link};
 
     if !c6_link::is_ready() {
-        console::print_fmt(format_args!("ble: C6 SDIO link is not ready (try 'c6 reset')\r\n"));
+        console::print_fmt(format_args!(
+            "ble: C6 SDIO link is down; check ESP-Hosted firmware and stable 5 V power\r\n"
+        ));
         return;
     }
     match args.get(1).copied().unwrap_or("status") {

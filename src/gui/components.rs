@@ -283,10 +283,10 @@ pub fn slider_value(x: i32, rect: (i32, i32, i32, i32), min: u32, max: u32) -> u
     min + (rel * span + usable as u32 / 2) / usable as u32
 }
 
-/// Hit-test a slider rect with generous vertical touch margin.
+/// Hit-test a slider rect with generous touch margin without overlapping neighbors.
 pub fn slider_hit(x: i32, y: i32, rect: (i32, i32, i32, i32)) -> bool {
-    const PAD_X: i32 = 8;
-    const PAD_Y: i32 = 10;
+    const PAD_X: i32 = 16;
+    const PAD_Y: i32 = 12;
     x >= rect.0 - PAD_X
         && x < rect.0 + rect.2 + PAD_X
         && y >= rect.1 - PAD_Y

@@ -159,6 +159,18 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "flash_c6",
+        "description": "Flash Espressif's ESP-Hosted-MCU firmware to the ESP32-C6 using the ESP-IDF esptool workflow and automatic serial-port selection.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "port": {"type": "string", "description": "Optional explicit C6 serial port"},
+                "baud": {"type": "integer", "description": "Flash baud rate (default: 460800)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "serial_command",
         "description": "Send a shell command to esp32-os (e.g. 'mem', 'ui status', 'ui maps', 'wifi scan', 'ble list', 'config') and return the serial output.",
         "inputSchema": {
@@ -512,6 +524,41 @@ class Esp32McpCore:
                 except Exception:
                     pass
 
+            return [{"type": "text", "text": f"exit_code={res.returncode}\n{combined}"}], (res.returncode != 0)
+
+        if name == "flash_c6":
+            was_connected = False
+            if self.studio and getattr(self.studio, "ser", None):
+                was_connected = True
+                try:
+                    self.studio.disconnect_serial()
+                except Exception:
+                    pass
+                time.sleep(0.25)
+
+            script = os.path.join(REPO_ROOT, "tools", "flash-c6.py")
+            command = [
+                sys.executable,
+                script,
+            ]
+            if args.get("port"):
+                command.append(str(args["port"]))
+            if args.get("baud"):
+                command.extend(["--baud", str(int(args["baud"]))])
+
+            res = subprocess.run(
+                command,
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            if was_connected and self.studio and res.returncode == 0:
+                try:
+                    self.studio.root.after(1200, self.studio._auto_connect_on_start)
+                except Exception:
+                    pass
+            combined = (res.stdout + "\n" + res.stderr).strip()
             return [{"type": "text", "text": f"exit_code={res.returncode}\n{combined}"}], (res.returncode != 0)
 
         if name == "serial_command":

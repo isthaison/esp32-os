@@ -1,0 +1,6 @@
+# Partition table for the temporary C6 provisioning firmware. The ESP-Hosted
+# images are embedded in the application, so the factory app needs ~1.9 MB.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     ,        0x6000,
+phy_init, data, phy,     ,        0x1000,
+factory,  app,  factory, ,        1920K,

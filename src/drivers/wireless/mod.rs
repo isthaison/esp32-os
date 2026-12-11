@@ -1,0 +1,22 @@
+//! Wireless drivers: ESP32-C6 ESP-Hosted SDIO (Wi-Fi/BLE/OTA) and native ESP32-S3 radio.
+
+#[cfg(feature = "chip-esp32p4")]
+pub mod c6_link;
+
+#[cfg(all(feature = "chip-esp32p4", feature = "c6-ota"))]
+pub mod c6_ota;
+
+#[cfg(feature = "chip-esp32p4")]
+pub mod wifi_c6;
+
+#[cfg(feature = "chip-esp32p4")]
+pub mod ble_c6;
+
+#[cfg(feature = "drv-wifi-s3")]
+pub mod wifi_s3;
+
+#[cfg(feature = "drv-wifi-s3")]
+pub mod net_s3;
+
+#[cfg(feature = "drv-ble-s3")]
+pub mod ble_s3;

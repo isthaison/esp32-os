@@ -230,6 +230,7 @@ class Esp32OsStudio:
         tk.Button(btns, text="Build Only", command=lambda: self.run_build_flash(do_build=True, do_flash=False), bg="#1e293b", fg="#e6edf3", relief="flat", padx=14, pady=8).pack(side="left", padx=4)
         tk.Button(btns, text="Flash Only", command=lambda: self.run_build_flash(do_build=False, do_flash=True), bg="#1e40af", fg="#e6edf3", relief="flat", padx=14, pady=8).pack(side="left", padx=4)
         tk.Button(btns, text="Build & Flash", command=lambda: self.run_build_flash(do_build=True, do_flash=True), bg="#0e6059", fg="#ffffff", font=("Segoe UI", 9, "bold"), relief="flat", padx=16, pady=8).pack(side="left", padx=4)
+        tk.Button(btns, text="Auto-Flash C6", command=self.run_flash_c6, bg="#6d28d9", fg="#ffffff", relief="flat", padx=14, pady=8).pack(side="left", padx=4)
         tk.Button(btns, text="Stop", command=self.stop_proc, bg="#7f1d1d", fg="#e6edf3", relief="flat", padx=12, pady=8).pack(side="right", padx=4)
 
     def _build_env_tab(self, parent):
@@ -428,6 +429,27 @@ class Esp32OsStudio:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             self.log("Process terminated.")
+
+    def run_flash_c6(self):
+        def worker():
+            if self.ser:
+                self.disconnect_serial()
+            self.log(">>> Auto-detecting ESP32-C6 on ESP-Prog J2...")
+            script = os.path.join(REPO_ROOT, "tools", "flash-c6.py")
+            self.proc = subprocess.Popen(
+                [sys.executable, script],
+                cwd=REPO_ROOT,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            for line in self.proc.stdout:
+                self.log(line)
+            rc = self.proc.wait()
+            self.proc = None
+            self.log(f"--- C6 Flash Finished (exit {rc}) ---")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def run_build_flash(self, do_build: bool, do_flash: bool):
         port = self._selected_com()

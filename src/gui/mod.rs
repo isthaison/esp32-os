@@ -19,6 +19,7 @@ pub mod components;
 pub mod i18n;
 pub mod icons;
 pub mod log;
+#[cfg(feature = "drv-wifi-s3")]
 pub mod png_dec;
 pub mod screens;
 pub mod theme;
@@ -238,7 +239,7 @@ impl UiState {
             ble_discoverable: false,
             ble_scanned: false,
             control_shade: false,
-            brightness: 100,
+            brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
         }
     }
 }
@@ -256,44 +257,65 @@ pub(self) fn show_toast(msg: &str) {
 }
 
 pub(self) static STATE: Mutex<UiState> = Mutex::new(UiState::new());
-static MIRROR_FRAME: Mutex<(usize, usize, alloc::vec::Vec<u16>)> =
-    Mutex::new((0, 0, alloc::vec::Vec::new()));
+
+/// The most recently drawn frame, referenced in place instead of copied.
+///
+/// Copying 1024x600 RGB565 (1.2 MiB) every frame saturated the PSRAM bus and
+/// starved the DSI VDMA, blanking the panel. The pointer is only read on
+/// demand by the `FRAME` remote command, which runs on the same cooperative
+/// executor as the GUI (so the buffer cannot be redrawn mid-encode).
+struct MirrorFrame {
+    width: usize,
+    height: usize,
+    ptr: usize,
+}
+
+static MIRROR_FRAME: Mutex<MirrorFrame> = Mutex::new(MirrorFrame {
+    width: 0,
+    height: 0,
+    ptr: 0,
+});
 
 /// Base64-encode native-resolution RGB565 run-length data directly from PSRAM.
 pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize, usize) {
-    MIRROR_FRAME.with(|m| {
-        let w = m.0;
-        let h = m.1;
-        let n = (w * h).min(m.2.len());
-        let mut runs = 0usize;
-        let mut i = 0usize;
-        while i < n {
-            let val = m.2[i];
-            let mut cnt = 1u8;
-            while i + (cnt as usize) < n && cnt < 255 && m.2[i + cnt as usize] == val {
-                cnt += 1;
-            }
-            runs += 1;
-            i += cnt as usize;
+    let (w, h, ptr) = MIRROR_FRAME.with(|m| (m.width, m.height, m.ptr));
+    if ptr == 0 || w == 0 || h == 0 {
+        return (0, 0);
+    }
+    let n = w * h;
+    // SAFETY: `ptr` is the live framebuffer recorded by the GUI task. Both the
+    // GUI and this encoder run on the single cooperative executor, so the
+    // buffer is not being drawn while we read it, and it lives forever.
+    let pixels = unsafe { core::slice::from_raw_parts(ptr as *const u16, n) };
+
+    let mut runs = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        let val = pixels[i];
+        let mut cnt = 1u8;
+        while i + (cnt as usize) < n && cnt < 255 && pixels[i + cnt as usize] == val {
+            cnt += 1;
         }
-        out.reserve(runs.saturating_mul(4));
-        const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        i = 0;
-        while i < n {
-            let val = m.2[i];
-            let mut cnt = 1u8;
-            while i + (cnt as usize) < n && cnt < 255 && m.2[i + cnt as usize] == val {
-                cnt += 1;
-            }
-            let n = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
-            out.push(TBL[((n >> 18) & 63) as usize] as char);
-            out.push(TBL[((n >> 12) & 63) as usize] as char);
-            out.push(TBL[((n >> 6) & 63) as usize] as char);
-            out.push(TBL[(n & 63) as usize] as char);
-            i += cnt as usize;
+        runs += 1;
+        i += cnt as usize;
+    }
+    out.reserve(runs.saturating_mul(4));
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    i = 0;
+    while i < n {
+        let val = pixels[i];
+        let mut cnt = 1u8;
+        while i + (cnt as usize) < n && cnt < 255 && pixels[i + cnt as usize] == val {
+            cnt += 1;
         }
-        (w, h)
-    })
+        let n = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
+        out.push(TBL[((n >> 18) & 63) as usize] as char);
+        out.push(TBL[((n >> 12) & 63) as usize] as char);
+        out.push(TBL[((n >> 6) & 63) as usize] as char);
+        out.push(TBL[(n & 63) as usize] as char);
+        i += cnt as usize;
+    }
+    (w, h)
 }
 
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
@@ -681,6 +703,14 @@ impl GestureTracker {
             self.start_y = y;
             self.last_x = x;
             self.last_y = y;
+            // Immediately latch onto a slider on touch-down so both taps and
+            // drags track the finger from the very first frame.
+            let (hit, changed) = try_drag_slider(x, y, x, width as i32, height as i32);
+            if hit {
+                self.dragging_slider = true;
+                self.triggered = true;
+                return changed || true;
+            }
             return false;
         }
 
@@ -691,7 +721,9 @@ impl GestureTracker {
 
         if self.triggered {
             if self.dragging_slider {
-                return try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+                let (_hit, changed) =
+                    try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+                return changed;
             }
             if self.panning_map {
                 if step_dx != 0 || step_dy != 0 {
@@ -712,10 +744,12 @@ impl GestureTracker {
         let shade_open = STATE.with(|s| s.control_shade);
 
         // Slider drag (both inside Control Center shade and Control app).
-        if try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32) {
+        let (slider_hit, slider_changed) =
+            try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+        if slider_hit {
             self.dragging_slider = true;
             self.triggered = true;
-            return true;
+            return slider_changed;
         }
 
         // Map panning inside Maps viewport.
@@ -850,8 +884,9 @@ impl GestureTracker {
             }
         }
 
-        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar).
-        if !home_bar_zone && !top_bar_zone && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
+        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar or Control sliders).
+        let on_control = STATE.with(|s| s.screen == Screen::Control);
+        if !home_bar_zone && !top_bar_zone && !on_control && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
             if dx < 0 {
                 next_screen();
             } else {
@@ -893,8 +928,8 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
         };
 
         let acted = gesture.update(sample, width, height);
-        let next_press = if gesture.active && !gesture.triggered {
-            Some((gesture.start_x, gesture.start_y))
+        let next_press = if gesture.active && (!gesture.triggered || gesture.dragging_slider) {
+            Some((gesture.last_x, gesture.last_y))
         } else {
             None
         };
@@ -941,23 +976,12 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     screens::draw(&mut canvas, &frame);
                 }
 
-                let mw = width;
-                let mh = height;
+                // Record the frame for the remote `FRAME` command by reference;
+                // never copy the whole buffer (it starves the DSI VDMA).
                 MIRROR_FRAME.with(|m| {
-                    m.0 = mw;
-                    m.1 = mh;
-                    let total = mw * mh;
-                    if m.2.len() != total {
-                        m.2.resize(total, 0);
-                    }
-                    let mut idx = 0usize;
-                    for dy in 0..mh {
-                        let row = dy * width;
-                        for dx in 0..mw {
-                            m.2[idx] = buffer[row + dx];
-                            idx += 1;
-                        }
-                    }
+                    m.width = width;
+                    m.height = height;
+                    m.ptr = buffer.as_ptr() as usize;
                 });
             }
 
@@ -1082,6 +1106,12 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
     #[cfg(feature = "drv-wifi-s3")]
     {
         if crate::drivers::wifi_s3::is_ready() && !wifi_enabled_val && !wifi_scanned {
+            wifi_enabled_val = true;
+        }
+    }
+    #[cfg(feature = "chip-esp32p4")]
+    {
+        if crate::drivers::wifi::is_ready() && !wifi_enabled_val && !wifi_scanned {
             wifi_enabled_val = true;
         }
     }
@@ -1295,7 +1325,10 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             }
             #[cfg(feature = "drv-ble-s3")]
             let count = crate::drivers::ble_s3::devices().1;
+            #[cfg(feature = "chip-esp32p4")]
+            let count = crate::drivers::ble::devices().1;
             #[cfg(not(feature = "drv-ble-s3"))]
+            #[cfg(not(feature = "chip-esp32p4"))]
             let count = 0usize;
             let metrics = components::scroll_list_metrics(list_rect.3, count, 24, 2);
             if metrics.max_scroll == 0 {
@@ -1353,42 +1386,56 @@ pub(self) fn stop_counter_app() {
     }
 }
 
-fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> bool {
+fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
     if STATE.with(|s| s.control_shade) {
         let layout = screens::shade_geometry(width, height);
         if components::slider_hit(start_x, start_y, layout.vol_slider) {
+            let mut changed = false;
             #[cfg(feature = "drv-audio-es8311")]
             {
                 let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
-                let _ = crate::drivers::audio::set_volume(val);
+                if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
+                    let _ = crate::drivers::audio::set_volume(val);
+                    changed = true;
+                }
             }
-            return true;
+            return (true, changed);
         }
         if components::slider_hit(start_x, start_y, layout.bright_slider) {
             let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
-            set_brightness(val);
-            return true;
+            let changed = brightness() != val;
+            if changed {
+                set_brightness(val);
+            }
+            return (true, changed);
         }
-        return false;
+        return (false, false);
     }
 
     if STATE.with(|s| s.screen == Screen::Control) {
         let layout = apps::control::geometry(width, height);
         if components::slider_hit(start_x, start_y, layout.vol_slider) {
+            let mut changed = false;
             #[cfg(feature = "drv-audio-es8311")]
             {
                 let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
-                let _ = crate::drivers::audio::set_volume(val);
+                if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
+                    let _ = crate::drivers::audio::set_volume(val);
+                    changed = true;
+                }
             }
-            return true;
+            return (true, changed);
         }
         if components::slider_hit(start_x, start_y, layout.bright_slider) {
             let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
-            set_brightness(val);
-            return true;
+            let changed = brightness() != val;
+            if changed {
+                set_brightness(val);
+            }
+            return (true, changed);
         }
     }
-    false
+    (false, false)
 }
 
 fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
@@ -1433,7 +1480,11 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
     } else if in_rect(x, y, layout.beep) {
         #[cfg(feature = "drv-audio-es8311")]
-        let _ = crate::drivers::audio::play_tone(880, 120);
+        if crate::drivers::audio::play_tone(880, 220).is_ok() {
+            show_toast("Played 880 Hz beep");
+        } else {
+            show_toast("Audio not ready");
+        }
     } else if in_rect(x, y, layout.settings) {
         STATE.with(|s| {
             s.control_shade = false;

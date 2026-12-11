@@ -64,6 +64,9 @@ fn alloc_error(layout: core::alloc::Layout) -> ! {
         "\x1b[31mKERNEL PANIC: out of memory (layout: {:?})\x1b[0m",
         layout
     );
+    // Flush here: we never return to the main loop, so buffered output would
+    // otherwise be lost and the board would look like it silently hung.
+    flush_console();
     loop {
         core::hint::spin_loop();
     }

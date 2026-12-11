@@ -1,1 +1,3 @@
-{}
+{
+    "cmake.sourceDirectory": "/home/so95/NewVolume/git/esp32-os/tools/c6-bootstrap"
+}

@@ -8,3 +8,11 @@
 *.bin
 *.elf
 *.map
+
+# ESP-Hosted co-processor firmware downloaded by tools/flash-c6.sh
+/tools/c6-firmware/esp32c6-sdio/
+
+# Temporary ESP-IDF C6 bootstrap project
+/tools/c6-bootstrap/build/
+/tools/c6-bootstrap/sdkconfig
+/tools/c6-bootstrap/sdkconfig.old

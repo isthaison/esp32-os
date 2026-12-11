@@ -1,0 +1,359 @@
+//! Bluetooth Low Energy (BLE) H4 HCI driver over ESP32-C6 SDIO (`IF_HCI`).
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use esp_hal::delay::Delay;
+
+use crate::drivers::c6_link;
+use crate::kernel::sync::Mutex;
+
+const HCI_PKT_CMD: u8 = 0x01;
+const HCI_PKT_EVT: u8 = 0x04;
+
+const EVT_CMD_COMPLETE: u8 = 0x0E;
+const EVT_LE_META: u8 = 0x3E;
+const SUBEVT_LE_ADV_REPORT: u8 = 0x02;
+
+const OPCODE_SET_EVENT_MASK: u16 = 0x0C01;
+const OPCODE_RESET: u16 = 0x0C03;
+const OPCODE_READ_LOCAL_VERSION: u16 = 0x1001;
+const OPCODE_READ_BD_ADDR: u16 = 0x1009;
+const OPCODE_LE_SET_EVENT_MASK: u16 = 0x2001;
+const OPCODE_LE_SET_SCAN_PARAMS: u16 = 0x200B;
+const OPCODE_LE_SET_SCAN_ENABLE: u16 = 0x200C;
+
+#[derive(Clone, Copy)]
+pub struct BleVersion {
+    pub hci_ver: u8,
+    pub lmp_ver: u8,
+    pub manufacturer: u16,
+}
+
+pub struct BleDevice {
+    pub addr: [u8; 6],
+    pub rssi: i8,
+    pub name: String,
+}
+
+pub const MAX_BLE_DEVICES: usize = 24;
+
+#[derive(Clone, Copy)]
+pub struct BleDeviceInfo {
+    pub addr: [u8; 6],
+    pub rssi: i8,
+    pub name: [u8; 32],
+    pub name_len: u8,
+}
+
+impl BleDeviceInfo {
+    pub const fn empty() -> Self {
+        Self {
+            addr: [0; 6],
+            rssi: 0,
+            name: [0; 32],
+            name_len: 0,
+        }
+    }
+}
+
+struct BleState {
+    ready: bool,
+    scanning: bool,
+    enabled: bool,
+    discoverable: bool,
+    devices: [BleDeviceInfo; MAX_BLE_DEVICES],
+    device_count: usize,
+}
+
+impl BleState {
+    const fn new() -> Self {
+        Self {
+            ready: false,
+            scanning: false,
+            enabled: false,
+            discoverable: false,
+            devices: [BleDeviceInfo::empty(); MAX_BLE_DEVICES],
+            device_count: 0,
+        }
+    }
+}
+
+static STATE: Mutex<BleState> = Mutex::new(BleState::new());
+
+fn hci_cmd(opcode: u16, params: &[u8], timeout_ms: u32) -> Result<Vec<u8>, &'static str> {
+    if crate::drivers::wifi::ota_in_progress() {
+        return Err("C6 OTA update in progress");
+    }
+    let mut pkt = Vec::with_capacity(3 + params.len());
+    pkt.extend_from_slice(&opcode.to_le_bytes());
+    pkt.push(params.len() as u8);
+    pkt.extend_from_slice(params);
+
+    c6_link::send_frame(c6_link::IF_HCI, HCI_PKT_CMD, &pkt)?;
+
+    let delay = Delay::new();
+    let iters = (timeout_ms / 5).max(1);
+    for _ in 0..iters {
+        if let Some(frame) = c6_link::poll_rx_once()? {
+            if frame.if_type == c6_link::IF_HCI {
+                let evt = if frame.pkt_type == HCI_PKT_EVT {
+                    frame.payload.as_slice()
+                } else if frame.payload.first() == Some(&HCI_PKT_EVT) {
+                    &frame.payload[1..]
+                } else {
+                    continue;
+                };
+                // Command Complete event: [0x0E, param_len, num_pkts, op_lo, op_hi, status, ...]
+                if evt.len() >= 6 && evt[0] == EVT_CMD_COMPLETE {
+                    let resp_op = u16::from_le_bytes([evt[3], evt[4]]);
+                    if resp_op == opcode {
+                        if evt[5] != 0 {
+                            return Err("BLE HCI command returned non-zero status");
+                        }
+                        return Ok(evt[6..].to_vec());
+                    }
+                }
+            }
+        }
+        delay.delay_millis(5);
+    }
+    Err("BLE HCI command timeout")
+}
+
+/// Send `HCI_Reset` and unmask LE Meta Events on the ESP32-C6 Bluetooth controller.
+pub fn reset() -> Result<(), &'static str> {
+    let _ = hci_cmd(OPCODE_RESET, &[], 1000)?;
+    // Unmask LE Meta Event (bit 61 = 0x20 in byte 7) so advertising reports are delivered.
+    let _ = hci_cmd(
+        OPCODE_SET_EVENT_MASK,
+        &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x3F],
+        1000,
+    )?;
+    // Unmask all LE Meta sub-events (including LE Advertising Report 0x02).
+    let _ = hci_cmd(
+        OPCODE_LE_SET_EVENT_MASK,
+        &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
+        1000,
+    )?;
+    STATE.with(|s| {
+        s.ready = c6_link::is_ready();
+        s.enabled = true;
+        s.scanning = false;
+    });
+    Ok(())
+}
+
+pub fn is_ready() -> bool {
+    c6_link::is_ready() && STATE.with(|s| s.ready)
+}
+
+pub fn on_c6_restart() {
+    STATE.with(|s| {
+        s.ready = false;
+        s.scanning = false;
+        s.device_count = 0;
+        s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
+    });
+}
+
+pub fn is_scanning() -> bool {
+    STATE.with(|s| s.scanning)
+}
+
+pub fn devices() -> ([BleDeviceInfo; MAX_BLE_DEVICES], usize) {
+    STATE.with(|s| (s.devices, s.device_count))
+}
+
+pub fn set_enabled(enabled: bool) {
+    STATE.with(|s| {
+        s.enabled = enabled;
+        if !enabled {
+            s.scanning = false;
+            s.discoverable = false;
+        }
+    });
+}
+
+pub fn set_discoverable(discoverable: bool) {
+    STATE.with(|s| {
+        s.discoverable = discoverable;
+        if discoverable {
+            s.enabled = true;
+        }
+    });
+}
+
+pub fn is_enabled() -> bool {
+    STATE.with(|s| s.enabled)
+}
+
+pub fn is_discoverable() -> bool {
+    STATE.with(|s| s.discoverable)
+}
+
+/// Query Bluetooth controller HCI/LMP version & manufacturer ID.
+pub fn read_local_version() -> Result<BleVersion, &'static str> {
+    let p = hci_cmd(OPCODE_READ_LOCAL_VERSION, &[], 1000)?;
+    if p.len() < 8 {
+        return Err("short HCI version response");
+    }
+    Ok(BleVersion {
+        hci_ver: p[0],
+        lmp_ver: p[3],
+        manufacturer: u16::from_le_bytes([p[4], p[5]]),
+    })
+}
+
+/// Read the 6-byte Bluetooth Device Address (`BD_ADDR`).
+pub fn read_bd_addr() -> Result<[u8; 6], &'static str> {
+    let p = hci_cmd(OPCODE_READ_BD_ADDR, &[], 1000)?;
+    if p.len() < 6 {
+        return Err("short BD_ADDR response");
+    }
+    let mut addr = [0u8; 6];
+    // HCI returns BD_ADDR LSB-first; reverse for standard MSB-first display.
+    for i in 0..6 {
+        addr[i] = p[5 - i];
+    }
+    Ok(addr)
+}
+
+/// Run a passive BLE scan for `duration_ms` and return unique discovered advertisers.
+pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
+    if !c6_link::is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
+    if !STATE.with(|s| s.ready) {
+        reset()?;
+    }
+    STATE.with(|s| s.scanning = true);
+    let ms = duration_ms.clamp(200, 5000);
+    let scan_result = (|| {
+        // Active scan (1), interval = 0x0060 (60 ms), window = 0x0030 (30 ms), own_addr=0, filter=0.
+        hci_cmd(
+            OPCODE_LE_SET_SCAN_PARAMS,
+            &[0x01, 0x60, 0x00, 0x30, 0x00, 0x00, 0x00],
+            1000,
+        )?;
+        // Enable scan, filter_duplicates = 0 so scan-response names merge with adv packets.
+        hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x01, 0x00], 1000)?;
+
+        let mut devices: Vec<BleDevice> = Vec::new();
+        let delay = Delay::new();
+        let steps = (ms / 10).max(1);
+
+        for _ in 0..steps {
+            if crate::drivers::wifi::ota_in_progress() {
+                return Err("C6 OTA update in progress");
+            }
+            loop {
+                match c6_link::poll_rx_once()? {
+                    Some(frame) if frame.if_type == c6_link::IF_HCI => {
+                        let evt = if frame.pkt_type == HCI_PKT_EVT {
+                            frame.payload.as_slice()
+                        } else if frame.payload.first() == Some(&HCI_PKT_EVT) {
+                            &frame.payload[1..]
+                        } else {
+                            &[]
+                        };
+                        if evt.len() >= 14
+                            && evt[0] == EVT_LE_META
+                            && evt[2] == SUBEVT_LE_ADV_REPORT
+                        {
+                            parse_adv_report(&evt[3..], &mut devices);
+                        }
+                    }
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            delay.delay_millis(10);
+        }
+
+        Ok(devices)
+    })();
+    let stop_result = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000);
+    STATE.with(|s| {
+        s.scanning = false;
+        s.device_count = 0;
+        s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
+        if let Ok(devices) = &scan_result {
+            for device in devices.iter().take(MAX_BLE_DEVICES) {
+                let name = device.name.as_bytes();
+                let name_len = name.len().min(32);
+                let mut entry = BleDeviceInfo::empty();
+                entry.addr = device.addr;
+                entry.rssi = device.rssi;
+                entry.name[..name_len].copy_from_slice(&name[..name_len]);
+                entry.name_len = name_len as u8;
+                s.devices[s.device_count] = entry;
+                s.device_count += 1;
+            }
+        }
+    });
+    let devices = scan_result?;
+    stop_result?;
+    Ok(devices)
+}
+
+fn parse_adv_report(data: &[u8], devices: &mut Vec<BleDevice>) {
+    if data.len() < 12 {
+        return;
+    }
+    // Layout: [num_reports, (evt_type, addr_type, addr[6], data_len, adv_data..., rssi) * num_reports]
+    let num_reports = data[0] as usize;
+    let mut off = 1usize;
+    for _ in 0..num_reports {
+        if off + 10 > data.len() {
+            break;
+        }
+        let adv_len = data[off + 8] as usize;
+        if off + 9 + adv_len >= data.len() {
+            break;
+        }
+        let mut addr = [0u8; 6];
+        for i in 0..6 {
+            addr[i] = data[off + 2 + (5 - i)];
+        }
+        let adv = &data[off + 9..off + 9 + adv_len];
+        let rssi = data[off + 9 + adv_len] as i8;
+        let name = extract_adv_name(adv);
+
+        if let Some(existing) = devices.iter_mut().find(|d| d.addr == addr) {
+            existing.rssi = rssi;
+            if existing.name.is_empty() && !name.is_empty() {
+                existing.name = name;
+            }
+        } else if devices.len() < MAX_BLE_DEVICES {
+            devices.push(BleDevice { addr, rssi, name });
+        }
+        off += 10 + adv_len;
+    }
+}
+
+fn extract_adv_name(adv: &[u8]) -> String {
+    let mut pos = 0usize;
+    while pos + 2 <= adv.len() {
+        let len = adv[pos] as usize;
+        if len == 0 || pos + 1 + len > adv.len() {
+            break;
+        }
+        let ad_type = adv[pos + 1];
+        // 0x08 = Shortened Local Name, 0x09 = Complete Local Name
+        if (ad_type == 0x08 || ad_type == 0x09) && len > 1 {
+            if let Ok(s) = core::str::from_utf8(&adv[pos + 2..pos + 1 + len]) {
+                return String::from(s);
+            }
+        }
+        pos += 1 + len;
+    }
+    String::new()
+}
+
+pub fn request_scan(duration_ms: u32) -> Result<(), &'static str> {
+    if !c6_link::is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
+    scan(duration_ms).map(|_| ())
+}

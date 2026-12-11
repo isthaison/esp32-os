@@ -1,71 +1,81 @@
 //! Hardware drivers and device-abstraction traits for the kernel.
 //!
-//! Boards enable `drv-*` capability features in `Cargo.toml` rather than
-//! gating drivers on specific board names, so new boards and vendors can reuse
-//! existing drivers via [`DisplayDevice`] and [`TouchDevice`].
+//! Drivers are grouped by subsystem so adding new ESP32 chips, boards, or
+//! peripherals stays modular and self-contained:
+//! - [`bus`]: shared buses (I2C, SDIO host)
+//! - [`audio`]: codecs and microphone arrays (ES8311, ES7210)
+//! - [`display`]: panel drivers (MIPI-DSI, RGB LCD_CAM, ST7789 I80, GC9503)
+//! - [`touch`]: touch controllers (GT911, CST816, FT5x06)
+//! - [`camera`]: camera sensors and MIPI-CSI bring-up
+//! - [`wireless`]: Wi-Fi, BLE, and ESP-Hosted coprocessor transports
+//! - [`io`]: GPIO expanders, buttons, power, console, and USB remote
+//!
+//! Top-level re-exports preserve short paths (`drivers::wifi`, `drivers::audio`,
+//! etc.) for board bring-up, shell commands, and GUI apps.
 
-pub mod button;
+pub mod audio;
+pub mod bus;
 pub mod camera;
-pub mod console;
-pub mod i2c_bus;
-pub mod power;
-
-#[cfg(feature = "drv-touch-goodix")]
+pub mod display;
+pub mod io;
 pub mod touch;
+pub mod wireless;
 
-#[cfg(feature = "drv-touch-ft5x06")]
-pub mod touch_ft5x06;
+// ── Subsystem re-exports ──────────────────────────────────────────────────────
 
-#[cfg(feature = "drv-touch-cst816")]
-pub mod touch_cst816;
-
-#[cfg(feature = "drv-ch422g")]
-pub mod ch422g;
-
-#[cfg(feature = "drv-tca9554")]
-pub mod tca9554;
-
-#[cfg(feature = "drv-gc9503")]
-pub mod gc9503;
-
-#[cfg(feature = "drv-s3-rgb")]
-pub mod display_s3_rgb;
-
-#[cfg(feature = "drv-st7789-i80")]
-pub mod display_st7789_i80;
+pub use bus::i2c_bus;
+#[cfg(feature = "chip-esp32p4")]
+pub use bus::sdio_host;
 
 #[cfg(feature = "drv-audio-es8311")]
-pub mod audio;
-
+pub use audio::es8311 as audio_codec;
 #[cfg(feature = "drv-audio-es7210")]
-pub mod es7210;
+pub use audio::es7210;
 
-#[cfg(feature = "drv-wifi-s3")]
-pub mod wifi_s3;
+#[cfg(feature = "chip-esp32p4")]
+pub use display::p4_dsi as display_p4;
+#[cfg(feature = "drv-s3-rgb")]
+pub use display::s3_rgb as display_s3_rgb;
+#[cfg(feature = "drv-st7789-i80")]
+pub use display::st7789_i80 as display_st7789_i80;
+#[cfg(feature = "drv-gc9503")]
+pub use display::gc9503;
 
-#[cfg(feature = "drv-wifi-s3")]
-pub mod net_s3;
+#[cfg(feature = "drv-touch-goodix")]
+pub use touch::gt911 as touch_gt911;
+#[cfg(feature = "drv-touch-cst816")]
+pub use touch::cst816 as touch_cst816;
+#[cfg(feature = "drv-touch-ft5x06")]
+pub use touch::ft5x06 as touch_ft5x06;
 
+pub use camera::sc2336 as camera_sc2336;
+#[cfg(feature = "drv-camera-p4")]
+pub use camera::csi as cam_csi;
+
+#[cfg(feature = "chip-esp32p4")]
+pub use wireless::ble_c6 as ble;
+#[cfg(feature = "chip-esp32p4")]
+pub use wireless::c6_link;
+#[cfg(all(feature = "chip-esp32p4", feature = "c6-ota"))]
+pub use wireless::c6_ota;
+#[cfg(feature = "chip-esp32p4")]
+pub use wireless::wifi_c6 as wifi;
 #[cfg(feature = "drv-ble-s3")]
-pub mod ble_s3;
+pub use wireless::ble_s3;
+#[cfg(feature = "drv-wifi-s3")]
+pub use wireless::net_s3;
+#[cfg(feature = "drv-wifi-s3")]
+pub use wireless::wifi_s3;
 
+pub use io::button;
+pub use io::console;
+pub use io::power;
+#[cfg(feature = "drv-ch422g")]
+pub use io::ch422g;
+#[cfg(feature = "drv-tca9554")]
+pub use io::tca9554;
 #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
-pub mod usb_remote;
-
-#[cfg(feature = "chip-esp32p4")]
-pub mod ble;
-
-#[cfg(feature = "chip-esp32p4")]
-pub mod c6_link;
-
-#[cfg(feature = "chip-esp32p4")]
-pub mod display;
-
-#[cfg(feature = "chip-esp32p4")]
-pub mod sdio_host;
-
-#[cfg(feature = "chip-esp32p4")]
-pub mod wifi;
+pub use io::usb_remote;
 
 /// A 2D touch event in panel pixel coordinates.
 #[derive(Clone, Copy)]

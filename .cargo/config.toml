@@ -6,7 +6,7 @@ target-dir = "/home/so95/.cache/esp32-os-target"
 # Host builds (build scripts, proc macros) have no MSVC linker on this machine.
 # The wrapper adds lld-link + a NuGet-sourced MSVC sysroot for host units and
 # passes Xtensa/RISC-V compilations straight through.
-rustc-wrapper = ".tools/bin/rustc-wrapper.exe"
+# rustc-wrapper = ".tools/bin/rustc-wrapper.exe"
 
 # The Espressif toolchain ships rust-src but no precompiled `core`/`alloc` for
 # the bare-metal targets, so the standard library is built from source.
@@ -20,7 +20,7 @@ rustflags = [
 ]
 
 [target.riscv32imafc-unknown-none-elf]
-runner = "espflash flash --monitor --chip esp32p4 --min-chip-rev 0.0 --bootloader /home/so95/.cache/esp32-os-target/bootloader-p4-v01.bin --partition-table partitions.csv"
+runner = "espflash flash --monitor --chip esp32p4 --min-chip-rev 0.0 --bootloader /home/so95/.cache/esp32-os-target/bootloader-p4-v01.bin --partition-table partitions/p4-function-ev.csv"
 rustflags = [
     "-C", "link-arg=-Tlinkall.x",
 ]
@@ -32,6 +32,7 @@ build-s3-lcd-4-3 = "build --target xtensa-esp32s3-none-elf --no-default-features
 build-s3-lcd-ev-v1-5 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-lcd-ev-v1-5"
 build-t-display-s3-touch = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-lilygo-t-display-s3-touch"
 build-p4 = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
+build-p4-ota = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev,c6-ota"
 # Build, flash and monitor.
 flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
 flash-s3-lcd-4-3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-4-3"

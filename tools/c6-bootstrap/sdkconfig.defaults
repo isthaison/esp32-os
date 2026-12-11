@@ -1,0 +1,20 @@
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The attached board is early silicon (ESP32-P4 v0.1). ESP-IDF defaults to
+# rev >= v3.01; select the pre-3.0 code path or the image will refuse to boot.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_1=y
+
+# 16 MB flash on the ESP32-P4-Function-EV board.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# Console on UART0 (CP2102N, GPIO37/38) so the helper script can read progress.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# Only the SDIO port is needed; the C6 is flashed over the existing SDIO link.
+CONFIG_SERIAL_FLASHER_PORT_UART=n
+CONFIG_SERIAL_FLASHER_PORT_SDIO=y
+CONFIG_SERIAL_FLASHER_LOG_LEVEL_INFO=y

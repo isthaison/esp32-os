@@ -201,6 +201,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
             || line.starts_with('#')
             || line.starts_with("ON|")
             || line.starts_with("STATE|")
+            || line.starts_with("ICON|")
         {
             continue;
         }
@@ -468,6 +469,24 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 }
             }
             idx += per_row;
+        }
+    }
+
+    // Never show an empty black screen if an app script had no parseable UI nodes
+    if tree.layout.nodes[root].child_count == 0 {
+        if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, if compact { 28 } else { 44 })) {
+            tree.kinds[id] = NodeKind::Header {
+                title: fallback_title,
+                sub: "EspApp",
+            };
+            tree.layout.add_child(root, id);
+        }
+        if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, 56)) {
+            tree.kinds[id] = NodeKind::Card {
+                title: "Notice",
+                body: "Reinstall package from Store or SDK",
+            };
+            tree.layout.add_child(root, id);
         }
     }
 

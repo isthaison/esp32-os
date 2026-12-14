@@ -567,9 +567,21 @@ fn cmd_pkg(args: &[&str]) {
                 return;
             }
             let title = args.get(3).copied().unwrap_or(id);
-            let raw = args.get(4..).unwrap_or(&[]).join(" ");
-            let script = raw.replace(';', "\n");
-            match pkg::install(id, title, 0x05DF, script.as_bytes()) {
+            let (color, script_start) = match args.get(4).copied().and_then(|s| {
+                s.strip_prefix("0x")
+                    .or_else(|| s.strip_prefix("0X"))
+                    .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+            }) {
+                Some(c) => (c, 5usize),
+                None => (0x05DF, 4usize),
+            };
+            let raw = args.get(script_start..).unwrap_or(&[]).join(" ");
+            let script = if raw.contains("\\n") {
+                raw.replace("\\n", "\n")
+            } else {
+                raw.replace(';', "\n")
+            };
+            match pkg::install(id, title, color, script.as_bytes()) {
                 Ok(()) => {
                     #[cfg(feature = "has-display")]
                     crate::gui::mark_dirty();

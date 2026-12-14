@@ -531,6 +531,41 @@ pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
     Ok(entry)
 }
 
+/// Return an optional `ICON|<name>` hint declared inside an installed `.eapp`.
+pub fn icon_hint(id: &str) -> Option<&'static str> {
+    PKG.with(|st| {
+        ensure_mounted(st);
+        for (idx, e) in st.sb.entries.iter().enumerate() {
+            if e.used != 0 && e.id_str() == id {
+                if let Ok(script) = core::str::from_utf8(&st.code_cache[idx]) {
+                    for line in script.lines() {
+                        if let Some(name) = line.trim().strip_prefix("ICON|") {
+                            return match name.trim() {
+                                "camera" => Some("camera"),
+                                "volume" | "audio" | "music" => Some("volume"),
+                                "bell" | "alarm" | "clock" => Some("bell"),
+                                "brightness" | "theme" => Some("brightness"),
+                                "globe" | "language" => Some("globe"),
+                                "power" | "battery" => Some("power"),
+                                "control" | "switches" => Some("control"),
+                                "map" | "maps" => Some("map"),
+                                "search" | "notes" => Some("search"),
+                                "oslogo" | "about" => Some("oslogo"),
+                                "dashboard" | "sysmon" => Some("dashboard"),
+                                "wifi" => Some("wifi"),
+                                "bluetooth" => Some("bluetooth"),
+                                _ => None,
+                            };
+                        }
+                    }
+                }
+                return None;
+            }
+        }
+        None
+    })
+}
+
 /// Snapshot the currently launched app's `(title, title_len, code_len, vars)`.
 pub fn active_snapshot(
     out_code: &mut [u8; MAX_CODE_SIZE],

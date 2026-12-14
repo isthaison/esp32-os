@@ -139,6 +139,41 @@ fn draw_squircle_icon(
     }
 }
 
+fn pkg_icon(id: &str) -> Icon {
+    if let Some(hint) = crate::kernel::pkg::icon_hint(id) {
+        match hint {
+            "camera" => return Icon::Camera,
+            "volume" | "audio" | "music" => return Icon::Volume,
+            "bell" | "alarm" | "clock" => return Icon::Bell,
+            "brightness" | "theme" => return Icon::Brightness,
+            "globe" | "language" => return Icon::Globe,
+            "power" | "battery" => return Icon::Power,
+            "control" | "switches" => return Icon::Control,
+            "map" | "maps" => return Icon::Map,
+            "search" | "notes" => return Icon::Search,
+            "oslogo" | "about" => return Icon::OsLogo,
+            "dashboard" | "sysmon" => return Icon::Dashboard,
+            "wifi" => return Icon::Wifi,
+            "bluetooth" => return Icon::Bluetooth,
+            _ => {}
+        }
+    }
+    match id {
+        "camera" => Icon::Camera,
+        "dimmer" | "piano" => Icon::Volume,
+        "alarm" | "time" | "pomodoro" => Icon::Bell,
+        "theme" => Icon::Brightness,
+        "language" => Icon::Globe,
+        "power" => Icon::Power,
+        "switches" => Icon::Control,
+        "about" => Icon::OsLogo,
+        "sysmon" => Icon::Dashboard,
+        "notes" => Icon::Search,
+        "maps" => Icon::Map,
+        _ => Icon::Tasks,
+    }
+}
+
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let layout = geometry(canvas.width(), canvas.height());
     let (vx, vy, vw, vh) = layout.viewport;
@@ -188,7 +223,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             cx,
             y,
             layout.icon_size,
-            Icon::Tasks,
+            pkg_icon(entry.id_str()),
             Color(entry.color),
             Some(entry.title_str()),
             pressed,

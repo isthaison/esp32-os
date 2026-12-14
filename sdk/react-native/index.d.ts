@@ -20,6 +20,7 @@ export type TextStyle = {
 export type ButtonVariant = "primary" | "secondary" | "danger";
 
 export type StyleProp = ViewStyle | TextStyle | (ViewStyle & TextStyle);
+export type StyleAttr = StyleProp | StyleProp[];
 
 export declare const StyleSheet: {
   create<T extends Record<string, StyleProp>>(styles: T): T;
@@ -71,6 +72,11 @@ export declare const NativeModules: {
   Power: {
     reboot(): void;
   };
+  Sys: {
+    openTasks(): void;
+    openDashboard(): void;
+    spawnCounter(): void;
+  };
 };
 
 export type IconName =
@@ -97,11 +103,20 @@ export declare function SafeAreaView(props: {
   children?: any;
 }): any;
 
-export declare function View(props: { style?: ViewStyle; children?: any }): any;
-export declare function Text(props: { style?: TextStyle; children?: any }): any;
+export declare function View(props: { style?: StyleAttr; children?: any }): any;
+export declare function ScrollView(props: { style?: StyleAttr; children?: any }): any;
+export declare function Text(props: { style?: StyleAttr; children?: any }): any;
+export declare function Spacer(props: { flex?: number }): any;
 
 export declare function TouchableOpacity(props: {
-  style?: ViewStyle;
+  style?: StyleAttr;
+  variant?: ButtonVariant;
+  onPress?: () => void;
+  children?: any;
+}): any;
+
+export declare function Pressable(props: {
+  style?: StyleAttr;
   variant?: ButtonVariant;
   onPress?: () => void;
   children?: any;

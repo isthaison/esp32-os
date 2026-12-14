@@ -11,6 +11,7 @@ pub mod fs;
 pub mod locale;
 pub mod net;
 pub mod power;
+pub mod sys;
 
 use super::canvas::{Canvas, FmtBuf};
 
@@ -44,6 +45,7 @@ static PROVIDERS: &[&dyn AppProvider] = &[
     &locale::LocaleProvider,
     &net::NetProvider,
     &power::PowerProvider,
+    &sys::SysProvider,
 ];
 
 /// Resolve a `{tag}` token by querying registered providers.

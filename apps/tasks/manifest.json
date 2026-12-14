@@ -1,0 +1,10 @@
+{
+  "id": "tasks",
+  "title": "Task Monitor",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x5AEB",
+  "description": "Live scheduler tasks, services & heap monitor",
+  "entry": "tasks/app.eapp"
+}

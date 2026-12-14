@@ -1,0 +1,28 @@
+STATE|acc=0
+STATE|step=1
+ICON|control
+H|Calculator|React Native Flexbox Keypad
+COL|8|1|0
+CARD|Result|Value: {acc}  (Step: {step})|0
+ROW|8|0|42
+BTN|Step 1|ev1|secondary|1
+BTN|Step 5|ev2|secondary|1
+BTN|Step 10|ev3|secondary|1
+END
+ROW|8|0|42
+BTN|+ Step|ev4|primary|1
+BTN|- Step|ev5|secondary|1
+BTN|x2|ev6|primary|1
+END
+ROW|8|0|36
+BTN|Clear|ev7|danger|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|set step=1
+ON|ev2|set step=5
+ON|ev3|set step=10
+ON|ev4|set acc=acc+step;if acc>=100 then toast:Reached 100+
+ON|ev5|set acc=acc-step
+ON|ev6|set acc=acc*2
+ON|ev7|set acc=0;set step=1;toast:Cleared

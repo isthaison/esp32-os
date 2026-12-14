@@ -35,7 +35,7 @@ VALID_OPCODES = {
     "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:", "sys:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -334,9 +334,19 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Net.openBle()": "net:ble",
         "NativeModules.Net.openStore()": "net:store",
         "NativeModules.Power.reboot()": "power:reboot",
+        "NativeModules.Sys.openTasks()": "sys:tasks",
+        "NativeModules.Sys.openDashboard()": "sys:dashboard",
+        "NativeModules.Sys.spawnCounter()": "sys:spawn",
     }
     if s in rn_map:
         return rn_map[s]
+    # Support simple `if (cond) { stmt }` -> `if cond then stmt`
+    m = re.match(r"^if\s*\(([^)]+)\)\s*\{?\s*([^{}]+?)\s*\}?$", s)
+    if m:
+        cond = re.sub(r"\s+", "", m.group(1))
+        inner = _compile_js_stmt(m.group(2), setters)
+        if inner:
+            return f"if {cond} then {inner}"
     m = re.match(r'^Native\.([a-zA-Z0-9_]+)\.call\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"{m.group(1)}:{m.group(2)}"
@@ -383,6 +393,13 @@ def _resolve_style(prop_val: str | None, sheets: dict[str, dict[str, str]]) -> d
     if not prop_val:
         return {}
     pv = prop_val.strip()
+    # Support React Native style arrays: style={[styles.row, styles.tall, { gap: 12 }]}
+    if pv.startswith("[") and pv.endswith("]"):
+        merged: dict[str, str] = {}
+        inner = pv[1:-1]
+        for part in re.findall(r"styles\.[a-zA-Z0-9_]+|\{[^}]*\}", inner):
+            merged.update(_resolve_style(part, sheets))
+        return merged
     if pv.startswith("styles."):
         return dict(sheets.get(pv.split(".", 1)[1], {}))
     if pv.startswith("{"):
@@ -486,6 +503,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     out_lines: list[str] = []
     handlers: list[str] = []
     setters: dict[str, str] = {}
+    named_handlers: dict[str, str] = {}
     sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
 
@@ -497,18 +515,46 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         setters[setter] = var
         out_lines.append(f"STATE|{var}={init}")
 
+    # Collect named arrow handlers: `const handleSnap = () => { ... };`
+    for m in re.finditer(
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*\{([\s\S]*?)\};",
+        tsx_source,
+    ):
+        named_handlers[m.group(1)] = m.group(2)
+
     ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", tsx_source)
     jsx = ret_m.group(1) if ret_m else tsx_source
 
     def compile_on_press(on_press: str) -> str:
         nonlocal ev_idx
-        body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", on_press.strip())
-        raw_body = body_m.group(1) if body_m else on_press
-        stmts = [
-            _compile_js_stmt(st, setters)
-            for st in raw_body.split(";")
-            if st.strip()
-        ]
+        op = on_press.strip()
+        if op in named_handlers:
+            raw_body = named_handlers[op]
+        else:
+            body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", op)
+            raw_body = body_m.group(1) if body_m else op
+        # Split statements by ';' or newline at brace-depth 0 so `if (...) { ...; }` stays intact
+        raw_stmts: list[str] = []
+        cur: list[str] = []
+        bdepth = 0
+        for ch in raw_body:
+            if ch == "{":
+                bdepth += 1
+                cur.append(ch)
+            elif ch == "}":
+                bdepth = max(0, bdepth - 1)
+                cur.append(ch)
+            elif ch in (";", "\n") and bdepth == 0:
+                seg = "".join(cur).strip()
+                if seg:
+                    raw_stmts.append(seg)
+                cur.clear()
+            else:
+                cur.append(ch)
+        tail = "".join(cur).strip()
+        if tail:
+            raw_stmts.append(tail)
+        stmts = [_compile_js_stmt(st, setters) for st in raw_stmts]
         stmts = [s for s in stmts if s]
         if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
             return stmts[0]
@@ -530,7 +576,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
 
         _, closing, tag, raw_props, self_close = tok
         if closing:
-            if tag in ("Col", "Row", "View"):
+            if tag in ("Col", "Row", "View", "ScrollView"):
                 out_lines.append("END")
             elif tag == "Text":
                 in_text = False
@@ -540,7 +586,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                     pending_touchable["label"] = joined or "OK"
                 elif joined:
                     out_lines.append(f"TEXT|{joined}|{text_scale}")
-            elif tag == "TouchableOpacity" and pending_touchable is not None:
+            elif tag in ("TouchableOpacity", "Pressable") and pending_touchable is not None:
                 out_lines.append(
                     f"BTN|{pending_touchable.get('label', 'OK')}|{pending_touchable['action']}"
                     f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
@@ -559,7 +605,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(f"COL|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '0'))}")
         elif tag == "Row":
             out_lines.append(f"ROW|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '36'))}")
-        elif tag == "View":
+        elif tag in ("View", "ScrollView"):
             is_row = st.get("flexDirection") == "row"
             op = "ROW" if is_row else "COL"
             default_h = "36" if is_row else "0"
@@ -597,7 +643,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         elif tag == "Button":
             action = compile_on_press(p.get("onPress", ""))
             out_lines.append(f"BTN|{p.get('title', 'OK')}|{action}|{p.get('variant', 'primary')}|{p.get('flex', '1')}")
-        elif tag == "TouchableOpacity":
+        elif tag in ("TouchableOpacity", "Pressable"):
             action = compile_on_press(p.get("onPress", ""))
             pending_touchable = {
                 "label": p.get("title", "OK"),
@@ -611,7 +657,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                     f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
                 )
                 pending_touchable = None
-        if self_close and tag in ("Col", "Row", "View"):
+        if self_close and tag in ("Col", "Row", "View", "ScrollView"):
             out_lines.append("END")
 
     return "\n".join(out_lines + handlers) + "\n"
@@ -643,6 +689,61 @@ def cmd_build(args: argparse.Namespace) -> int:
         else:
             print(f"BUILT: {app_dir.name}/App.tsx -> app.eapp ({len(compiled.encode('utf-8'))} B)")
     return rc
+
+
+def cmd_test(_args: argparse.Namespace) -> int:
+    """Run built-in unit tests for the React Native TSX -> .eapp compiler."""
+    sample = """
+import { useState, SafeAreaView, ScrollView, View, Text, Pressable, Slider, TextInput, StyleSheet, NativeModules, Alert } from "@esp32-os/react-native";
+
+export default function TestApp() {
+  const [n, setN] = useState(5);
+  const [msg, setMsg] = useState("ok");
+  const handleBump = () => {
+    setN(n + 1);
+    if (n >= 10) { Alert.alert("Max"); }
+  };
+  return (
+    <SafeAreaView title="Test" subtitle="Unit" icon="camera">
+      <ScrollView style={[styles.col, { gap: 6 }]}>
+        <TextInput label="Msg" state="msg" placeholder="Enter" />
+        <Slider label="Level" state="n" min={0} max={20} onValueChange="display:bright" />
+        <View style={[styles.row, styles.tall]}>
+          <Pressable variant="primary" onPress={handleBump}><Text>Bump</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}><Text>Home</Text></Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  col: { flex: 1, flexDirection: "column", gap: 8 },
+  row: { flexDirection: "row", gap: 8 },
+  tall: { height: 42 },
+});
+"""
+    out = compile_tsx_to_eapp(sample)
+    expected_snippets = [
+        "STATE|n=5",
+        'STATE|msg="ok"',
+        "ICON|camera",
+        "H|Test|Unit",
+        "COL|6|1|0",
+        "INP|Msg|msg|Enter",
+        "SLD|Level|n|0|20|display:bright",
+        "ROW|8|0|42",
+        "BTN|Bump|ev1|primary|1",
+        "BTN|Home|home|secondary|1",
+        "ON|ev1|set n=n+1;if n>=10 then toast:Max",
+    ]
+    failed = [s for s in expected_snippets if s not in out]
+    if failed:
+        print("COMPILER TEST FAILED. Missing:", failed, file=sys.stderr)
+        print("Output:\n" + out, file=sys.stderr)
+        return 1
+    print(f"COMPILER TEST PASSED ({len(expected_snippets)} assertions OK)")
+    return 0
 
 
 def main() -> int:
@@ -685,6 +786,9 @@ def main() -> int:
     p_watch.add_argument("--port", default="/dev/ttyUSB0")
     p_watch.add_argument("--baud", type=int, default=115200)
     p_watch.set_defaults(func=cmd_watch)
+
+    p_test = sub.add_parser("test", help="Run unit tests for the React Native TSX -> .eapp compiler")
+    p_test.set_defaults(func=cmd_test)
 
     args = parser.parse_args()
     return int(args.func(args))

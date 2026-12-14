@@ -140,6 +140,26 @@
       "color": "0xFEA0",
       "description": "TextInput scratchpad saved to Flash /home/note.txt",
       "entry": "notes/app.eapp"
+    },
+    {
+      "id": "calc",
+      "title": "Calculator",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0x24BE",
+      "description": "Flexbox step calculator with Mini-VM handlers",
+      "entry": "calc/app.eapp"
+    },
+    {
+      "id": "tasks",
+      "title": "Task Monitor",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x5AEB",
+      "description": "Live scheduler tasks, services & heap monitor",
+      "entry": "tasks/app.eapp"
     }
   ]
 }

@@ -580,7 +580,7 @@ pub fn read_code(id: &str, buf: &mut [u8]) -> Result<(PkgEntry, usize), &'static
 
 /// Load an installed (or built-in React Native system) app into the active VM slot.
 pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
-    let mut tmp = [0u8; MAX_CODE_SIZE];
+    let mut tmp = vec![0u8; MAX_CODE_SIZE];
     let (entry, len) = read_code(id, &mut tmp)?;
     PKG.with(|st| {
         st.active_entry = Some(entry);
@@ -702,14 +702,14 @@ pub fn icon_hint(id: &str) -> Option<&'static str> {
 
 /// Snapshot the currently launched app's `(title, title_len, code_len, vars)`.
 pub fn active_snapshot(
-    out_code: &mut [u8; MAX_CODE_SIZE],
+    out_code: &mut [u8],
 ) -> Option<([u8; MAX_TITLE_LEN], usize, usize, [i32; 4])> {
     PKG.with(|st| {
         let e = st.active_entry?;
         if e.used == 0 {
             return None;
         }
-        let len = st.active_code_len.min(MAX_CODE_SIZE);
+        let len = st.active_code_len.min(MAX_CODE_SIZE).min(out_code.len());
         out_code[..len].copy_from_slice(&st.active_code[..len]);
         Some((e.title, e.title_len as usize, len, st.vars))
     })

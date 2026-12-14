@@ -4,6 +4,8 @@
 //! component trees so both rendering and touch hit-testing share one single
 //! source of truth across 320x170 up to 1024x600 screens.
 
+use alloc::vec::Vec;
+
 pub const MAX_NODES: usize = 96;
 pub const MAX_CHILDREN: usize = 16;
 
@@ -66,14 +68,14 @@ impl LayoutNode {
 }
 
 pub struct LayoutTree {
-    pub nodes: [LayoutNode; MAX_NODES],
+    pub nodes: Vec<LayoutNode>,
     pub count: usize,
 }
 
 impl LayoutTree {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
-            nodes: [LayoutNode::leaf(0, 0); MAX_NODES],
+            nodes: Vec::with_capacity(MAX_NODES),
             count: 0,
         }
     }
@@ -83,7 +85,7 @@ impl LayoutTree {
             return None;
         }
         let idx = self.count;
-        self.nodes[idx] = node;
+        self.nodes.push(node);
         self.count += 1;
         Some(idx)
     }

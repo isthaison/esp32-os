@@ -96,7 +96,7 @@ impl<'a> Canvas<'a> {
         self.vline(x + w - 1, y, h, color);
     }
 
-    /// Filled rectangle with rounded corners.
+    /// Filled rectangle with sub-pixel anti-aliased rounded corners.
     pub fn round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32, color: Color) {
         if w <= 0 || h <= 0 {
             return;
@@ -108,8 +108,34 @@ impl<'a> Canvas<'a> {
         }
 
         for row in 0..h {
-            let dx = corner_inset(row, h, r);
-            self.fill_rect(x + dx, y + row, w - 2 * dx, 1, color);
+            let (dx, edge_a) = corner_aa(row, h, r);
+            if edge_a == 255 {
+                self.fill_rect(x + dx, y + row, w - 2 * dx, 1, color);
+            } else {
+                let inner_w = w - 2 * (dx + 1);
+                if inner_w > 0 {
+                    self.fill_rect(x + dx + 1, y + row, inner_w, 1, color);
+                }
+                if edge_a > 0 {
+                    self.pixel_alpha(x + dx, y + row, color, edge_a);
+                    if w - 1 - dx > dx {
+                        self.pixel_alpha(x + w - 1 - dx, y + row, color, edge_a);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Blend a single pixel with `alpha` (`0..=255`).
+    #[inline(always)]
+    fn pixel_alpha(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
+        if x >= 0 && y >= 0 && x < self.width && y < self.height && alpha > 0 {
+            let idx = (y * self.width + x) as usize;
+            if alpha == 255 {
+                self.buf[idx] = color.0;
+            } else {
+                self.buf[idx] = Self::blend565(self.buf[idx], color.0, alpha);
+            }
         }
     }
 
@@ -162,7 +188,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Alpha-blended rounded rectangle (translucent iOS 18 frosted glass & soft shadows).
+    /// Alpha-blended rounded rectangle with sub-pixel anti-aliased corners.
     pub fn round_rect_alpha(
         &mut self,
         x: i32,
@@ -178,8 +204,26 @@ impl<'a> Canvas<'a> {
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
         for row in 0..h {
-            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
-            self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, color, alpha);
+            if r > 0 {
+                let (dx, edge_a) = corner_aa(row, h, r);
+                if edge_a == 255 {
+                    self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, color, alpha);
+                } else {
+                    let inner_w = w - 2 * (dx + 1);
+                    if inner_w > 0 {
+                        self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, color, alpha);
+                    }
+                    let aa = ((edge_a as u32 * alpha as u32) >> 8) as u8;
+                    if aa > 0 {
+                        self.pixel_alpha(x + dx, y + row, color, aa);
+                        if w - 1 - dx > dx {
+                            self.pixel_alpha(x + w - 1 - dx, y + row, color, aa);
+                        }
+                    }
+                }
+            } else {
+                self.fill_rect_alpha(x, y + row, w, 1, color, alpha);
+            }
         }
     }
 
@@ -242,7 +286,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Vertical gradient rounded rectangle (glossy iOS 18 app squircles & widgets).
+    /// Vertical gradient rounded rectangle with sub-pixel anti-aliased corners.
     pub fn round_rect_gradient(
         &mut self,
         x: i32,
@@ -259,10 +303,27 @@ impl<'a> Canvas<'a> {
         let r = radius.min(w / 2).min(h / 2).max(0);
         let denom = (h - 1).max(1);
         for row in 0..h {
-            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
             let t = ((row * 255) / denom) as u8;
             let col = Self::lerp_color(top_col, bot_col, t);
-            self.fill_rect(x + dx, y + row, w - 2 * dx, 1, col);
+            if r > 0 {
+                let (dx, edge_a) = corner_aa(row, h, r);
+                if edge_a == 255 {
+                    self.fill_rect(x + dx, y + row, w - 2 * dx, 1, col);
+                } else {
+                    let inner_w = w - 2 * (dx + 1);
+                    if inner_w > 0 {
+                        self.fill_rect(x + dx + 1, y + row, inner_w, 1, col);
+                    }
+                    if edge_a > 0 {
+                        self.pixel_alpha(x + dx, y + row, col, edge_a);
+                        if w - 1 - dx > dx {
+                            self.pixel_alpha(x + w - 1 - dx, y + row, col, edge_a);
+                        }
+                    }
+                }
+            } else {
+                self.fill_rect(x, y + row, w, 1, col);
+            }
         }
     }
 
@@ -716,4 +777,46 @@ fn corner_inset(row: i32, h: i32, r: i32) -> i32 {
     } else {
         0
     }
+}
+
+/// Fast pure-`u32` integer square root (no `i64` division).
+fn isqrt32(n: u32) -> u32 {
+    if n < 2 {
+        return n;
+    }
+    let mut x = 1u32 << ((32 - n.leading_zeros() + 1) / 2);
+    loop {
+        let y = (x + n / x) >> 1;
+        if y >= x {
+            return x;
+        }
+        x = y;
+    }
+}
+
+/// Sub-pixel anti-aliased corner inset `(inset_px, edge_alpha)` for rounded rectangles.
+fn corner_aa(row: i32, h: i32, r: i32) -> (i32, u8) {
+    if r <= 0 {
+        return (0, 255);
+    }
+    let dy_2 = if row < r {
+        2 * r - 1 - 2 * row
+    } else if row >= h - r {
+        2 * (row - (h - r)) + 1
+    } else {
+        return (0, 255);
+    };
+    // Scale radius into fixed-point (avoid u32 overflow if r > 120)
+    let r_clamped = r.min(120) as u32;
+    let dy_scaled = ((dy_2.max(0) as u32) * r_clamped) / (r as u32);
+    let r_fp = r_clamped * 256;
+    let dy_fp = dy_scaled * 128;
+    if dy_fp >= r_fp {
+        return (r, 0);
+    }
+    let chord = isqrt32(r_fp * r_fp - dy_fp * dy_fp);
+    let dx_fp = ((r_fp - chord) * (r as u32)) / r_clamped;
+    let inset = (dx_fp >> 8) as i32;
+    let frac = (dx_fp & 0xFF) as u8;
+    (inset, 255 - frac)
 }

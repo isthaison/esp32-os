@@ -5,6 +5,8 @@
 //! renders standard ESP32-OS widgets, and dispatches touch events through
 //! [`crate::kernel::app_vm`] + [`crate::services`].
 
+use alloc::vec;
+use alloc::vec::Vec;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicI32, AtomicU8, Ordering};
 
@@ -192,7 +194,7 @@ enum NodeKind<'a> {
 
 struct ComponentTree<'a> {
     layout: LayoutTree,
-    kinds: [NodeKind<'a>; MAX_NODES],
+    kinds: Vec<NodeKind<'a>>,
     root: usize,
 }
 
@@ -296,7 +298,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
     let compact = height < 240;
     let mut tree = ComponentTree {
         layout: LayoutTree::new(),
-        kinds: [NodeKind::Spacer; MAX_NODES],
+        kinds: vec![NodeKind::Spacer; MAX_NODES],
         root: 0,
     };
 
@@ -731,7 +733,7 @@ fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32
 
 /// Scroll the active `.eapp` vertically by `delta_y` pixels. Returns `true` if scrolled.
 pub fn scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
-    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
         return false;
     };
@@ -753,7 +755,7 @@ pub fn scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
 
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
 pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
-    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
         return (false, false);
     };
@@ -807,7 +809,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
-    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _legacy_vars)) = pkg::active_snapshot(&mut code) else {
         components::screen_header(
             canvas,
@@ -1149,7 +1151,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         let _ = cancel_input();
     }
 
-    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
         return;
     };

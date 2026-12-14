@@ -132,13 +132,8 @@ pub fn current() -> OsConfig {
 pub fn load() -> OsConfig {
     #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
     {
-        use esp_hal::peripherals::FLASH;
-        use esp_storage::FlashStorage;
-
         let mut raw = [0u8; core::mem::size_of::<OsConfig>()];
-        let mut flash = unsafe { FlashStorage::new(FLASH::steal()).multicore_ignore() };
-        let res = flash.read(FLASH_OFFSET, &mut raw);
-        FLASH_DEV.with(|slot| *slot = Some(flash));
+        let res = with_flash(|flash| flash.read(FLASH_OFFSET, &mut raw));
         if res.is_ok() {
             let cfg = unsafe { core::ptr::read_unaligned(raw.as_ptr() as *const OsConfig) };
             if cfg.magic == MAGIC && cfg.version == VERSION && cfg.checksum == cfg.compute_checksum() {

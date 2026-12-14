@@ -271,8 +271,9 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
         let target_pkg = idx - builtin_count;
         let pkgs = crate::kernel::pkg::list();
         if let Some(entry) = pkgs.iter().flatten().nth(target_pkg) {
-            if crate::kernel::pkg::launch(entry.id_str()).is_ok() {
-                set_screen(Screen::AppHost);
+            match crate::kernel::pkg::launch(entry.id_str()) {
+                Ok(_) => set_screen(Screen::AppHost),
+                Err(err) => super::super::show_toast(err),
             }
         }
     }

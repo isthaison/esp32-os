@@ -208,6 +208,7 @@ impl RepoConfig {
 struct PkgState {
     mounted: bool,
     sb: PkgSuperblock,
+    code_cache: [alloc::vec::Vec<u8>; MAX_PACKAGES],
     active_idx: Option<usize>,
     active_code: [u8; MAX_CODE_SIZE],
     active_code_len: usize,
@@ -223,6 +224,7 @@ impl PkgState {
         Self {
             mounted: false,
             sb: PkgSuperblock::empty(),
+            code_cache: [const { alloc::vec::Vec::new() }; MAX_PACKAGES],
             active_idx: None,
             active_code: [0; MAX_CODE_SIZE],
             active_code_len: 0,
@@ -247,6 +249,26 @@ fn ensure_mounted(st: &mut PkgState) {
         let sb = unsafe { core::ptr::read_unaligned(raw.as_ptr() as *const PkgSuperblock) };
         if sb.magic == MAGIC && sb.version == VERSION && sb.checksum == sb.compute_checksum() {
             st.sb = sb;
+            // Preload all installed app scripts into RAM before MIPI-DSI starts
+            // so launching apps at runtime never touches SPI Flash.
+            let mut aligned = [0u32; MAX_CODE_SIZE / 4];
+            for (idx, e) in st.sb.entries.iter().enumerate() {
+                if e.used != 0 {
+                    let len = (e.code_len as usize).min(MAX_CODE_SIZE);
+                    let words = (len + 3) / 4;
+                    let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
+                    let bytes = unsafe {
+                        core::slice::from_raw_parts_mut(
+                            aligned.as_mut_ptr() as *mut u8,
+                            words.max(1) * 4,
+                        )
+                    };
+                    let read_ok = with_flash(|flash| flash.read(addr, bytes).is_ok());
+                    if read_ok && fnv1a(&bytes[..len]) == e.checksum {
+                        st.code_cache[idx] = bytes[..len].to_vec();
+                    }
+                }
+            }
             st.mounted = true;
             return;
         }
@@ -421,6 +443,7 @@ pub fn install(id: &str, title: &str, color: u16, code: &[u8]) -> Result<(), &'s
         entry.id[..id.len()].copy_from_slice(id.as_bytes());
         entry.title[..title.len()].copy_from_slice(title.as_bytes());
         st.sb.entries[idx] = entry;
+        st.code_cache[idx] = code.to_vec();
         flush_superblock(&mut st.sb)
     })
 }
@@ -435,6 +458,7 @@ pub fn remove(id: &str) -> Result<(), &'static str> {
         for (idx, e) in st.sb.entries.iter_mut().enumerate() {
             if e.used != 0 && e.id_str() == id {
                 *e = PkgEntry::empty();
+                st.code_cache[idx].clear();
                 if st.active_idx == Some(idx) {
                     st.active_idx = None;
                     st.active_code_len = 0;
@@ -459,11 +483,15 @@ pub fn read_code(id: &str, buf: &mut [u8]) -> Result<(PkgEntry, usize), &'static
                 if buf.len() < len {
                     return Err("buffer too small");
                 }
+                if st.code_cache[idx].len() == len {
+                    buf[..len].copy_from_slice(&st.code_cache[idx]);
+                    return Ok((*e, len));
+                }
                 let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
                 let words = (len + 3) / 4;
-                let mut aligned = vec![0u32; words.max(1)];
+                let mut aligned = [0u32; MAX_CODE_SIZE / 4];
                 let aligned_bytes = unsafe {
-                    core::slice::from_raw_parts_mut(aligned.as_mut_ptr() as *mut u8, words * 4)
+                    core::slice::from_raw_parts_mut(aligned.as_mut_ptr() as *mut u8, words.max(1) * 4)
                 };
                 with_flash(|flash| {
                     flash
@@ -474,6 +502,7 @@ pub fn read_code(id: &str, buf: &mut [u8]) -> Result<(PkgEntry, usize), &'static
                 if fnv1a(&buf[..len]) != e.checksum {
                     return Err("pkg checksum mismatch");
                 }
+                st.code_cache[idx] = buf[..len].to_vec();
                 return Ok((*e, len));
             }
         }

@@ -1,5 +1,6 @@
 ICON|oslogo
 H|ESP32-OS|EspApp
+STAT|Wi-Fi|{wifi_ssid}|Clock|{clock}
 G|apps|1
 ROW|8|0|36
 BTN|Wi-Fi|sys:app:wifi|primary|1

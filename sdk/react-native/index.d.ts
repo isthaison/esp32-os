@@ -46,6 +46,9 @@ export declare const NativeModules: {
   };
   Audio: {
     beep(freqHz: number, durationMs: number): void;
+    volumeUp(): void;
+    volumeDown(): void;
+    toggleMute(): void;
   };
   Display: {
     toggleTheme(): void;
@@ -192,7 +195,7 @@ export declare function AppGrid(props?: { flex?: number }): any;
 export declare function RecentList(props?: { flex?: number }): any;
 
 export declare function List(props: {
-  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed";
+  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed" | "fs_files";
   onSelect?: string;
   flex?: number;
 }): any;

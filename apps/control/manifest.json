@@ -1,0 +1,10 @@
+{
+  "id": "control",
+  "title": "Control",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x24BE",
+  "description": "HyperOS / iOS style Control Center with quick tiles & sliders",
+  "entry": "app.eapp"
+}

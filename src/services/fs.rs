@@ -37,6 +37,25 @@ impl OsService for FsService {
                 let _ = write!(out, "{}", pkg::count());
                 true
             }
+            "fs_list" => {
+                let files = storage::list();
+                let mut shown = 0usize;
+                for entry in files.iter().flatten() {
+                    if shown >= 5 {
+                        let _ = out.write_str(", ...");
+                        break;
+                    }
+                    if shown > 0 {
+                        let _ = out.write_str(", ");
+                    }
+                    let _ = write!(out, "{}({}B)", entry.name_str(), entry.size);
+                    shown += 1;
+                }
+                if shown == 0 {
+                    let _ = out.write_str("No files in /home");
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -65,7 +84,17 @@ impl OsService for FsService {
                 };
             }
         }
-        if let Some(name) = cmd.strip_prefix("rm:") {
+        if let Some(arg) = cmd.strip_prefix("rm:") {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let n = app_vm::read_str(arg, &mut buf).unwrap_or(0);
+            let name = if n > 0 {
+                core::str::from_utf8(&buf[..n]).unwrap_or("").trim()
+            } else {
+                arg.trim()
+            };
+            if name.is_empty() {
+                return Some("Select a file first");
+            }
             return match storage::remove(name) {
                 Ok(()) => Some("File removed"),
                 Err(e) => Some(e),

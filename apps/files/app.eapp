@@ -1,0 +1,10 @@
+STATE|file=""
+ICON|search
+H|Files|EspApp
+STAT|Storage|{fs_files}|Free|{fs_free}
+L|fs_files|file|1
+INP|Selected File|file|Tap file above or type name
+ROW|8|0|36
+BTN|Open Notes|sys:app:notes|primary|1
+BTN|Delete File|fs:rm:file|danger|1
+END

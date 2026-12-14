@@ -98,43 +98,43 @@ pub struct Palette {
 pub fn current() -> Palette {
     let is_light = mode() == ThemeMode::Light;
     let (accent, accent_dark) = match (accent_preset(), is_light) {
-        (AccentPreset::Teal, false) => (rgb(45, 212, 191), rgb(14, 96, 89)),
+        (AccentPreset::Teal, false) => (rgb(48, 209, 184), rgb(14, 96, 89)),
         (AccentPreset::Teal, true) => (rgb(13, 148, 136), rgb(204, 251, 241)),
-        (AccentPreset::Blue, false) => (rgb(96, 165, 250), rgb(23, 62, 118)),
-        (AccentPreset::Blue, true) => (rgb(37, 99, 235), rgb(219, 234, 254)),
-        (AccentPreset::Violet, false) => (rgb(167, 139, 250), rgb(67, 45, 128)),
-        (AccentPreset::Violet, true) => (rgb(124, 58, 237), rgb(237, 233, 254)),
-        (AccentPreset::Green, false) => (rgb(52, 211, 153), rgb(16, 88, 62)),
-        (AccentPreset::Green, true) => (rgb(5, 150, 105), rgb(209, 250, 229)),
-        (AccentPreset::Amber, false) => (rgb(251, 191, 36), rgb(110, 74, 12)),
+        (AccentPreset::Blue, false) => (rgb(10, 132, 255), rgb(20, 56, 112)),
+        (AccentPreset::Blue, true) => (rgb(0, 122, 255), rgb(219, 234, 254)),
+        (AccentPreset::Violet, false) => (rgb(191, 90, 242), rgb(67, 38, 118)),
+        (AccentPreset::Violet, true) => (rgb(147, 51, 234), rgb(237, 233, 254)),
+        (AccentPreset::Green, false) => (rgb(48, 209, 88), rgb(16, 88, 52)),
+        (AccentPreset::Green, true) => (rgb(22, 163, 74), rgb(209, 250, 229)),
+        (AccentPreset::Amber, false) => (rgb(255, 159, 10), rgb(110, 68, 12)),
         (AccentPreset::Amber, true) => (rgb(217, 119, 6), rgb(254, 243, 199)),
     };
 
     if is_light {
         Palette {
-            bg: rgb(241, 245, 249),
+            bg: rgb(242, 242, 247),
             chrome: rgb(255, 255, 255),
             surface: rgb(255, 255, 255),
-            surface_hi: rgb(226, 232, 240),
-            border: rgb(203, 213, 225),
-            divider: rgb(226, 232, 240),
-            text: rgb(15, 23, 42),
-            text_dim: rgb(71, 85, 105),
-            text_faint: rgb(100, 116, 139),
+            surface_hi: rgb(229, 229, 234),
+            border: rgb(209, 209, 214),
+            divider: rgb(229, 229, 234),
+            text: rgb(17, 24, 39),
+            text_dim: rgb(75, 85, 99),
+            text_faint: rgb(115, 125, 140),
             accent,
             accent_dark,
         }
     } else {
         Palette {
-            bg: rgb(8, 12, 18),
-            chrome: rgb(12, 18, 26),
-            surface: rgb(17, 24, 34),
-            surface_hi: rgb(22, 31, 43),
-            border: rgb(32, 45, 59),
-            divider: rgb(24, 35, 47),
-            text: rgb(230, 237, 243),
-            text_dim: rgb(148, 162, 180),
-            text_faint: rgb(96, 110, 128),
+            bg: rgb(10, 12, 16),
+            chrome: rgb(14, 17, 23),
+            surface: rgb(22, 26, 35),
+            surface_hi: rgb(32, 38, 50),
+            border: rgb(46, 54, 70),
+            divider: rgb(30, 36, 48),
+            text: rgb(242, 244, 248),
+            text_dim: rgb(156, 166, 184),
+            text_faint: rgb(102, 114, 132),
             accent,
             accent_dark,
         }
@@ -143,42 +143,19 @@ pub fn current() -> Palette {
 
 pub fn bg() -> Color { current().bg }
 pub fn chrome() -> Color { current().chrome }
+#[allow(dead_code)]
 pub fn surface() -> Color { current().surface }
 pub fn surface_hi() -> Color { current().surface_hi }
 pub fn border() -> Color { current().border }
-pub fn divider() -> Color { current().divider }
 pub fn text() -> Color { current().text }
 pub fn text_dim() -> Color { current().text_dim }
 pub fn text_faint() -> Color { current().text_faint }
 pub fn accent() -> Color { current().accent }
 pub fn accent_dark() -> Color { current().accent_dark }
 
-// ── Semantic accents ────────────────────────────────────────────────────────
+// ── Semantic accents (iOS / HyperOS / One UI) ───────────────────────────────
 
-pub const BLUE: Color = rgb(96, 165, 250);
-pub const GREEN: Color = rgb(52, 211, 153);
-pub const AMBER: Color = rgb(251, 191, 36);
-pub const RED: Color = rgb(248, 113, 113);
-pub const VIOLET: Color = rgb(167, 139, 250);
-
-/// Colour used for a task state label.
-pub fn state_color(state: &str) -> Color {
-    match state {
-        "running" => GREEN,
-        "ready" => accent(),
-        "sleeping" => VIOLET,
-        "finished" => text_faint(),
-        _ => text_dim(),
-    }
-}
-
-/// Colour used for a fill level: green below 60%, amber below 85%, red above.
-pub fn level_color(percent: u32) -> Color {
-    if percent < 60 {
-        GREEN
-    } else if percent < 85 {
-        AMBER
-    } else {
-        RED
-    }
-}
+pub const BLUE: Color = rgb(10, 132, 255);
+pub const GREEN: Color = rgb(48, 209, 88);
+pub const AMBER: Color = rgb(255, 159, 10);
+pub const RED: Color = rgb(255, 69, 58);

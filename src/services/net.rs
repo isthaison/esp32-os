@@ -68,6 +68,29 @@ impl OsService for NetService {
                 let _ = out.write_str(st);
                 true
             }
+            "wifi_ssid" => {
+                #[cfg(feature = "chip-esp32p4")]
+                {
+                    let (buf, len) = crate::drivers::wifi::connected_ssid();
+                    if len > 0 {
+                        let _ = out.write_str(core::str::from_utf8(&buf[..len]).unwrap_or("Connected"));
+                    } else {
+                        let _ = out.write_str("Not connected");
+                    }
+                }
+                #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+                {
+                    if let Some(info) = crate::drivers::wifi_s3::connection_info() {
+                        let len = (info.ssid_len as usize).min(info.ssid.len());
+                        let _ = out.write_str(core::str::from_utf8(&info.ssid[..len]).unwrap_or("Connected"));
+                    } else {
+                        let _ = out.write_str("Not connected");
+                    }
+                }
+                #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+                let _ = out.write_str("No Wi-Fi");
+                true
+            }
             "wifi_aps" => {
                 #[cfg(feature = "chip-esp32p4")]
                 {

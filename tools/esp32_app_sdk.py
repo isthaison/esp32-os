@@ -336,6 +336,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Locale.tzUp()": "locale:tz+",
         "NativeModules.Locale.tzDown()": "locale:tz-",
         "NativeModules.Locale.toggle24h()": "locale:24h",
+        "NativeModules.Audio.volumeUp()": "beep:vol+",
+        "NativeModules.Audio.volumeDown()": "beep:vol-",
+        "NativeModules.Audio.toggleMute()": "beep:mute",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",
@@ -732,10 +735,17 @@ export default function TestApp() {
     <SafeAreaView title="Test" subtitle="Unit" icon="camera">
       <ScrollView style={[styles.col, { gap: 6 }]}>
         <TextInput label="Msg" state="msg" placeholder="Enter" />
+        <List source="wifi_aps" onSelect="msg" />
+        <AppGrid />
+        <RecentList />
         <Slider label="Level" state="n" min={0} max={20} onValueChange="display:bright" />
         <View style={[styles.row, styles.tall]}>
           <Pressable variant="primary" onPress={handleBump}><Text>Bump</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}><Text>Home</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Ble.scan()}><Text>BLE</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Pkg.sync()}><Text>Sync</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}><Text>Mute</Text></Pressable>
+          <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -756,10 +766,17 @@ const styles = StyleSheet.create({
         "H|Test|Unit",
         "COL|6|1|0",
         "INP|Msg|msg|Enter",
+        "L|wifi_aps|msg|1",
+        "G|apps|1",
+        "G|recent|1",
         "SLD|Level|n|0|20|display:bright",
         "ROW|8|0|42",
         "BTN|Bump|ev1|primary|1",
         "BTN|Home|home|secondary|1",
+        "BTN|BLE|ble:scan|secondary|1",
+        "BTN|Sync|pkg:sync|secondary|1",
+        "BTN|Mute|beep:mute|secondary|1",
+        "BTN|Clear|sys:clear_recent|danger|1",
         "ON|ev1|set n=n+1;if n>=10 then toast:Max",
     ]
     failed = [s for s in expected_snippets if s not in out]

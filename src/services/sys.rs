@@ -58,6 +58,16 @@ impl OsService for SysService {
                 let _ = write!(out, "{}", n);
                 true
             }
+            "ram_free" => {
+                let st = heap::stats();
+                let free_kib = st.total.saturating_sub(st.used) / 1024;
+                let _ = write!(out, "{} KiB free", free_kib);
+                true
+            }
+            "os_ver" => {
+                let _ = out.write_str("esp32-os 0.1.0");
+                true
+            }
             _ => false,
         }
     }

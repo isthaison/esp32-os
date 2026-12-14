@@ -21,9 +21,9 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
    - Registered services: `net`, `ble`, `pkg`, `cam`, `beep`, `display`, `fs`, `locale`, `power`, `sys`.
 
 3. **100% React Native Fabric UI (`src/gui/runtime/`)**
-   - `Screen::AppHost` is the **only** UI screen in `src/gui/apps/mod.rs` (`APP_TABLE`).
-   - All screens — including `launcher`, `switcher`, `wifi`, `bluetooth`, `store`, `settings`, `camera`, `tasks`, `sysmon`, and user apps — are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
-   - Apps declare their own icon via `<Screen title="..." icon="...">` (`ICON|<name>`), `<AppGrid />` (`G|apps`), `<RecentList />` (`G|recent`), and `<NativeView provider="cam" />` (`VIEW|cam`).
+   - `Screen::AppHost` is the **only** UI screen in `src/gui/apps/mod.rs` (`APP_TABLE`); zero legacy Rust app screens remain.
+   - All screens — including `launcher`, `switcher`, `wifi`, `bluetooth`, `store`, `control`, `files`, `settings`, `camera`, `tasks`, `sysmon`, and user apps (24 apps total in `apps/index.json`) — are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
+   - Core Fabric primitives: `<Screen icon="...">` (`ICON|<name>`), `<AppGrid />` (`G|apps`), `<RecentList />` (`G|recent`), `<List source="..." onSelect="..." />` (`L|<src>|<key>`, supporting `wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`), `<NativeView provider="cam" />` (`VIEW|cam`), `<TextInput />` (auto-pops up an on-screen touch QWERTY keyboard overlay), `<Slider />`, `<Switch />`, and dynamic `{var}` interpolation in `<Text>`, `<Card>`, `<StatRow>`, and `<TouchableOpacity>` labels.
 
 ## 2. Adding a New App or OS Capability
 

@@ -117,39 +117,45 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let clk_y = (bar_h - 8 * clk_scale) / 2;
     canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, theme::text());
 
-    // Center: iPhone Dynamic Island status pill
+    // Right: Wi-Fi, Bluetooth, and iPhone/HyperOS Battery Icon synced with drivers::power
+    #[cfg(feature = "chip-esp32p4")]
+    let wifi_connected =
+        crate::drivers::wifi::connect_status() == crate::drivers::wifi::ConnectStatus::Connected;
+    #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+    let wifi_connected =
+        crate::drivers::wifi_s3::connect_status() == crate::drivers::wifi_s3::ConnectStatus::Connected;
+    #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+    let wifi_connected = false;
+
+    // Center: Dynamic Island status pill showing live active React Native app
     let island_w = if width >= 640 {
-        164
+        180
     } else if width >= 400 {
-        118
+        126
     } else {
-        80
+        86
     };
     let ih = if bar_h >= 30 { 22 } else { 16 };
     let ix = (width - island_w) / 2;
     let iy = (bar_h - ih) / 2;
-    let island_bg = theme::surface_hi();
-    canvas.round_rect(ix, iy, island_w, ih, ih / 2, island_bg);
+    canvas.round_rect(ix, iy, island_w, ih, ih / 2, theme::surface());
     canvas.round_rect_stroke(ix, iy, island_w, ih, ih / 2, theme::border());
 
+    let dot_col = if wifi_connected { theme::GREEN } else { theme::accent() };
+    canvas.round_rect(ix + 8, iy + (ih - 6) / 2, 6, 6, 3, dot_col);
     let text_y = iy + (ih - 8) / 2;
-    if false {
-        canvas.text_center(width / 2, text_y, "ALARM", 1, theme::rgb(255, 255, 255));
-    } else if width >= 640 {
-        let mut lbl = FmtBuf::<24>::new();
-        let _ = write!(lbl, "esp32-os | {}", BOARD.short_name);
-        canvas.text_center(width / 2, text_y, lbl.as_str(), 1, theme::text());
+    let (aid_buf, aid_len) = crate::kernel::pkg::active_id();
+    let active_name = core::str::from_utf8(&aid_buf[..aid_len])
+        .ok()
+        .filter(|s| !s.is_empty() && *s != "launcher")
+        .unwrap_or("esp32-os");
+    if width >= 640 {
+        let mut lbl = FmtBuf::<28>::new();
+        let _ = write!(lbl, "{} | {}", active_name, BOARD.short_name);
+        canvas.text_center(width / 2 + 4, text_y, lbl.as_str(), 1, theme::text());
     } else {
-        canvas.round_rect(ix + 7, iy + (ih - 6) / 2, 6, 6, 3, theme::accent());
-        canvas.text_center(width / 2 + 4, text_y, "esp32-os", 1, theme::text());
+        canvas.text_center(width / 2 + 4, text_y, active_name, 1, theme::text());
     }
-
-    // Right: Wi-Fi, Bluetooth, and iPhone-style Battery Icon synced with drivers::power
-    #[cfg(feature = "drv-wifi-s3")]
-    let wifi_connected =
-        crate::drivers::wifi_s3::connect_status() == crate::drivers::wifi_s3::ConnectStatus::Connected;
-    #[cfg(not(feature = "drv-wifi-s3"))]
-    let wifi_connected = false;
 
     let wifi_col = if wifi_connected {
         theme::GREEN
@@ -213,38 +219,14 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     }
 }
 
-pub fn footer_dot_step(width: i32) -> i32 {
-    if width < 440 {
-        10
-    } else if width < 640 {
-        12
-    } else {
-        16
-    }
-}
-
-fn footer(canvas: &mut Canvas, frame: &Frame) {
+fn footer(canvas: &mut Canvas, _frame: &Frame) {
     let width = canvas.width();
     let y = canvas.height() - FOOTER;
     canvas.fill_rect(0, y, width, FOOTER, theme::bg());
 
-    // Minimal iPhone Home Indicator pill centered at bottom
+    // Minimal iOS / HyperOS Home Indicator pill centered at bottom
     let pill_w = (width / 3).clamp(96, 150);
-    canvas.round_rect((width - pill_w) / 2, y + 11, pill_w, 5, 2, theme::text_dim());
-
-    // Subtle page indicator dots on the right for wide screens (>= 640px)
-    if width >= 640 {
-        let step = footer_dot_step(width);
-        let mut dot = width - MARGIN - Screen::ALL.len() as i32 * step;
-        for screen in Screen::ALL {
-            if screen == frame.screen {
-                canvas.round_rect(dot, y + 11, 10, 4, 2, theme::accent());
-            } else {
-                canvas.round_rect(dot + 3, y + 11, 4, 4, 2, theme::text_faint());
-            }
-            dot += step;
-        }
-    }
+    canvas.round_rect((width - pill_w) / 2, y + 10, pill_w, 5, 2, theme::text_dim());
 }
 
 pub struct ShadeLayout {
@@ -300,8 +282,8 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
     let layout = shade_geometry(canvas.width(), canvas.height());
     let (px, py, pw, ph) = layout.panel;
     let compact = canvas.height() < 240;
-    canvas.round_rect(px, py, pw, ph, 16, theme::chrome());
-    canvas.round_rect_stroke(px, py, pw, ph, 16, theme::accent());
+    canvas.round_rect(px, py, pw, ph, 20, theme::surface());
+    canvas.round_rect_stroke(px, py, pw, ph, 20, theme::border());
 
     canvas.text(px + 12, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
     let mut vol_str = FmtBuf::<24>::new();

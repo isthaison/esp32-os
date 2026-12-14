@@ -6,13 +6,14 @@
 //! [`crate::kernel::app_vm`] + [`crate::services`].
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU8, Ordering};
 
 use crate::kernel::app_vm::{self, VmEffect};
 use crate::kernel::pkg;
 use crate::kernel::sync::Mutex;
 
 static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
+static KB_MODE: AtomicU8 = AtomicU8::new(0);
 
 struct FocusState {
     key: [u8; app_vm::MAX_KEY_LEN],
@@ -75,15 +76,22 @@ pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
     }
     let key = core::str::from_utf8(&kbuf[..klen]).unwrap_or("");
     match ev {
+        components::KeyboardEvent::Mode(m) => KB_MODE.store(m, Ordering::Relaxed),
         components::KeyboardEvent::Char(ch) => app_vm::push_str_char(key, ch),
         components::KeyboardEvent::Backspace => app_vm::pop_str_char(key),
         components::KeyboardEvent::Submit => {
             FOCUS.with(|f| f.len = 0);
+            KB_MODE.store(0, Ordering::Relaxed);
         }
-        _ => {}
     }
     mark_dirty();
     true
+}
+
+fn kb_bounds(height: i32) -> (i32, i32) {
+    let bottom = height - FOOTER - 4;
+    let kb_h = if height < 240 { 112 } else if height < 420 { 150 } else { 196 };
+    ((bottom - kb_h).max(top_bar_h(height) + 40), bottom)
 }
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
@@ -692,12 +700,16 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 draw_dynamic_list(canvas, rect, source, frame.press_pos);
             }
             NodeKind::Button { label, style, .. } => {
+                let mut fmt = FmtBuf::<96>::new();
+                format_template(label, &mut fmt);
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
-                components::button(canvas, rect, label, style, pressed);
+                components::button(canvas, rect, fmt.as_str(), style, pressed);
             }
             NodeKind::Chip { label, active, .. } => {
+                let mut fmt = FmtBuf::<96>::new();
+                format_template(label, &mut fmt);
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
-                components::chip(canvas, rect, label, active, pressed);
+                components::chip(canvas, rect, fmt.as_str(), active, pressed);
             }
             NodeKind::Toggle { label, state_key } => {
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
@@ -762,6 +774,38 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             }
         }
     }
+
+    // Modern iOS / HyperOS on-screen touch QWERTY keyboard overlay when any <TextInput /> is focused
+    if has_focused_input() {
+        let (kb_top, kb_bottom) = kb_bounds(height);
+        let panel_top = kb_top - 32;
+        canvas.round_rect(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::chrome());
+        canvas.round_rect_stroke(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::border());
+
+        let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
+        let klen = FOCUS.with(|f| {
+            kbuf[..f.len].copy_from_slice(&f.key[..f.len]);
+            f.len
+        });
+        let key = core::str::from_utf8(&kbuf[..klen]).unwrap_or("");
+        let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
+        let vlen = app_vm::read_str(key, &mut vbuf).unwrap_or(0);
+        let val = core::str::from_utf8(&vbuf[..vlen]).unwrap_or("");
+        let mut preview = FmtBuf::<48>::new();
+        let _ = write!(preview, "{}: {}_", key, val);
+        canvas.text(MARGIN + 4, panel_top + 10, truncate(preview.as_str(), 44), 1, theme::text());
+
+        components::keyboard(
+            canvas,
+            width,
+            kb_top,
+            kb_bottom,
+            MARGIN,
+            KB_MODE.load(Ordering::Relaxed),
+            "DONE",
+            frame.press_pos,
+        );
+    }
 }
 
 fn run_vm_statement(stmt: &str) {
@@ -802,6 +846,28 @@ fn dispatch_event(script: &str, event: &str) {
 
 /// Hit-test the Flexbox tree and dispatch the tapped widget's event via `app_vm`.
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
+    // Intercept taps on the on-screen touch keyboard overlay first when an input is focused
+    if has_focused_input() {
+        let (kb_top, kb_bottom) = kb_bounds(height);
+        if y >= kb_top - 32 && y <= kb_bottom + 4 {
+            if let Some(ev) = components::keyboard_touch(
+                x,
+                y,
+                width,
+                kb_top,
+                kb_bottom,
+                MARGIN,
+                KB_MODE.load(Ordering::Relaxed),
+                "DONE",
+            ) {
+                let _ = on_keyboard_event(ev);
+            }
+            return;
+        }
+        // Tapping outside the keyboard dismisses focus cleanly
+        let _ = cancel_input();
+    }
+
     let mut code = [0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
         return;
@@ -1166,6 +1232,29 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No /apps installed yet", 1, theme::text_dim());
             }
         }
+        "fs_files" => {
+            let files = crate::kernel::storage::list();
+            let mut drawn = 0usize;
+            for entry in files.iter().flatten().take(max_rows) {
+                let ry = vy + (drawn as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut meta = FmtBuf::<16>::new();
+                let _ = write!(meta, "{} B", entry.size);
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(entry.name_str(), max_ch),
+                    meta.as_str(),
+                    theme::AMBER,
+                    components::is_pressed(press, rr, 2),
+                );
+                drawn += 1;
+            }
+            if drawn == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No files in /home", 1, theme::text_dim());
+            }
+        }
         _ => {}
     }
 }
@@ -1215,6 +1304,16 @@ fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_k
                     mark_dirty();
                 } else if let Some(msg) = services::sys::open_rn_app(entry.id_str()) {
                     show_toast(msg);
+                }
+            }
+        }
+        "fs_files" => {
+            let files = crate::kernel::storage::list();
+            if let Some(entry) = files.iter().flatten().nth(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, entry.name_str());
+                    show_toast("Selected file");
+                    mark_dirty();
                 }
             }
         }

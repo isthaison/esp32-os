@@ -868,18 +868,7 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
     let current = STATE.with(|state| state.screen);
 
     if y >= footer_y {
-        if width >= 640 {
-            let step = screens::footer_dot_step(width as i32);
-            let dot_start = width as i32 - screens::MARGIN - Screen::ALL.len() as i32 * step;
-            if x >= dot_start {
-                let index = ((x - dot_start) / step) as usize;
-                if let Some(screen) = Screen::ALL.get(index) {
-                    set_screen(*screen);
-                }
-                return;
-            }
-        }
-        // Tapping the iPhone Home Indicator returns cleanly to React Native Launcher Home.
+        // Tapping the iPhone/HyperOS Home Indicator returns cleanly to React Native Launcher Home.
         open_home();
         return;
     }

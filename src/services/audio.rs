@@ -56,6 +56,33 @@ impl OsService for AudioService {
             let _ = vol_str;
             return None;
         }
+        match cmd {
+            "vol+" => {
+                #[cfg(feature = "drv-audio-es8311")]
+                {
+                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(50);
+                    let _ = crate::drivers::audio::set_volume(v.saturating_add(10).min(100));
+                }
+                return Some("Volume +");
+            }
+            "vol-" => {
+                #[cfg(feature = "drv-audio-es8311")]
+                {
+                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(50);
+                    let _ = crate::drivers::audio::set_volume(v.saturating_sub(10));
+                }
+                return Some("Volume -");
+            }
+            "mute" => {
+                #[cfg(feature = "drv-audio-es8311")]
+                {
+                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(0);
+                    let _ = crate::drivers::audio::set_volume(if v == 0 { 70 } else { 0 });
+                }
+                return Some("Audio mute toggled");
+            }
+            _ => {}
+        }
         #[cfg(feature = "drv-audio-es8311")]
         {
             let mut p = cmd.split(':');

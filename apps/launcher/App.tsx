@@ -1,5 +1,6 @@
 import {
   Screen,
+  StatRow,
   AppGrid,
   View,
   TouchableOpacity,
@@ -24,6 +25,7 @@ export default function App() {
 
   return (
     <Screen title="ESP32-OS" icon="oslogo">
+      <StatRow label1="Wi-Fi" value1="{wifi_ssid}" label2="Clock" value2="{clock}" />
       <AppGrid />
       <View style={styles.dock}>
         <TouchableOpacity variant="primary" onPress={openWifi}>

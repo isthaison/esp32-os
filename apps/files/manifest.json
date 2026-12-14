@@ -1,0 +1,10 @@
+{
+  "id": "files",
+  "title": "Files",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "utility",
+  "color": "0xFBE0",
+  "description": "React Native Flash /home file manager",
+  "entry": "app.eapp"
+}

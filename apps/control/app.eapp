@@ -1,0 +1,19 @@
+STATE|bri=70
+STATE|vol=70
+ICON|control
+H|Control Center|EspApp
+STAT|Wi-Fi|{wifi_ssid}|Battery|{battery}
+ROW|8|0|36
+BTN|Wi-Fi|sys:app:wifi|primary|1
+BTN|BLE: {ble_state}|ble:toggle|secondary|1
+END
+ROW|8|0|36
+BTN|Theme: {theme}|display:theme|secondary|1
+BTN|Accent Color|display:accent|secondary|1
+END
+SLD|Brightness|bri|10|100|display:bright
+SLD|Volume|vol|0|100|beep:vol
+ROW|8|0|36
+BTN|Mute / Unmute|beep:mute|secondary|1
+BTN|Test Beep|beep:880:180|primary|1
+END

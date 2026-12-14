@@ -220,6 +220,26 @@
       "color": "0x0C3F",
       "description": "React Native recent apps Switcher & task manager",
       "entry": "switcher/app.eapp"
+    },
+    {
+      "id": "files",
+      "title": "Files",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0xFBE0",
+      "description": "React Native Flash /home file manager",
+      "entry": "files/app.eapp"
+    },
+    {
+      "id": "control",
+      "title": "Control",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x24BE",
+      "description": "HyperOS / iOS style Control Center with quick tiles & sliders",
+      "entry": "control/app.eapp"
     }
   ]
 }

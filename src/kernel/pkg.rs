@@ -692,41 +692,6 @@ pub fn active_snapshot(
     })
 }
 
-/// Mutate VM state variables (`vars`) for the active app.
-pub fn exec_action(action: &str) -> Option<&'static str> {
-    match action {
-        "inc0" => {
-            PKG.with(|st| st.vars[0] = st.vars[0].saturating_add(1));
-            None
-        }
-        "dec0" => {
-            PKG.with(|st| st.vars[0] = st.vars[0].saturating_sub(1));
-            None
-        }
-        "reset0" => {
-            PKG.with(|st| st.vars[0] = 0);
-            Some("Reset counter")
-        }
-        "inc1" => {
-            PKG.with(|st| st.vars[1] = st.vars[1].saturating_add(1));
-            None
-        }
-        "dec1" => {
-            PKG.with(|st| st.vars[1] = st.vars[1].saturating_sub(1));
-            None
-        }
-        "toggle0" => {
-            PKG.with(|st| st.vars[0] = if st.vars[0] == 0 { 1 } else { 0 });
-            None
-        }
-        "toggle1" => {
-            PKG.with(|st| st.vars[1] = if st.vars[1] == 0 { 1 } else { 0 });
-            None
-        }
-        _ => None,
-    }
-}
-
 fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
     let mut needle_buf = [0u8; 32];
     if key.len() + 2 > needle_buf.len() {

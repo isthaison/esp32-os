@@ -1832,17 +1832,32 @@ fn cmd_gpio(args: &[&str]) {
                 crate::board::BOARD.short_name
             ));
             for p in pins {
-                let st = match gpio_ports::state(p.gpio) {
-                    Some(s) if s.mode == PinMode::Output && s.high => "OUT HIGH",
-                    Some(s) if s.mode == PinMode::Output => "OUT LOW",
-                    Some(s) if s.mode == PinMode::Input && s.high => "IN HIGH",
-                    Some(s) if s.mode == PinMode::Input => "IN LOW",
-                    _ => "IDLE",
-                };
-                console::print_fmt(format_args!(
-                    "  {:8} {:7} GPIO{:<2}  {:10}  {}\r\n",
-                    p.port, p.label, p.gpio, p.kind, st
-                ));
+                match gpio_ports::state(p.gpio) {
+                    Some(s) if s.mode == PinMode::Analog => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  ADC {} ({}mV)\r\n",
+                        p.port, p.label, p.gpio, p.kind, s.adc_raw, s.adc_mv
+                    )),
+                    Some(s) if s.mode == PinMode::Output && s.high => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  OUT HIGH\r\n",
+                        p.port, p.label, p.gpio, p.kind
+                    )),
+                    Some(s) if s.mode == PinMode::Output => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  OUT LOW\r\n",
+                        p.port, p.label, p.gpio, p.kind
+                    )),
+                    Some(s) if s.mode == PinMode::Input && s.high => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  IN HIGH\r\n",
+                        p.port, p.label, p.gpio, p.kind
+                    )),
+                    Some(s) if s.mode == PinMode::Input => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  IN LOW\r\n",
+                        p.port, p.label, p.gpio, p.kind
+                    )),
+                    _ => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  IDLE\r\n",
+                        p.port, p.label, p.gpio, p.kind
+                    )),
+                }
             }
         }
         "high" | "on" | "1" => {
@@ -1875,14 +1890,30 @@ fn cmd_gpio(args: &[&str]) {
                 console::print_fmt(format_args!("usage: gpio toggle <gpio>\r\n"));
             }
         }
-        "read" | "in" => {
+        "read" | "in" | "digital" => {
             if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
                 match gpio_ports::read(pin) {
-                    Ok(h) => console::print_fmt(format_args!("gpio: GPIO{} input = {} ({})\r\n", pin, if h { 1 } else { 0 }, if h { "HIGH" } else { "LOW" })),
+                    Ok(h) => console::print_fmt(format_args!("gpio: GPIO{} digital = {} ({})\r\n", pin, if h { 1 } else { 0 }, if h { "HIGH" } else { "LOW" })),
                     Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
                 }
             } else {
                 console::print_fmt(format_args!("usage: gpio read <gpio>\r\n"));
+            }
+        }
+        "adc" | "analog" => {
+            if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                match gpio_ports::read_analog(pin) {
+                    Ok((raw, mv)) => {
+                        let pct = ((raw as u32) * 100) / 4095;
+                        console::print_fmt(format_args!(
+                            "gpio: GPIO{} analog = {}/4095 ({} mV, {}%)\r\n",
+                            pin, raw, mv, pct
+                        ));
+                    }
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio adc <gpio>\r\n"));
             }
         }
         "off" | "all_off" => {
@@ -1890,7 +1921,7 @@ fn cmd_gpio(args: &[&str]) {
             console::print_fmt(format_args!("gpio: all expansion outputs LOW\r\n"));
         }
         _ => console::print_fmt(format_args!(
-            "usage: gpio list | high <n> | low <n> | toggle <n> | read <n> | off\r\n"
+            "usage: gpio list | high <n> | low <n> | toggle <n> | read <n> | adc <n> | off\r\n"
         )),
     }
 }

@@ -63,6 +63,36 @@ impl OsService for GpioService {
                 let _ = write!(out, "{} pins ({} HIGH)", total, high);
                 true
             }
+            "gpio_reading" => {
+                match gpio_ports::last_reading() {
+                    Some((pin, st)) => match st.mode {
+                        gpio_ports::PinMode::Analog => {
+                            let _ = write!(out, "GPIO{}: {} ({}mV)", pin, st.adc_raw, st.adc_mv);
+                        }
+                        gpio_ports::PinMode::Input => {
+                            let _ = write!(out, "GPIO{}: IN {}", pin, if st.high { "HIGH (1)" } else { "LOW (0)" });
+                        }
+                        gpio_ports::PinMode::Output => {
+                            let _ = write!(out, "GPIO{}: OUT {}", pin, if st.high { "HIGH" } else { "LOW" });
+                        }
+                        gpio_ports::PinMode::Unused => {
+                            let _ = write!(out, "GPIO{}: IDLE", pin);
+                        }
+                    },
+                    None => {
+                        let _ = out.write_str("Tap Digital or Analog");
+                    }
+                }
+                true
+            }
+            "gpio_adc_pct" => {
+                let pct = match gpio_ports::last_reading() {
+                    Some((_, st)) => ((st.adc_raw as u32) * 100 / 4095).min(100),
+                    None => 0,
+                };
+                let _ = write!(out, "{}%", pct);
+                true
+            }
             _ => false,
         }
     }
@@ -105,8 +135,17 @@ impl OsService for GpioService {
                 return Some("Select an expansion pin");
             };
             return match gpio_ports::read(pin) {
-                Ok(true) => Some("Input = HIGH (1)"),
-                Ok(false) => Some("Input = LOW (0)"),
+                Ok(true) => Some("Digital IN = HIGH (1)"),
+                Ok(false) => Some("Digital IN = LOW (0)"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("adc:") {
+            let Some(pin) = resolve_gpio(arg) else {
+                return Some("Select an expansion pin");
+            };
+            return match gpio_ports::read_analog(pin) {
+                Ok(_) => Some("Analog ADC sampled"),
                 Err(e) => Some(e),
             };
         }

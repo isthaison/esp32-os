@@ -2338,18 +2338,38 @@ fn draw_dynamic_list(
                 let rr = (vx, ry, item_w, row_h);
                 let mut left = FmtBuf::<48>::new();
                 let _ = write!(left, "{} · {} ({})", p.port, p.label, p.kind);
-                let (right, col) = match gpio_ports::state(p.gpio) {
-                    Some(st) if st.mode == PinMode::Output && st.high => ("OUT HIGH", theme::GREEN),
-                    Some(st) if st.mode == PinMode::Output => ("OUT LOW", theme::AMBER),
-                    Some(st) if st.mode == PinMode::Input && st.high => ("IN HIGH", theme::BLUE),
-                    Some(st) if st.mode == PinMode::Input => ("IN LOW", theme::text_dim()),
-                    _ => ("IDLE", theme::text_dim()),
+                let mut right_buf = FmtBuf::<20>::new();
+                let col = match gpio_ports::state(p.gpio) {
+                    Some(st) if st.mode == PinMode::Analog => {
+                        let _ = write!(right_buf, "{}mV", st.adc_mv);
+                        theme::PURPLE
+                    }
+                    Some(st) if st.mode == PinMode::Output && st.high => {
+                        let _ = right_buf.write_str("OUT HIGH");
+                        theme::GREEN
+                    }
+                    Some(st) if st.mode == PinMode::Output => {
+                        let _ = right_buf.write_str("OUT LOW");
+                        theme::AMBER
+                    }
+                    Some(st) if st.mode == PinMode::Input && st.high => {
+                        let _ = right_buf.write_str("IN HIGH");
+                        theme::BLUE
+                    }
+                    Some(st) if st.mode == PinMode::Input => {
+                        let _ = right_buf.write_str("IN LOW");
+                        theme::text_dim()
+                    }
+                    _ => {
+                        let _ = right_buf.write_str("IDLE");
+                        theme::text_dim()
+                    }
                 };
                 components::list_row(
                     canvas,
                     rr,
                     truncate(left.as_str(), max_ch),
-                    right,
+                    right_buf.as_str(),
                     col,
                     components::is_pressed(press, rr, 2),
                 );

@@ -134,6 +134,7 @@ export declare const NativeModules: {
     low(pinOrStateKey: string | number): void;
     toggle(pinOrStateKey: string | number): void;
     read(pinOrStateKey: string | number): void;
+    readAnalog(pinOrStateKey: string | number): void;
     allOff(): void;
   };
   I2c: {
@@ -371,6 +372,8 @@ declare global {
   const led_state: string;
   const gpio_count: string;
   const gpio_summary: string;
+  const gpio_reading: string;
+  const gpio_adc_pct: string;
   const i2c_count: string;
   const i2c_summary: string;
   const fs_files: string;

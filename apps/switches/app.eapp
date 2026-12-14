@@ -46,12 +46,13 @@ ROW|8|0|42|0|10|card|14
 TEXT|{board} · {gpio_summary}|1|accent||1
 TEXT|{sel_pin}|1|muted|right|0|140
 END
+BAR|Signal: {gpio_reading}|gpio_adc_pct|100
 L|gpio_pins|sel_pin|1
 ROW|6|0|40
 BTN|Toggle|gpio:toggle:sel_pin|primary|1
+BTN|Digital|gpio:read:sel_pin|secondary|1
+BTN|Analog|gpio:adc:sel_pin|secondary|1
 BTN|High|gpio:high:sel_pin|secondary|1
-BTN|Low|gpio:low:sel_pin|secondary|1
-BTN|Read In|gpio:read:sel_pin|secondary|1
 BTN|All Low|gpio:all_off|danger|1
 END
 END

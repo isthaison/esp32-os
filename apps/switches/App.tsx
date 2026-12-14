@@ -118,19 +118,20 @@ export default function SwitchesApp() {
             <Text style={styles.ledTitle}>{board} · {gpio_summary}</Text>
             <Text style={styles.ledVal}>{sel_pin}</Text>
           </View>
+          <ProgressBar label="Signal: {gpio_reading}" state="gpio_adc_pct" max={100} />
           <List source="gpio_pins" onSelect="sel_pin" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Gpio.toggle("sel_pin")}>
               <Text>Toggle</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.read("sel_pin")}>
+              <Text>Digital</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.readAnalog("sel_pin")}>
+              <Text>Analog</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.high("sel_pin")}>
               <Text>High</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.low("sel_pin")}>
-              <Text>Low</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.read("sel_pin")}>
-              <Text>Read In</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="danger" onPress={() => NativeModules.Gpio.allOff()}>
               <Text>All Low</Text>

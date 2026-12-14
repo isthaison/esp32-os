@@ -915,10 +915,11 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Led\.setPreset\(\s*["\'](warm|cool|red|green|blue|purple|off)["\']\s*\)$', s)
     if m:
         return f"led:preset:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Gpio\.(high|low|toggle|read)\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*\)$', s)
+    m = re.match(r'^NativeModules\.Gpio\.(high|low|toggle|read|readAnalog)\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*\)$', s)
     if m:
+        op = "adc" if m.group(1) == "readAnalog" else m.group(1)
         arg = m.group(2) if m.group(2) is not None else m.group(3)
-        return f"gpio:{m.group(1)}:{arg}"
+        return f"gpio:{op}:{arg}"
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
@@ -3797,6 +3798,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Gpio.toggle("msg")}><Text>GpioTog</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.high(4)}><Text>GpioHi</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.read("msg")}><Text>GpioRd</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.readAnalog("msg")}><Text>GpioAdc</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.allOff()}><Text>GpioOff</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.scan()}><Text>I2cScan</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
@@ -3814,6 +3816,7 @@ export default function FlowPipeApp() {
         "BTN|GpioTog|gpio:toggle:msg|primary|1",
         "BTN|GpioHi|gpio:high:4|primary|1",
         "BTN|GpioRd|gpio:read:msg|primary|1",
+        "BTN|GpioAdc|gpio:adc:msg|primary|1",
         "BTN|GpioOff|gpio:all_off|primary|1",
         "BTN|I2cScan|i2c:scan|primary|1",
     ]

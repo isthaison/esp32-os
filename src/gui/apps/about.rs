@@ -119,7 +119,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     canvas.text(
         MARGIN + 34,
         tip_y + if compact { 10 } else { 16 },
-        "Swipe L/R to switch screens. Swipe up from bottom for Apps.",
+        "Tap icons to open apps. Swipe up from bottom for Home/Switcher.",
         1,
         theme::text_dim(),
     );

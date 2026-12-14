@@ -73,10 +73,10 @@ impl Touch {
             // GT911 has not posted a new scan frame yet — keep the previous
             // finger state so continuous drags (sliders/scrolling) do not
             // break between 60 Hz scan cycles. Fall back to released after
-            // 8 consecutive idle polls (~80 ms).
+            // 4 consecutive idle polls (~32 ms).
             if self.last_point.is_some() {
                 self.idle_polls = self.idle_polls.saturating_add(1);
-                if self.idle_polls >= 8 {
+                if self.idle_polls >= 4 {
                     self.last_point = None;
                     self.idle_polls = 0;
                 }

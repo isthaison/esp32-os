@@ -532,8 +532,8 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
     let (w, h) = STATE.with(|s| (s.width, s.height));
     let mut g = GestureTracker::new();
     let _ = g.update(Some((x, y)), w, h);
-    let _ = g.update(None, w, h);
-    let acted = g.update(None, w, h);
+    let mut acted = g.update(None, w, h);
+    acted |= g.update(None, w, h);
     if acted {
         STATE.with(|s| s.dirty = true);
     }
@@ -629,7 +629,6 @@ struct GestureTracker {
     triggered: bool,
     dragging_slider: bool,
     panning_map: bool,
-    release_count: u8,
 }
 
 impl GestureTracker {
@@ -643,7 +642,6 @@ impl GestureTracker {
             triggered: false,
             dragging_slider: false,
             panning_map: false,
-            release_count: 0,
         }
     }
 
@@ -651,18 +649,13 @@ impl GestureTracker {
     /// Returns `true` if a screen change or action occurred so the GUI can redraw immediately.
     fn update(&mut self, sample: Option<(u16, u16)>, width: usize, height: usize) -> bool {
         const SWIPE_THRESHOLD: i32 = 48;
-        const TAP_MAX_DRIFT: i32 = 36;
+        let tap_max_drift: i32 = if width >= 800 { 36 } else { 24 };
 
         let Some((raw_x, raw_y)) = sample else {
             if !self.active {
                 self.triggered = false;
                 self.dragging_slider = false;
                 self.panning_map = false;
-                self.release_count = 0;
-                return false;
-            }
-            self.release_count = self.release_count.saturating_add(1);
-            if self.release_count < 2 {
                 return false;
             }
             if STATE.with(|s| s.screen == Screen::TouchTest) {
@@ -671,12 +664,11 @@ impl GestureTracker {
             if !self.triggered {
                 let dx = self.last_x - self.start_x;
                 let dy = self.last_y - self.start_y;
-                if dx.abs() < TAP_MAX_DRIFT && dy.abs() < TAP_MAX_DRIFT {
+                if dx.abs() < tap_max_drift && dy.abs() < tap_max_drift {
                     handle_tap(self.start_x, self.start_y, width, height);
                     self.active = false;
                     self.dragging_slider = false;
                     self.panning_map = false;
-                    self.release_count = 0;
                     return true;
                 }
             }
@@ -684,11 +676,8 @@ impl GestureTracker {
             self.triggered = false;
             self.dragging_slider = false;
             self.panning_map = false;
-            self.release_count = 0;
             return false;
         };
-
-        self.release_count = 0;
 
         let raw_x = raw_x.min(width.saturating_sub(1) as u16);
         let raw_y = raw_y.min(height.saturating_sub(1) as u16);
@@ -874,7 +863,7 @@ impl GestureTracker {
         }
 
         // Priority 1b: Left-edge iOS Back Swipe pops hierarchically (Sub-settings -> Settings -> Home).
-        if left_edge_zone && dx >= 36 && dx.abs() > dy.abs() {
+        if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 {
             let current = STATE.with(|state| state.screen);
             let parent = match current {
                 Screen::Wifi
@@ -895,10 +884,10 @@ impl GestureTracker {
             }
         }
 
-        // Priority 2: Drag-scroll inside a scrollable list (only when clearly vertical and above Home Bar).
+        // Priority 2: Drag-scroll inside a scrollable list (above Home Bar).
         if !home_bar_zone
-            && dy.abs() >= 20
-            && dy.abs() > dx.abs() * 2
+            && dy.abs() >= 14
+            && dy.abs() > dx.abs()
             && try_scroll_list(self.start_x, self.start_y, dy, width as i32, height as i32)
         {
             self.triggered = true;
@@ -906,7 +895,13 @@ impl GestureTracker {
         }
 
         // Priority 3: Swipe up from lower half on non-scrolling screens returns to SpringBoard Home.
-        if self.start_y >= height as i32 / 2 && dy <= -SWIPE_THRESHOLD && dy.abs() > dx.abs() {
+        let is_scrollable = STATE.with(|s| {
+            matches!(
+                s.screen,
+                Screen::Apps | Screen::Wifi | Screen::Bluetooth | Screen::Tasks | Screen::About | Screen::Switcher | Screen::TouchTest
+            )
+        });
+        if !is_scrollable && self.start_y >= height as i32 / 2 && dy <= -72 && dy.abs() > dx.abs() * 2 {
             set_screen(Screen::Apps);
             self.triggered = true;
             return true;
@@ -920,18 +915,6 @@ impl GestureTracker {
                 self.triggered = true;
                 return true;
             }
-        }
-
-        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar, Control sliders, or Touch Test).
-        let block_horiz = STATE.with(|s| matches!(s.screen, Screen::Control | Screen::TouchTest));
-        if !home_bar_zone && !top_bar_zone && !block_horiz && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
-            if dx < 0 {
-                next_screen();
-            } else {
-                prev_screen();
-            }
-            self.triggered = true;
-            return true;
         }
 
         false

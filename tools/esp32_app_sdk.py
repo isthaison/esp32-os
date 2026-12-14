@@ -1038,6 +1038,8 @@ def _compile_js_stmt(
         "NativeModules.Pkg.sync()": "pkg:sync",
         "NativeModules.Net.scan()": "net:scan",
         "NativeModules.Net.disconnect()": "net:disconnect",
+        "NativeModules.Net.refresh()": "net:refresh",
+        "NativeModules.Net.forget()": "net:forget",
         "NativeModules.Net.openWifi()": "net:wifi",
         "NativeModules.Net.openBle()": "net:ble",
         "NativeModules.Net.openStore()": "net:store",
@@ -3175,6 +3177,8 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}><Text>Reap</Text></Pressable>
           <Pressable variant="secondary" onPress={() => Notifications.dismiss("msg")}><Text>NotifDis</Text></Pressable>
           <Pressable variant="secondary" onPress={() => Notifications.markRead()}><Text>NotifRd</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Net.refresh()}><Text>NetRef</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Net.forget()}><Text>NetFgt</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
         <Switch label="Light" state="n" onValueChange={(v) => { if (v) NativeModules.Led.on(); else NativeModules.Led.off(); }} />
@@ -3226,6 +3230,8 @@ const styles = StyleSheet.create({
         "BTN|Reap|sys:reap|secondary|1",
         "BTN|NotifDis|notify:dismiss:msg|secondary|1",
         "BTN|NotifRd|notify:mark_read|secondary|1",
+        "BTN|NetRef|net:refresh|secondary|1",
+        "BTN|NetFgt|net:forget|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",
         "TOG|Light|n|ev",
         "if _b0==0 then led:off",

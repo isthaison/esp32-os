@@ -289,6 +289,62 @@ impl OsService for NetService {
                 let _ = out.write_str(if s.is_empty() { "-" } else { s });
                 true
             }
+            "wifi_rssi" => {
+                #[cfg(feature = "chip-esp32p4")]
+                let info = crate::drivers::wifi::connection_info().map(|i| (i.channel, i.rssi));
+                #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+                let info = crate::drivers::wifi_s3::connection_info().map(|i| (i.channel, i.rssi));
+                #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+                let info: Option<(u8, Option<i8>)> = None;
+                match info {
+                    Some((ch, Some(rssi))) => {
+                        let _ = write!(out, "{}dBm (CH{})", rssi, ch);
+                    }
+                    Some((ch, None)) => {
+                        let _ = write!(out, "CH{}", ch);
+                    }
+                    None => {
+                        let _ = out.write_str("-- dBm");
+                    }
+                }
+                true
+            }
+            "net_stats" => {
+                #[cfg(feature = "drv-net-c6")]
+                {
+                    let (tx, rx) = crate::drivers::net_c6::pkt_counts();
+                    let _ = write!(out, "TX {} / RX {} pkts", tx, rx);
+                }
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                {
+                    if crate::drivers::net_s3::is_online() {
+                        if let Some(i) = crate::drivers::wifi_s3::connection_info() {
+                            if let Some(r) = i.rssi {
+                                let _ = write!(out, "Online · CH{} · {}dBm", i.channel, r);
+                            } else {
+                                let _ = write!(out, "Online · CH{}", i.channel);
+                            }
+                        } else {
+                            let _ = out.write_str("Online");
+                        }
+                    } else if crate::drivers::wifi_s3::connect_status()
+                        == crate::drivers::wifi_s3::ConnectStatus::Connecting
+                    {
+                        let _ = out.write_str("Connecting...");
+                    } else {
+                        let _ = out.write_str("Offline");
+                    }
+                }
+                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+                let _ = out.write_str("No network driver");
+                true
+            }
+            "wifi_saved" => {
+                let cfg = crate::kernel::config::current();
+                let s = cfg.ssid_str();
+                let _ = out.write_str(if s.is_empty() { "None" } else { s });
+                true
+            }
             _ => false,
         }
     }
@@ -413,6 +469,38 @@ impl OsService for NetService {
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
                 Some("No Wi-Fi driver")
+            }
+            "refresh" => {
+                #[cfg(feature = "chip-esp32p4")]
+                {
+                    return if crate::drivers::wifi::refresh_connection_info().is_some() {
+                        Some("Wi-Fi link refreshed")
+                    } else {
+                        Some("Not connected")
+                    };
+                }
+                #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+                {
+                    return if crate::drivers::wifi_s3::connection_info().is_some() {
+                        Some("Wi-Fi link refreshed")
+                    } else {
+                        Some("Not connected")
+                    };
+                }
+                #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+                Some("No Wi-Fi driver")
+            }
+            "forget" => {
+                crate::kernel::config::set_wifi_credentials("", "");
+                #[cfg(feature = "chip-esp32p4")]
+                {
+                    let _ = crate::drivers::wifi::disconnect();
+                }
+                #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+                {
+                    let _ = crate::drivers::wifi_s3::request_disconnect();
+                }
+                Some("Cleared saved Wi-Fi")
             }
             "wifi" => super::sys::open_rn_app("wifi"),
             "ble" => super::sys::open_rn_app("bluetooth"),

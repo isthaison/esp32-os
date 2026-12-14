@@ -23,7 +23,7 @@ export default function WifiApp() {
 
   return (
     <Navigator initial="wifi" icon="wifi">
-      <Screen name="wifi" title="Wi-Fi">
+      <Screen name="wifi" title="Wi-Fi" subtitle="{wifi_rssi}">
         <View style={styles.col}>
           <TouchableOpacity style={styles.statusRow} onPress={() => navigation.navigate("http")}>
             <Text style={styles.lbl}>{wifi_state}</Text>
@@ -49,11 +49,19 @@ export default function WifiApp() {
         </View>
       </Screen>
 
-      <Screen name="http" title="HTTP & Sync">
+      <Screen name="http" title="HTTP & Link" subtitle="{wifi_rssi}">
         <ScrollView style={styles.col}>
           <View style={styles.statusRow}>
             <Text style={styles.lbl}>IP / Status</Text>
             <Text style={styles.val}>{ip} - {fetch_status}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.lbl}>Signal / Saved</Text>
+            <Text style={styles.val}>{wifi_rssi} · {wifi_saved}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.lbl}>Traffic / Link</Text>
+            <Text style={styles.val}>{net_stats}</Text>
           </View>
           <TextInput label="GET URL" state="url" placeholder="http://host/path" />
           <View style={styles.respCard}>
@@ -64,11 +72,14 @@ export default function WifiApp() {
             <TouchableOpacity variant="primary" onPress={() => fetch(url).then((t) => setResp(t))}>
               <Text>Fetch GET</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Net.refresh()}>
+              <Text>Refresh</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => DateTime.sync()}>
               <Text>Sync Clock</Text>
             </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
-              <Text>Back</Text>
+            <TouchableOpacity variant="danger" onPress={() => NativeModules.Net.forget()}>
+              <Text>Forget</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

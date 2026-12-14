@@ -186,6 +186,8 @@ export declare const NativeModules: {
     scan(): void;
     connect(ssidKey: string, passKey: string): void;
     disconnect(): void;
+    refresh(): void;
+    forget(): void;
     fetch(urlOrStateKey: string, targetStateKey: string): void;
     openWifi(): void;
     openBle(): void;
@@ -423,6 +425,9 @@ declare global {
   const wifi_state: string;
   const wifi_ssid: string;
   const wifi_aps: string;
+  const wifi_rssi: string;
+  const net_stats: string;
+  const wifi_saved: string;
   const fetch_status: string;
   const fetch_body: string;
   const pkg_count: string;

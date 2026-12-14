@@ -3,7 +3,7 @@ STATE|pass=""
 STATE|url="http://example.com/"
 STATE|resp="Tap Fetch GET to test HTTP"
 ICON|wifi
-SCR|wifi|Wi-Fi|
+SCR|wifi|Wi-Fi|{wifi_rssi}
 COL|8|1|0
 ROW|8|0|40|0|10|card|14|nav:http
 TEXT|{wifi_state}|1|accent||0|110
@@ -20,11 +20,19 @@ BTN|Off|net:disconnect|danger|1
 END
 END
 ENDSCR
-SCR|http|HTTP & Sync|
+SCR|http|HTTP & Link|{wifi_rssi}
 COL|8|1|0
 ROW|8|0|40|0|10|card|14
 TEXT|IP / Status|1|accent||0|110
 TEXT|{ip} - {fetch_status}|1|muted|right|1
+END
+ROW|8|0|40|0|10|card|14
+TEXT|Signal / Saved|1|accent||0|110
+TEXT|{wifi_rssi} · {wifi_saved}|1|muted|right|1
+END
+ROW|8|0|40|0|10|card|14
+TEXT|Traffic / Link|1|accent||0|110
+TEXT|{net_stats}|1|muted|right|1
 END
 INP|GET URL|url|http://host/path
 COL|4|0|96|0|12|card|16
@@ -33,8 +41,9 @@ TEXT|{resp}|1|||1
 END
 ROW|6|0|40
 BTN|Fetch GET|net:fetch:resp:url|primary|1
+BTN|Refresh|net:refresh|secondary|1
 BTN|Sync Clock|locale:sync|secondary|1
-BTN|Back|nav:back|secondary|1
+BTN|Forget|net:forget|danger|1
 END
 END
 ENDSCR

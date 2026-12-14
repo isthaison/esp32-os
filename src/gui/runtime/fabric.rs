@@ -1176,7 +1176,7 @@ fn draw_script(
 
     // Draw pinned iOS 18 Navigation Bar last so scrolled content slides cleanly underneath
     if let Some(hi) = header_idx {
-        if let NodeKind::Header { title, .. } = tree.kinds[hi] {
+        if let NodeKind::Header { title, sub } = tree.kinds[hi] {
             let (x, y, w, h) = tree.layout.nodes[hi].rect;
             if w > 0 && h > 0 {
                 canvas.fill_rect(0, vp.1 - 12, width, h + 14, theme::bg());
@@ -1194,7 +1194,26 @@ fn draw_script(
                 canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
                 // Subtle iOS parallax title slide during horizontal navigation transitions
-                canvas.text_center(x + w / 2 + tx / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+                let title_cx = x + w / 2 + tx / 2;
+                canvas.text_center(title_cx, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+                if !sub.is_empty() && !compact {
+                    let mut sfmt = FmtBuf::<96>::new();
+                    format_template(sub, &mut sfmt);
+                    let title_right = title_cx + ((title.len() as i32) * 6 * t_scale) / 2;
+                    let avail = (x + w - 4) - (title_right + 10);
+                    if avail >= 48 && !sfmt.as_str().is_empty() {
+                        let sub_txt = truncate_px(sfmt.as_str(), (avail - 12).max(36).min(w / 3), 1);
+                        let sub_w = (sub_txt.len() as i32) * 6 + 14;
+                        if !sub_txt.is_empty() && sub_w <= avail {
+                            let sx = x + w - sub_w;
+                            let sy = y + (h - 22) / 2;
+                            canvas.round_rect(sx, sy, sub_w, 22, 11, theme::surface());
+                            canvas.text_center(sx + sub_w / 2, sy + 7, sub_txt, 1, theme::text_dim());
+                        } else if !sub_txt.is_empty() {
+                            canvas.text_right(x + w - 4, y + (h - 8) / 2, sub_txt, 1, theme::text_dim());
+                        }
+                    }
+                }
             }
         }
     }

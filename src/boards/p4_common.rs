@@ -161,15 +161,6 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                                 kprintln!("net: C6 TCP/IP init failed ({})", reason);
                             }
                         }
-                        // Auto-connect to saved Wi-Fi network from Flash config on boot.
-                        let cfg = crate::kernel::config::current();
-                        let saved_ssid = cfg.ssid_str();
-                        if !saved_ssid.is_empty() {
-                            kprintln!("wifi: auto-connecting to saved '{}'...", saved_ssid);
-                            if let Err(e) = drivers::wifi::connect(saved_ssid, cfg.pass_str()) {
-                                kprintln!("wifi: auto-connect skipped ({})", e);
-                            }
-                        }
                     }
                     Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
                 }
@@ -178,6 +169,21 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                 match ble_res {
                     Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
                     Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
+                }
+                // Auto-connect to saved Wi-Fi asynchronously after C6 BLE & net tasks are ready.
+                let cfg = crate::kernel::config::current();
+                if !cfg.ssid_str().is_empty() {
+                    let _ = crate::kernel::executor::spawn("wifi-auto", async {
+                        crate::kernel::time::sleep_ms(1500).await;
+                        let cfg = crate::kernel::config::current();
+                        let ssid = cfg.ssid_str();
+                        if !ssid.is_empty() {
+                            kprintln!("wifi: auto-connecting to saved '{}'...", ssid);
+                            if let Err(e) = drivers::wifi::connect(ssid, cfg.pass_str()) {
+                                kprintln!("wifi: auto-connect failed ({})", e);
+                            }
+                        }
+                    });
                 }
             }
             Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),

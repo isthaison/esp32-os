@@ -209,7 +209,7 @@ impl BleGattUuid {
         }
     }
 
-    fn short(self) -> Option<u16> {
+    pub fn short(self) -> Option<u16> {
         (self.len == 2).then(|| u16::from_le_bytes([self.bytes[0], self.bytes[1]]))
     }
 }

@@ -61,23 +61,6 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
     ]
     defined_events: set[str] = set()
     defined_screens: set[str] = set()
-    def check_vm_loops(lineno: int, script_body: str) -> None:
-        wdepth = 0
-        for st in script_body.split(";"):
-            s = st.strip()
-            if s.startswith("while "):
-                wdepth += 1
-            elif s == "end":
-                if wdepth == 0:
-                    errors.append(f"{app_name}:app.eapp:{lineno}: stray 'end' without matching 'while'")
-                else:
-                    wdepth -= 1
-            else:
-                if " then " in s:
-                    s = s.split(" then ", 1)[1].strip()
-                check_nav_target(lineno, s)
-        if wdepth > 0:
-            errors.append(f"{app_name}:app.eapp:{lineno}: unclosed 'while' loop ({wdepth} missing 'end')")
 
     for lineno, line in lines:
         parts = line.split("|")
@@ -906,6 +889,9 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Sys\.killTask\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
     if m:
         return f"sys:kill:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Ble\.connect\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"ble:connect:{m.group(1)}"
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
@@ -1042,6 +1028,8 @@ def _compile_js_stmt(
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",
+        "NativeModules.Ble.disconnect()": "ble:disconnect",
+        "NativeModules.Ble.probeInfo()": "ble:info",
         "NativeModules.Pkg.sync()": "pkg:sync",
         "NativeModules.Net.scan()": "net:scan",
         "NativeModules.Net.disconnect()": "net:disconnect",
@@ -3151,6 +3139,9 @@ export default function TestApp() {
           <Pressable variant="primary" onPress={handleBump}><Text>Bump</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}><Text>Home</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Ble.scan()}><Text>BLE</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Ble.connect("msg")}><Text>BleConn</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Ble.disconnect()}><Text>BleDisc</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Ble.probeInfo()}><Text>BleInfo</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Pkg.sync()}><Text>Sync</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Pkg.setRepo("msg", "8088")}><Text>Repo</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}><Text>Mute</Text></Pressable>
@@ -3196,6 +3187,9 @@ const styles = StyleSheet.create({
         "BTN|Bump|ev1|primary|1",
         "BTN|Home|home|secondary|1",
         "BTN|BLE|ble:scan|secondary|1",
+        "BTN|BleConn|ble:connect:msg|secondary|1",
+        "BTN|BleDisc|ble:disconnect|secondary|1",
+        "BTN|BleInfo|ble:info|secondary|1",
         "BTN|Sync|pkg:sync|secondary|1",
         "BTN|Repo|pkg:repo:msg:8088|secondary|1",
         "BTN|Mute|beep:mute|secondary|1",

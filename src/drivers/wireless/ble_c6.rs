@@ -62,6 +62,8 @@ struct BleState {
     scanning: bool,
     enabled: bool,
     discoverable: bool,
+    bd_addr: Option<[u8; 6]>,
+    version: Option<BleVersion>,
     devices: [BleDeviceInfo; MAX_BLE_DEVICES],
     device_count: usize,
 }
@@ -73,6 +75,8 @@ impl BleState {
             scanning: false,
             enabled: false,
             discoverable: false,
+            bd_addr: None,
+            version: None,
             devices: [BleDeviceInfo::empty(); MAX_BLE_DEVICES],
             device_count: 0,
         }
@@ -139,6 +143,8 @@ pub fn reset() -> Result<(), &'static str> {
         s.enabled = true;
         s.scanning = false;
     });
+    let _ = read_bd_addr();
+    let _ = read_local_version();
     Ok(())
 }
 
@@ -150,6 +156,8 @@ pub fn on_c6_restart() {
     STATE.with(|s| {
         s.ready = false;
         s.scanning = false;
+        s.bd_addr = None;
+        s.version = None;
         s.device_count = 0;
         s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
     });
@@ -190,17 +198,27 @@ pub fn is_discoverable() -> bool {
     STATE.with(|s| s.discoverable)
 }
 
+pub fn cached_bd_addr() -> Option<[u8; 6]> {
+    STATE.with(|s| s.bd_addr)
+}
+
+pub fn cached_version() -> Option<BleVersion> {
+    STATE.with(|s| s.version)
+}
+
 /// Query Bluetooth controller HCI/LMP version & manufacturer ID.
 pub fn read_local_version() -> Result<BleVersion, &'static str> {
     let p = hci_cmd(OPCODE_READ_LOCAL_VERSION, &[], 1000)?;
     if p.len() < 8 {
         return Err("short HCI version response");
     }
-    Ok(BleVersion {
+    let ver = BleVersion {
         hci_ver: p[0],
         lmp_ver: p[3],
         manufacturer: u16::from_le_bytes([p[4], p[5]]),
-    })
+    };
+    STATE.with(|s| s.version = Some(ver));
+    Ok(ver)
 }
 
 /// Read the 6-byte Bluetooth Device Address (`BD_ADDR`).
@@ -214,6 +232,7 @@ pub fn read_bd_addr() -> Result<[u8; 6], &'static str> {
     for i in 0..6 {
         addr[i] = p[5 - i];
     }
+    STATE.with(|s| s.bd_addr = Some(addr));
     Ok(addr)
 }
 

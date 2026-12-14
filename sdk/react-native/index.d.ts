@@ -169,6 +169,9 @@ export declare const NativeModules: {
     toggle(): void;
     scan(): void;
     toggleAdvertise(): void;
+    connect(addrOrKey: string): void;
+    disconnect(): void;
+    probeInfo(): void;
   };
   Pkg: {
     sync(): void;
@@ -371,6 +374,9 @@ declare global {
   const ble: string;
   const ble_state: string;
   const ble_devices: string;
+  const ble_addr: string;
+  const ble_conn: string;
+  const ble_gatt: string;
   const theme: string;
   const accent: string;
   const brightness: string;

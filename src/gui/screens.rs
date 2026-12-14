@@ -265,21 +265,57 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
         };
     }
 
-    let pw = (width - 2 * MARGIN).min(440);
+    let pw = (width - 2 * MARGIN).min(420);
     let px = (width - pw) / 2;
-    let py = 14;
-    let ph = (height - 28).min(276);
-    let w2 = (pw - 36) / 2;
-    let row_h = if ph >= 260 { 34 } else { 28 };
+    let py = top_bar_h(height) + 12;
+    let ph = (height - py - FOOTER - 14).min(300);
+    let orb = 56;
+    let gap = (pw - 28 - orb * 4) / 3;
+    let oy = py + 44;
+    let s1_y = oy + orb + 26;
+    let s2_y = s1_y + 42;
+    let close_w = 120;
     ShadeLayout {
         panel: (px, py, pw, ph),
-        wifi: (px + 14, py + 40, w2, row_h),
-        ble: (px + 14 + w2 + 8, py + 40, w2, row_h),
-        vol_slider: (px + 14, py + 46 + row_h, pw - 28, 22),
-        beep: (px + 14, py + 72 + row_h, pw - 28, row_h),
-        bright_slider: (px + 14, py + 78 + 2 * row_h, pw - 28, 22),
-        settings: (px + 14, py + 104 + 2 * row_h, w2, row_h),
-        close: (px + 14 + w2 + 8, py + 104 + 2 * row_h, w2, row_h),
+        wifi: (px + 14, oy, orb, orb),
+        ble: (px + 14 + orb + gap, oy, orb, orb),
+        beep: (px + 14 + 2 * (orb + gap), oy, orb, orb),
+        settings: (px + 14 + 3 * (orb + gap), oy, orb, orb),
+        vol_slider: (px + 14, s1_y, pw - 28, 32),
+        bright_slider: (px + 14, s2_y, pw - 28, 32),
+        close: (px + (pw - close_w) / 2, py + ph - 40, close_w, 28),
+    }
+}
+
+fn draw_ios_orb(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    icon: Icon,
+    label: &str,
+    active: bool,
+    active_col: theme::Color,
+    pressed: bool,
+) {
+    let (x, y, w, h) = rect;
+    let r = (w.min(h) / 2).max(10);
+    let fill = if pressed {
+        theme::accent()
+    } else if active {
+        active_col
+    } else {
+        theme::surface_hi()
+    };
+    let fg = if active || pressed {
+        theme::rgb(255, 255, 255)
+    } else {
+        theme::text()
+    };
+    canvas.round_rect(x, y, w, h, r, fill);
+    let iscale = if w >= 48 { 2 } else { 1 };
+    let g = 16 * iscale;
+    icons::draw(canvas, x + (w - g) / 2, y + (h - g) / 2, icon, iscale, fg);
+    if h >= 44 {
+        canvas.text_center(x + w / 2, y + h + 5, label, 1, theme::text_dim());
     }
 }
 
@@ -287,30 +323,54 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
     let layout = shade_geometry(canvas.width(), canvas.height());
     let (px, py, pw, ph) = layout.panel;
     let compact = canvas.height() < 240;
-    canvas.round_rect(px, py, pw, ph, 20, theme::surface());
-    canvas.round_rect_stroke(px, py, pw, ph, 20, theme::border());
+    canvas.round_rect(px, py, pw, ph, 24, theme::surface());
+    canvas.round_rect_stroke(px, py, pw, ph, 24, theme::border());
 
-    canvas.text(px + 12, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
+    canvas.text(px + 18, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
     let mut vol_str = FmtBuf::<24>::new();
     let vol = frame.audio_vol.unwrap_or(0);
-    let _ = write!(vol_str, "VOL {}% | BRI {}%", vol, frame.brightness);
-    canvas.text_right(px + pw - 12, py + if compact { 8 } else { 18 }, vol_str.as_str(), 1, theme::GREEN);
+    let _ = write!(vol_str, "{}% | {}%", vol, frame.brightness);
+    canvas.text_right(px + pw - 18, py + if compact { 8 } else { 18 }, vol_str.as_str(), 1, theme::text_dim());
 
-    components::button(
+    // Authentic iOS 18 circular control orbs
+    draw_ios_orb(
         canvas,
         layout.wifi,
-        if frame.wifi_enabled { i18n::tr(Key::WifiOn) } else { i18n::tr(Key::WifiOff) },
-        ButtonStyle::Toggle(frame.wifi_enabled),
-        components::is_pressed(frame.press_pos, layout.wifi, 3),
+        Icon::Wifi,
+        "Wi-Fi",
+        frame.wifi_enabled,
+        theme::BLUE,
+        components::is_pressed(frame.press_pos, layout.wifi, 4),
     );
-    components::button(
+    draw_ios_orb(
         canvas,
         layout.ble,
-        if frame.ble_enabled { i18n::tr(Key::BleOn) } else { i18n::tr(Key::BleOff) },
-        ButtonStyle::Toggle(frame.ble_enabled),
-        components::is_pressed(frame.press_pos, layout.ble, 3),
+        Icon::Bluetooth,
+        "BLE",
+        frame.ble_enabled,
+        theme::BLUE,
+        components::is_pressed(frame.press_pos, layout.ble, 4),
+    );
+    draw_ios_orb(
+        canvas,
+        layout.beep,
+        Icon::Volume,
+        "Beep",
+        false,
+        theme::AMBER,
+        components::is_pressed(frame.press_pos, layout.beep, 4),
+    );
+    draw_ios_orb(
+        canvas,
+        layout.settings,
+        Icon::Control,
+        "Settings",
+        false,
+        theme::GREEN,
+        components::is_pressed(frame.press_pos, layout.settings, 4),
     );
 
+    // Authentic iOS 18 thick pill sliders with inline icons
     components::slider(
         canvas,
         layout.vol_slider,
@@ -320,13 +380,13 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         theme::BLUE,
         components::is_pressed(frame.press_pos, layout.vol_slider, 10),
     );
-
-    components::button(
+    icons::draw(
         canvas,
-        layout.beep,
-        "BEEP",
-        ButtonStyle::Primary,
-        components::is_pressed(frame.press_pos, layout.beep, 3),
+        layout.vol_slider.0 + 10,
+        layout.vol_slider.1 + (layout.vol_slider.3 - 16) / 2,
+        Icon::Volume,
+        1,
+        theme::rgb(255, 255, 255),
     );
 
     components::slider(
@@ -338,20 +398,20 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         theme::AMBER,
         components::is_pressed(frame.press_pos, layout.bright_slider, 10),
     );
-    components::button(
+    icons::draw(
         canvas,
-        layout.settings,
-        i18n::tr(Key::AllControls),
-        ButtonStyle::Secondary,
-        components::is_pressed(frame.press_pos, layout.settings, 3),
+        layout.bright_slider.0 + 10,
+        layout.bright_slider.1 + (layout.bright_slider.3 - 16) / 2,
+        Icon::Brightness,
+        1,
+        theme::rgb(255, 255, 255),
     );
+
     components::button(
         canvas,
         layout.close,
         i18n::tr(Key::Close),
-        ButtonStyle::Danger,
+        ButtonStyle::Secondary,
         components::is_pressed(frame.press_pos, layout.close, 3),
     );
-
-    canvas.round_rect(px + (pw - 84) / 2, py + ph - 14, 84, 4, 2, theme::accent());
 }

@@ -1008,12 +1008,11 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
     for b in 0..bands {
         let t = b * 255 / (bands - 1).max(1);
         let (r, g, bl) = if is_light {
-            // Soft iOS 18 daylight sky gradient (ice blue -> lavender -> soft pink-blue)
-            (
-                (214 + (t * 24) / 255) as u8,
-                (228 + (t * 14) / 255) as u8,
-                (252 - (t * 10) / 255) as u8,
-            )
+            // Rich iOS 18 daylight sky gradient (sky blue -> soft lavender -> ocean mist)
+            let r = if t < 128 { 174 + (t * 38) / 128 } else { 212 - ((t - 128) * 28) / 127 };
+            let g = if t < 128 { 206 - (t * 12) / 128 } else { 194 + ((t - 128) * 30) / 127 };
+            let bl = if t < 128 { 250 - (t * 2) / 128 } else { 248 - ((t - 128) * 4) / 127 };
+            (r as u8, g as u8, bl as u8)
         } else {
             // Rich iOS 18 midnight gradient (deep indigo -> twilight violet -> ocean blue)
             let r = if t < 128 { 10 + (t * 24) / 128 } else { 34 - ((t - 128) * 24) / 127 };
@@ -1097,13 +1096,25 @@ fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_L
         if dup || eid == "launcher" {
             continue;
         }
+        let fallback_hint = match eid {
+            "pomodoro" | "alarm" | "time" => Some("bell"),
+            "theme" | "dimmer" => Some("brightness"),
+            "about" => Some("oslogo"),
+            "mixer" | "piano" => Some("volume"),
+            "notes" => Some("search"),
+            "calc" | "switches" => Some("control"),
+            "sysmon" => Some("dashboard"),
+            "power" => Some("power"),
+            "language" => Some("globe"),
+            _ => None,
+        };
         out[count] = (
             entry.id,
             entry.id_len as usize,
             entry.title,
             entry.title_len as usize,
             entry.color,
-            icon_from_hint(pkg::icon_hint(eid)),
+            icon_from_hint(pkg::icon_hint(eid).or(fallback_hint)),
         );
         count += 1;
     }

@@ -262,17 +262,16 @@ pub fn card(
         y,
         w,
         h,
-        14,
+        18,
         if pressed { p.surface_hi } else { p.surface },
     );
-    canvas.round_rect_stroke(x, y, w, h, 14, if pressed { accent } else { p.border });
-    canvas.round_rect(x + 16, y + 17, 6, 6, 3, accent);
+    canvas.round_rect_stroke(x, y, w, h, 18, if pressed { accent } else { p.border });
     canvas.text_tracked(
-        x + 30,
-        y + 14,
-        truncate(title, ((w - 40) / 6).max(1) as usize),
+        x + 16,
+        y + 12,
+        truncate(title, ((w - 32) / 6).max(1) as usize),
         1,
-        p.text_dim,
+        accent,
         1,
     );
 }
@@ -409,12 +408,25 @@ pub fn slider(
 ) {
     let (x, y, w, h) = rect;
     let p = theme::current();
+    let span = max.saturating_sub(min).max(1);
+    let clamped = value.clamp(min, max) - min;
+
+    if h >= 28 {
+        // Authentic iOS 18 Control Center thick rounded pill slider
+        let rad = (h / 2).clamp(10, 18);
+        canvas.round_rect(x, y, w, h, rad, p.surface_hi);
+        let fill_w = ((clamped as i64 * w as i64 / span as i64) as i32).clamp(rad * 2, w);
+        canvas.round_rect(x, y, fill_w, h, rad, accent);
+        if active {
+            canvas.round_rect_stroke(x, y, w, h, rad, p.text);
+        }
+        return;
+    }
+
     let track_h = 8;
     let track_y = y + (h - track_h) / 2;
     let knob_d = 18.min(h.max(14));
     let usable = (w - knob_d).max(1);
-    let span = max.saturating_sub(min).max(1);
-    let clamped = value.clamp(min, max) - min;
     let knob_x = x + (clamped as i64 * usable as i64 / span as i64) as i32;
     let knob_y = y + (h - knob_d) / 2;
 
@@ -422,7 +434,7 @@ pub fn slider(
     let fill_w = (knob_x - x + knob_d / 2).clamp(track_h, w);
     canvas.round_rect(x, track_y, fill_w, track_h, track_h / 2, accent);
 
-    canvas.round_rect(knob_x, knob_y, knob_d, knob_d, knob_d / 2, p.chrome);
+    canvas.round_rect(knob_x, knob_y, knob_d, knob_d, knob_d / 2, theme::rgb(255, 255, 255));
     canvas.round_rect_stroke(
         knob_x,
         knob_y,

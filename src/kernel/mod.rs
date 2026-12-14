@@ -6,6 +6,7 @@ pub mod events;
 pub mod executor;
 pub mod heap;
 pub mod input;
+pub mod pkg;
 pub mod service;
 pub mod storage;
 pub mod sync;

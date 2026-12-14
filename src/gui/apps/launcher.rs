@@ -196,7 +196,8 @@ pub fn geometry(width: i32, height: i32) -> Layout {
         48
     };
     let cell_h = icon_size + if compact { 16 } else { 26 };
-    let rows = (GRID_COUNT + cols - 1) / cols;
+    let total_count = GRID_COUNT + crate::kernel::pkg::count();
+    let rows = (total_count + cols - 1) / cols;
     let total_h = rows as i32 * cell_h;
     let max_scroll = (total_h - vp_h).max(0);
     let usable_w = if max_scroll > 0 { vp_w - 8 } else { vp_w };
@@ -267,7 +268,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let scroll = frame.apps_scroll.clamp(0, layout.max_scroll);
     let apps = grid_apps();
 
-    // 1. Scrollable iOS SpringBoard App Grid
+    // 1. Scrollable iOS SpringBoard App Grid (built-in + installed /apps packages)
     for (index, spec) in apps.iter().enumerate() {
         let col = (index % layout.cols) as i32;
         let row = (index / layout.cols) as i32;
@@ -282,11 +283,43 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         draw_squircle_app(canvas, cx, y, layout.icon_size, spec, true, pressed);
     }
 
+    let pkgs = crate::kernel::pkg::list();
+    let mut pkg_offset = 0usize;
+    for entry in pkgs.iter().flatten() {
+        let index = GRID_COUNT + pkg_offset;
+        pkg_offset += 1;
+        let col = (index % layout.cols) as i32;
+        let row = (index / layout.cols) as i32;
+        let cx = vx + col * layout.cell_w + layout.cell_w / 2;
+        let y = vy + row * layout.cell_h - scroll;
+
+        if y < vy || y + layout.cell_h > vy + vh {
+            continue;
+        }
+        let icon_rect = (cx - layout.icon_size / 2, y, layout.icon_size, layout.icon_size);
+        let pressed = components::is_pressed(frame.press_pos, icon_rect, 6);
+        let spec = AppIconSpec {
+            label: "App",
+            icon: Icon::Tasks,
+            bg: Color(entry.color),
+            action: AppAction::Open(Screen::AppHost),
+        };
+        draw_squircle_app(canvas, cx, y, layout.icon_size, &spec, false, pressed);
+        canvas.text_center(
+            cx,
+            y + layout.icon_size + 6,
+            truncate(entry.title_str(), 10),
+            1,
+            theme::text(),
+        );
+    }
+
     // Scrollbar thumb when grid overflows
     if layout.max_scroll > 0 {
         let track_x = vx + vw - 4;
         canvas.round_rect(track_x, vy, 4, vh, 2, theme::surface_hi());
-        let rows = (GRID_COUNT + layout.cols - 1) / layout.cols;
+        let total_count = GRID_COUNT + pkg_offset;
+        let rows = (total_count + layout.cols - 1) / layout.cols;
         let total_h = rows as i32 * layout.cell_h;
         let thumb_h = (vh * vh / total_h.max(1)).clamp(20, vh);
         let thumb_y = vy + (vh - thumb_h) * scroll / layout.max_scroll;
@@ -350,5 +383,13 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
     let apps = grid_apps();
     if let Some(spec) = apps.get(idx) {
         dispatch(spec.action);
+    } else if idx >= GRID_COUNT {
+        let target_pkg = idx - GRID_COUNT;
+        let pkgs = crate::kernel::pkg::list();
+        if let Some(entry) = pkgs.iter().flatten().nth(target_pkg) {
+            if crate::kernel::pkg::launch(entry.id_str()).is_ok() {
+                set_screen(Screen::AppHost);
+            }
+        }
     }
 }

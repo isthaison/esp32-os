@@ -170,6 +170,13 @@ fn main() -> ! {
         kernel::service::ServiceState::Running,
         "/home 16x4KiB",
     );
+    kernel::pkg::init();
+    kernel::service::register(
+        "esppkg",
+        "pkg",
+        kernel::service::ServiceState::Running,
+        "/apps 16 pkgs",
+    );
 
     shell::prompt();
 

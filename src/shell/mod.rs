@@ -183,6 +183,7 @@ fn execute(line: &str) {
         "cat" => cmd_cat(args),
         "write" => cmd_write(args),
         "rm" => cmd_rm(args),
+        "pkg" => cmd_pkg(args),
         "dmesg" => cmd_cat(&["cat", "/var/log/dmesg"]),
         "uname" => cmd_uname(args),
         "board" => cmd_board(),
@@ -233,7 +234,8 @@ fn cmd_help() {
          \x20 df                show flash filesystem usage\r\n\
          \x20 cat <path>        read VFS or /home/<file>\r\n\
          \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
-         \x20 rm <path>         delete persistent file under /home/<name>\r\n\
+         \x20 rm <path>         delete /home/<name> or uninstall /apps/<id>\r\n\
+         \x20 pkg <subcmd>      manage installable apps: list|install-demo|install|remove|run\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -362,6 +364,23 @@ fn cmd_ls(args: &[&str]) {
         Some(p) => crate::kernel::vfs::resolve_path(&cwd, p),
         None => cwd,
     };
+    if resolved == "/apps" {
+        let entries = crate::kernel::pkg::list();
+        let mut count = 0usize;
+        for entry in entries.iter().flatten() {
+            count += 1;
+            console::print_fmt(format_args!(
+                "{:<16} {:<16} {:>4} B\r\n",
+                entry.id_str(),
+                entry.title_str(),
+                entry.code_len
+            ));
+        }
+        if count == 0 {
+            console::print_fmt(format_args!("(no apps installed)\r\n"));
+        }
+        return;
+    }
     if resolved == "/home" {
         let entries = crate::kernel::storage::list();
         let mut count = 0usize;
@@ -449,6 +468,92 @@ fn cmd_rm(args: &[&str]) {
     match crate::kernel::vfs::remove_file(&resolved) {
         Ok(()) => console::print_fmt(format_args!("removed {}\r\n", resolved)),
         Err(err) => console::print_fmt(format_args!("rm: {}: {}\r\n", resolved, err)),
+    }
+}
+
+fn cmd_pkg(args: &[&str]) {
+    use crate::kernel::pkg;
+
+    let sub = args.get(1).copied().unwrap_or("list");
+    match sub {
+        "list" | "ls" => {
+            let entries = pkg::list();
+            let mut count = 0usize;
+            console::print_fmt(format_args!("{:<16} {:<16} {:>6}\r\n", "ID", "TITLE", "SIZE"));
+            for e in entries.iter().flatten() {
+                count += 1;
+                console::print_fmt(format_args!(
+                    "{:<16} {:<16} {:>5}B\r\n",
+                    e.id_str(),
+                    e.title_str(),
+                    e.code_len
+                ));
+            }
+            console::print_fmt(format_args!("{} installed apps\r\n", count));
+        }
+        "install-demo" => {
+            let Some(name) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: pkg install-demo <counter|sysmon|piano>\r\n"));
+                return;
+            };
+            match pkg::install_demo(name) {
+                Ok(id) => {
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    console::print_fmt(format_args!("pkg: installed '{}'\r\n", id));
+                }
+                Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
+            }
+        }
+        "install" => {
+            let (Some(id), Some(title)) = (args.get(2).copied(), args.get(3).copied()) else {
+                console::print_fmt(format_args!(
+                    "usage: pkg install <id> <title> <script_lines_with_;>\r\n"
+                ));
+                return;
+            };
+            let raw = args.get(4..).unwrap_or(&[]).join(" ");
+            let script = raw.replace(';', "\n");
+            match pkg::install(id, title, 0x05DF, script.as_bytes()) {
+                Ok(()) => {
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    console::print_fmt(format_args!("pkg: installed '{}' ({} B)\r\n", id, script.len()));
+                }
+                Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
+            }
+        }
+        "remove" | "rm" | "uninstall" => {
+            let Some(id) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: pkg remove <id>\r\n"));
+                return;
+            };
+            match pkg::remove(id) {
+                Ok(()) => {
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    console::print_fmt(format_args!("pkg: removed '{}'\r\n", id));
+                }
+                Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
+            }
+        }
+        "run" => {
+            let Some(id) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: pkg run <id>\r\n"));
+                return;
+            };
+            match pkg::launch(id) {
+                Ok(entry) => {
+                    #[cfg(feature = "has-display")]
+                    crate::gui::set_screen(crate::gui::Screen::AppHost);
+                    console::print_fmt(format_args!("pkg: running '{}'\r\n", entry.title_str()));
+                }
+                Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
+            }
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: pkg list | install-demo <name> | install <id> <title> <script> | remove <id> | run <id>\r\n"
+        )),
     }
 }
 

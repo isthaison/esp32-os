@@ -10,9 +10,9 @@ use alloc::vec;
 use core::fmt::Write;
 
 use crate::board::{BOARD, ConsoleKind};
-use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, service, storage, time};
+use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, pkg, service, storage, time};
 
-const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/"];
+const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/", "apps/"];
 const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "cpuinfo", "tasks", "services", "events"];
 const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
 const DEV_ENTRIES: &[&str] = &["console", "input", "fb0", "flash0"];
@@ -32,7 +32,7 @@ fn normalize(path: &str) -> &str {
 pub fn is_dir(path: &str) -> bool {
     matches!(
         normalize(path),
-        "/" | "/proc" | "/etc" | "/dev" | "/var" | "/var/log" | "/home"
+        "/" | "/proc" | "/etc" | "/dev" | "/var" | "/var/log" | "/home" | "/apps"
     )
 }
 
@@ -291,6 +291,24 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
                 }
                 return Ok(());
             }
+            if let Some(id) = strip_apps_prefix(other) {
+                let mut buf = vec![0u8; pkg::MAX_CODE_SIZE];
+                let (entry, len) = pkg::read_code(id, &mut buf)?;
+                let _ = writeln!(
+                    out,
+                    "# app={} title=\"{}\" bytes={}",
+                    entry.id_str(),
+                    entry.title_str(),
+                    len
+                );
+                if let Ok(text) = core::str::from_utf8(&buf[..len]) {
+                    let _ = write!(out, "{}", text);
+                    if !text.ends_with('\n') {
+                        let _ = writeln!(out);
+                    }
+                }
+                return Ok(());
+            }
             Err("no such file")
         }
     }
@@ -302,14 +320,23 @@ pub fn strip_home_prefix(path: &str) -> Option<&str> {
     p.strip_prefix("/home/").or_else(|| p.strip_prefix("home/"))
 }
 
+/// Extract package id from `/apps/<id>` or `apps/<id>`.
+pub fn strip_apps_prefix(path: &str) -> Option<&str> {
+    let p = normalize(path);
+    p.strip_prefix("/apps/").or_else(|| p.strip_prefix("apps/"))
+}
+
 /// Write a file under `/home/<name>`.
 pub fn write_file(path: &str, data: &[u8]) -> Result<(), &'static str> {
     let name = strip_home_prefix(path).ok_or("writable path must be under /home/<name>")?;
     storage::write(name, data)
 }
 
-/// Delete a file under `/home/<name>`.
+/// Delete a file under `/home/<name>` or uninstall `/apps/<id>`.
 pub fn remove_file(path: &str) -> Result<(), &'static str> {
-    let name = strip_home_prefix(path).ok_or("path must be under /home/<name>")?;
+    if let Some(id) = strip_apps_prefix(path) {
+        return pkg::remove(id);
+    }
+    let name = strip_home_prefix(path).ok_or("path must be under /home/<name> or /apps/<id>")?;
     storage::remove(name)
 }

@@ -5,6 +5,7 @@
 
 pub mod about;
 pub mod alarm;
+pub mod app_host;
 pub mod bluetooth;
 pub mod camera;
 pub mod control;
@@ -37,7 +38,7 @@ pub struct AppMeta {
 }
 
 /// Central registry of all GUI screens and their navigation/scroll behavior.
-pub const APP_TABLE: [AppMeta; 17] = [
+pub const APP_TABLE: [AppMeta; 18] = [
     AppMeta { screen: Screen::Dashboard, id: "dashboard", is_scrollable: false, parent: Screen::Apps },
     AppMeta { screen: Screen::Tasks, id: "tasks", is_scrollable: true, parent: Screen::Settings },
     AppMeta { screen: Screen::Control, id: "control", is_scrollable: false, parent: Screen::Settings },
@@ -55,6 +56,7 @@ pub const APP_TABLE: [AppMeta; 17] = [
     AppMeta { screen: Screen::TouchTest, id: "touch", is_scrollable: true, parent: Screen::Apps },
     AppMeta { screen: Screen::Apps, id: "apps", is_scrollable: true, parent: Screen::Apps },
     AppMeta { screen: Screen::Switcher, id: "switcher", is_scrollable: true, parent: Screen::Apps },
+    AppMeta { screen: Screen::AppHost, id: "apphost", is_scrollable: false, parent: Screen::Apps },
 ];
 
 /// Look up metadata for `screen` from [`APP_TABLE`].
@@ -82,6 +84,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::TouchTest => touch_test::draw(canvas, frame),
         Screen::Apps => launcher::draw(canvas, frame),
         Screen::Switcher => switcher::draw(canvas, frame),
+        Screen::AppHost => app_host::draw(canvas, frame),
     }
 }
 

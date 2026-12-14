@@ -177,6 +177,7 @@ export declare const NativeModules: {
     openSettings(): void;
     spawnCounter(): void;
     reapTasks(): void;
+    killTask(stateKey: string): void;
     clearRecent(): void;
   };
   App: {

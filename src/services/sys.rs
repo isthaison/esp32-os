@@ -2,7 +2,7 @@
 
 use core::fmt::Write;
 
-use crate::kernel::{executor, heap, pkg, service};
+use crate::kernel::{app_vm, executor, heap, pkg, service};
 
 use super::OsService;
 
@@ -81,6 +81,28 @@ impl OsService for SysService {
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(app_id) = cmd.strip_prefix("app:") {
             return open_rn_app(app_id);
+        }
+        if let Some(arg) = cmd.strip_prefix("kill:") {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let raw = match app_vm::read_str(arg.trim(), &mut buf) {
+                Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+                None => arg.trim(),
+            };
+            let id_str = raw.strip_prefix('#').unwrap_or(raw).split_whitespace().next().unwrap_or("");
+            let Ok(id) = id_str.parse::<u32>() else {
+                return Some("Select a task first");
+            };
+            let tasks = executor::EXECUTOR.task_info();
+            if let Some(t) = tasks.iter().find(|t| t.id == id) {
+                if matches!(t.name, "gui" | "shell" | "net" | "wifi" | "idle" | "touch") {
+                    return Some("Protected system task");
+                }
+            }
+            return if executor::EXECUTOR.kill(id) {
+                Some("Task terminated")
+            } else {
+                Some("Task already finished")
+            };
         }
         match cmd {
             "tasks" => open_rn_app("tasks"),

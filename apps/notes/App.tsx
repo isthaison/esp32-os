@@ -91,6 +91,9 @@ export default function NotesApp() {
           <TouchableOpacity variant="primary" onPress={saveActive}>
             <Text>Save</Text>
           </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.speakState("note")}>
+            <Text>Speak</Text>
+          </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={loadActive}>
             <Text>Reload</Text>
           </TouchableOpacity>

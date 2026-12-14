@@ -903,6 +903,9 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Audio\.playWavState\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
     if m:
         return f"beep:wav_state:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Sys\.killTask\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+    if m:
+        return f"sys:kill:{m.group(1)}"
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
@@ -3770,6 +3773,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Audio.speakState("msg")}><Text>Say</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.playWav("alarm.wav")}><Text>Wav</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.playWavState("msg")}><Text>WavSt</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Sys.killTask("msg")}><Text>Kill</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3777,6 +3781,7 @@ export default function FlowPipeApp() {
         "BTN|Say|beep:say_state:msg|primary|1",
         "BTN|Wav|beep:wav:alarm.wav|primary|1",
         "BTN|WavSt|beep:wav_state:msg|primary|1",
+        "BTN|Kill|sys:kill:msg|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

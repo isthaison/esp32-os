@@ -47,7 +47,7 @@ BTN|+1 Done|ev6|secondary|1
 END
 END
 TIMER|1000|if running then set secs=secs-1
-EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then beep:880:200;if secs<=0 then set _b1=0;if secs<=0 then if mode==0 then set _b1=1;if secs<=0 then if _b1==1 then set sessions=sessions+1;if secs<=0 then if _b1==1 then notify:push:Focus:Focus complete! Take a 5m break.;if secs<=0 then if _b1==1 then toast:Focus complete! Starting 5m break;if secs<=0 then if _b1==1 then set mode=1;if secs<=0 then if _b1==1 then set secs=300;if secs<=0 then if _b1==0 then notify:push:Focus:Break finished! Ready to focus.;if secs<=0 then if _b1==0 then toast:Break finished! Ready to focus;if secs<=0 then if _b1==0 then set mode=0;if secs<=0 then if _b1==0 then set secs=1500
+EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then beep:880:200;if secs<=0 then set _b1=0;if secs<=0 then if mode==0 then set _b1=1;if secs<=0 then if _b1==1 then set sessions=sessions+1;if secs<=0 then if _b1==1 then beep:say:Focus complete! Time for a 5 minute break.;if secs<=0 then if _b1==1 then notify:push:Focus:Focus complete! Take a 5m break.;if secs<=0 then if _b1==1 then toast:Focus complete! Starting 5m break;if secs<=0 then if _b1==1 then set mode=1;if secs<=0 then if _b1==1 then set secs=300;if secs<=0 then if _b1==0 then beep:say:Break finished! Ready to focus.;if secs<=0 then if _b1==0 then notify:push:Focus:Break finished! Ready to focus.;if secs<=0 then if _b1==0 then toast:Break finished! Ready to focus;if secs<=0 then if _b1==0 then set mode=0;if secs<=0 then if _b1==0 then set secs=1500
 ON|ev1|set running=0;set mode=0;set secs=1500
 ON|ev2|set running=0;set mode=1;set secs=300
 ON|ev3|set running=0;set mode=2;set secs=900

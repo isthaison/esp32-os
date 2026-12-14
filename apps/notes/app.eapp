@@ -29,6 +29,7 @@ END
 INP|Edit Note|note|Tap to type via keyboard...
 ROW|6|0|40
 BTN|Save|ev4|primary|1
+BTN|Speak|beep:say_state:note|secondary|1
 BTN|Reload|ev5|secondary|1
 BTN|Pin|notify:push:Note:note|secondary|1
 BTN|Clear|ev6|danger|1

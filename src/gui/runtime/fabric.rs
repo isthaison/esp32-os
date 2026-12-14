@@ -2392,7 +2392,9 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
             let tasks = crate::kernel::executor::EXECUTOR.task_info();
             if let Some(t) = tasks.get(idx) {
                 if !target_key.is_empty() {
-                    app_vm::set_str(target_key, t.name);
+                    let mut sel = FmtBuf::<48>::new();
+                    let _ = write!(sel, "#{} {}", t.id, t.name);
+                    app_vm::set_str(target_key, sel.as_str());
                 }
                 show_toast(t.name);
                 mark_dirty();

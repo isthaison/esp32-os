@@ -70,7 +70,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | `notify` | `{notif_count}`, `{notif_unread}`, `{notif_latest}`, `{dnd_state}` | `notify:push:<title>:<body_or_var>` (also `Notifications.send()`), `notify:dnd` (`Notifications.toggleDnd()`), `notify:clear`, `notify:open` |
 | `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:repo:<host>:<port>`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
 | `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`, `{lock_state}`, `{auto_lock}` | `power:lock`, `power:lock_toggle`, `power:autolock_cycle`, `power:autolock:<secs>`, `power:pin:<4digits>`, `power:reset_cfg`, `power:reboot` |
-| `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:reap`, `sys:clear_recent` |
+| `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:kill:<key>` (`Sys.killTask`), `sys:reap`, `sys:clear_recent` |
 
 ## Responsive Design Rules
 

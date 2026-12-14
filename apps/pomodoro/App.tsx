@@ -43,11 +43,13 @@ export default function PomodoroApp() {
       NativeModules.Audio.beep(880, 200);
       if (mode === 0) {
         setSessions(s => s + 1);
+        NativeModules.Audio.speak("Focus complete! Time for a 5 minute break.");
         Notifications.send("Focus", "Focus complete! Take a 5m break.");
         Alert.alert("Focus complete! Starting 5m break");
         setMode(1);
         setSecs(300);
       } else {
+        NativeModules.Audio.speak("Break finished! Ready to focus.");
         Notifications.send("Focus", "Break finished! Ready to focus.");
         Alert.alert("Break finished! Ready to focus");
         setMode(0);

@@ -1,15 +1,17 @@
+STATE|sel_task="Tap a task"
 ICON|tasks
 SCR|tasks|Activity Monitor|
 COL|8|1|0
 ROW|8|0|42|0|10|card|14|nav:services
-TEXT|Active Tasks: {tasks}|1|accent||1
-TEXT|OS Services >|1|muted|right|0|130
+TEXT|{tasks}  |  {sel_task}|1|accent||1
+TEXT|Services >|1|muted|right|0|100
 END
-L|tasks||1
-ROW|8|0|40
+BAR|Heap Usage ({heap_pct})|heap_pct|100
+L|tasks|sel_task|1
+ROW|6|0|40
 BTN|Spawn|sys:spawn|primary|1
+BTN|Kill|sys:kill:sel_task|danger|1
 BTN|Reap|sys:reap|secondary|1
-BTN|Services|nav:services|secondary|1
 BTN|Log|nav:dmesg|secondary|1
 END
 END

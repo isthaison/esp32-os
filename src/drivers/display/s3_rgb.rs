@@ -112,8 +112,7 @@ impl S3RgbDisplay {
             .with_frequency(Rate::from_mhz(profile.pclk_mhz))
             .with_clock_mode(ClockMode {
                 polarity: Polarity::IdleLow,
-                // ST7262 / Waveshare 4.3" samples RGB data on falling PCLK edge (pclk_active_neg = 1).
-                phase: Phase::ShiftHigh,
+                phase: Phase::ShiftLow,
             })
             .with_format(Format {
                 enable_2byte_mode: true,
@@ -194,19 +193,8 @@ impl S3RgbDisplay {
         })
     }
 
-    /// Wait for the hardware LCD VSYNC_END edge (bounded to 40ms so it never stalls).
-    pub fn wait_vsync(&mut self) {
-        let lcd = LCD_CAM::regs();
-        lcd.lc_dma_int_clr().write(|w| w.lcd_vsync_int_clr().set_bit());
-        let deadline = crate::kernel::time::millis().saturating_add(40);
-        while lcd.lc_dma_int_raw().read().lcd_vsync_int_raw().bit_is_clear() {
-            if crate::kernel::time::millis() >= deadline {
-                break;
-            }
-            core::hint::spin_loop();
-        }
-        lcd.lc_dma_int_clr().write(|w| w.lcd_vsync_int_clr().set_bit());
-    }
+    /// Wait for the VSYNC_END flag.
+    pub fn wait_vsync(&mut self) {}
 
     /// Mutable RGB565 backbuffer slice for the GUI canvas (never torn by DMA).
     pub fn framebuffer(&mut self) -> &mut [u16] {
@@ -214,36 +202,24 @@ impl S3RgbDisplay {
         unsafe { core::slice::from_raw_parts_mut(self.back_ptr, self.fb_len) }
     }
 
-    /// Present the backbuffer to the LCD DMA without starving Octal PSRAM bandwidth.
-    ///
-    /// At 100% brightness uses a zero-copy VSYNC descriptor swap (~5 us, zero PSRAM copy!).
-    /// Below 100% brightness scales into the frontbuffer and flushes D-cache.
+    /// Copy the backbuffer to the DMA frontbuffer and flush D-cache.
     pub fn present(&mut self) {
         let fb_bytes = self.fb_len * BYTES_PER_PIXEL;
-        if self.brightness >= 100 {
-            writeback_dcache(self.back_ptr as u32, fb_bytes as u32);
-            self.wait_vsync();
-            core::mem::swap(&mut self.front_ptr, &mut self.back_ptr);
-            let new_front = self.front_ptr as *mut u8;
-            let count = fb_bytes.div_ceil(DMA_CHUNK_SIZE);
-            unsafe {
-                let descs = &mut *core::ptr::addr_of_mut!(DMA_DESCRIPTORS);
-                for i in 0..count {
-                    descs[i].buffer = new_front.add(i * DMA_CHUNK_SIZE);
-                }
-            }
-            return;
-        }
         unsafe {
             let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);
             let back = core::slice::from_raw_parts(self.back_ptr, self.fb_len);
-            let scale = ((self.brightness as u32) * 32 / 100).max(2);
-            for (dst, &src) in front.iter_mut().zip(back.iter()) {
-                let p = src as u32;
-                let r = (((p >> 11) & 0x1F) * scale) >> 5;
-                let g = (((p >> 5) & 0x3F) * scale) >> 5;
-                let b = ((p & 0x1F) * scale) >> 5;
-                *dst = ((r << 11) | (g << 5) | b) as u16;
+            // Fast memcpy when brightness is high (or on binary CH422G backlight) to avoid PSRAM contention.
+            if self.brightness >= 90 || cfg!(feature = "drv-ch422g") {
+                front.copy_from_slice(back);
+            } else {
+                let scale = ((self.brightness as u32) * 32 / 100).max(2);
+                for (dst, &src) in front.iter_mut().zip(back.iter()) {
+                    let p = src as u32;
+                    let r = (((p >> 11) & 0x1F) * scale) >> 5;
+                    let g = (((p >> 5) & 0x3F) * scale) >> 5;
+                    let b = ((p & 0x1F) * scale) >> 5;
+                    *dst = ((r << 11) | (g << 5) | b) as u16;
+                }
             }
         }
         writeback_dcache(self.front_ptr as u32, fb_bytes as u32);

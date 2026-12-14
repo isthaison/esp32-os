@@ -199,13 +199,15 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
         }
     }
 
-    // 6. External MicroSD card slot (ESP32-P4 Slot 0 pins: CLK=43, CMD=44, D0=39, D3=42, LDO4 3.3V).
+    // 6. External MicroSD card slot (ESP32-P4 Slot 0 pins: CLK=43, CMD=44, D0=39, D3=42).
+    //    Keep LDO_VO4 untouched during display boot so MIPI-DSI LDO_VO3 / EK79007 stays rock-solid;
+    //    LDO_VO4 can be enabled on demand via `svc call fs mount_sd`.
     let sd_res = drivers::sdcard::init(drivers::sdcard::SdCardProfile {
         sck: 43,
         mosi: 44,
         miso: 39,
         cs: 42,
-        ldo4_3v3: true,
+        ldo4_3v3: false,
         ch422g_cs: false,
     });
     report_service("sdcard", "storage", "External /sd (FAT32)", &sd_res);

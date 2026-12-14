@@ -18,8 +18,8 @@ pub const BOARD: Board = Board {
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
-        // 10 MHz PCLK (20 MB/s DMA) prevents Octal PSRAM FIFO underrun/drift on 800x480 without bounce buffer.
-        pclk_mhz: 10,
+        // 12 MHz PCLK matches Waveshare ST7262 800x480 spec while keeping Octal PSRAM DMA stable.
+        pclk_mhz: 12,
         vsync: 3,
         hsync: 46,
         de: 5,

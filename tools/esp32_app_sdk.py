@@ -31,7 +31,7 @@ MAX_TITLE_LEN = 24
 MAX_CODE_SIZE = 2048
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
-    "V", "VIEW", "G", "L", "P", "BAR", "T", "TOG", "B", "ON",
+    "V", "VIEW", "G", "DOCK", "L", "P", "BAR", "T", "TOG", "B", "ON",
     "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
@@ -649,6 +649,8 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', st.get('flex', '1'))}")
         elif tag == "AppGrid":
             out_lines.append(f"G|apps|{p.get('flex', st.get('flex', '1'))}")
+        elif tag == "Dock":
+            out_lines.append(f"DOCK|{p.get('apps', 'wifi,store,files,settings')}")
         elif tag == "RecentList":
             out_lines.append(f"G|recent|{p.get('flex', st.get('flex', '1'))}")
         elif tag == "List":

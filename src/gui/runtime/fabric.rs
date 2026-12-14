@@ -112,6 +112,7 @@ enum NodeKind<'a> {
     Text { body: &'a str, scale: i32 },
     View { provider: &'a str },
     AppGrid,
+    Dock { apps: &'a str },
     RecentList,
     List { source: &'a str, target_key: &'a str },
     Button { label: &'a str, action: &'a str, style: ButtonStyle },
@@ -261,12 +262,14 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
             }
             Some("H") => {
                 let title = parts.next().unwrap_or(fallback_title);
-                let sub = parts.next().unwrap_or("EspApp");
-                let h = if compact { 28 } else { 44 };
-                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
-                    tree.kinds[id] = NodeKind::Header { title, sub };
-                    tree.layout.add_child(parent, id);
-                    has_header = true;
+                let sub = parts.next().unwrap_or("");
+                has_header = true;
+                if !title.is_empty() {
+                    let h = if compact { 26 } else { 36 };
+                    if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                        tree.kinds[id] = NodeKind::Header { title, sub };
+                        tree.layout.add_child(parent, id);
+                    }
                 }
             }
             Some("C" | "CARD") => {
@@ -391,6 +394,14 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     } else {
                         NodeKind::AppGrid
                     };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("DOCK") => {
+                let apps = parts.next().unwrap_or("wifi,store,files,settings");
+                let h = if compact { 46 } else if height >= 420 { 82 } else { 62 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Dock { apps };
                     tree.layout.add_child(parent, id);
                 }
             }
@@ -643,6 +654,12 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let max_s = content_max_scroll(&tree, vp);
     let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
+    // Paint iPhone iOS 18 midnight-indigo-ocean gradient wallpaper on Home Screen
+    let (aid_buf, aid_len) = pkg::active_id();
+    if core::str::from_utf8(&aid_buf[..aid_len]).ok() == Some("launcher") {
+        draw_ios_wallpaper(canvas, width, height);
+    }
+
     for i in 0..tree.layout.count {
         let raw_rect = tree.layout.nodes[i].rect;
         let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
@@ -652,8 +669,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         }
         match tree.kinds[i] {
             NodeKind::Container | NodeKind::Spacer => {}
-            NodeKind::Header { title, sub } => {
-                components::screen_header(canvas, x, y, title, sub);
+            NodeKind::Header { title, .. } => {
+                // Authentic iPhone iOS Navigation Bar: "< Back" in iOS Blue + bold title
+                let compact = height < 240;
+                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 72, h), 2);
+                let back_col = if back_pressed { theme::text() } else { theme::BLUE };
+                canvas.text(x, y + (h - 8) / 2, "< Home", 1, back_col);
+                let t_scale = if compact { 1 } else { 2 };
+                canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+                canvas.hline(x, y + h - 1, w, theme::border());
             }
             NodeKind::Card { title, body } => {
                 let mut fmt = FmtBuf::<96>::new();
@@ -692,6 +716,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             }
             NodeKind::AppGrid => {
                 draw_app_grid(canvas, rect, frame.press_pos);
+            }
+            NodeKind::Dock { apps } => {
+                draw_ios_dock(canvas, rect, apps, frame.press_pos);
             }
             NodeKind::RecentList => {
                 draw_recent_list(canvas, rect, frame.press_pos);
@@ -890,6 +917,12 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             continue;
         }
         match tree.kinds[i] {
+            NodeKind::Header { .. } => {
+                if x < rect.0 + 90 {
+                    let _ = services::sys::open_rn_app("launcher");
+                    return;
+                }
+            }
             NodeKind::Button { action, .. } | NodeKind::Chip { action, .. } => {
                 dispatch_event(script, action);
                 return;
@@ -930,6 +963,10 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 touch_app_grid(x, y, rect);
                 return;
             }
+            NodeKind::Dock { apps } => {
+                touch_ios_dock(x, y, rect, apps);
+                return;
+            }
             NodeKind::RecentList => {
                 touch_recent_list(x, y, rect);
                 return;
@@ -962,58 +999,144 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
     }
 }
 
+fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
+    let top = top_bar_h(height);
+    let usable_h = (height - top - FOOTER).max(1);
+    let bands = 28i32;
+    let bh = (usable_h / bands).max(1);
+    let is_light = theme::mode() == theme::ThemeMode::Light;
+    for b in 0..bands {
+        let t = b * 255 / (bands - 1).max(1);
+        let (r, g, bl) = if is_light {
+            // Soft iOS 18 daylight sky gradient (ice blue -> lavender -> soft pink-blue)
+            (
+                (214 + (t * 24) / 255) as u8,
+                (228 + (t * 14) / 255) as u8,
+                (252 - (t * 10) / 255) as u8,
+            )
+        } else {
+            // Rich iOS 18 midnight gradient (deep indigo -> twilight violet -> ocean blue)
+            let r = if t < 128 { 10 + (t * 24) / 128 } else { 34 - ((t - 128) * 24) / 127 };
+            let g = if t < 128 { 14 + (t * 14) / 128 } else { 28 + ((t - 128) * 24) / 127 };
+            let bl = if t < 128 { 42 + (t * 48) / 128 } else { 90 - ((t - 128) * 16) / 127 };
+            (r as u8, g as u8, bl as u8)
+        };
+        let y0 = top + b * bh;
+        let h = if b == bands - 1 { top + usable_h - y0 } else { bh };
+        canvas.fill_rect(0, y0, width, h, theme::rgb(r, g, bl));
+    }
+}
+
+fn draw_ios_squircle(
+    canvas: &mut Canvas,
+    cx: i32,
+    y: i32,
+    size: i32,
+    icon: Icon,
+    fill: theme::Color,
+    label: Option<&str>,
+    max_ch: usize,
+    pressed: bool,
+) {
+    let x = cx - size / 2;
+    let r = (size / 4).clamp(10, 18);
+    let bg = if pressed { theme::accent() } else { fill };
+    canvas.round_rect(x, y, size, size, r, bg);
+    // Subtle iOS glass top-rim highlight
+    canvas.hline(x + r / 2, y + 1, size - r, theme::rgb(255, 255, 255));
+    let iscale = if size >= 50 { 2 } else { 1 };
+    let g = 16 * iscale;
+    icons::draw(canvas, cx - g / 2, y + (size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
+    if let Some(txt) = label {
+        let lbl_col = if theme::mode() == theme::ThemeMode::Light {
+            theme::rgb(18, 22, 32)
+        } else {
+            theme::rgb(255, 255, 255)
+        };
+        canvas.text_center(cx, y + size + 6, truncate(txt, max_ch), 1, lbl_col);
+    }
+}
+
 fn app_grid_metrics(rect: (i32, i32, i32, i32)) -> (usize, i32, i32, i32) {
     let (_, _, w, h) = rect;
     let compact = h < 180;
     let cols = if w < 300 { 3 } else if w < 520 { 4 } else if w < 760 { 5 } else { 6 };
-    let icon_s = if compact { 30 } else if h >= 300 { 52 } else { 42 };
-    let cell_w = (w / cols as i32).max(icon_s + 8);
-    let cell_h = icon_s + if compact { 16 } else { 24 };
+    let icon_s = if compact { 34 } else if h >= 280 { 60 } else { 48 };
+    let cell_w = (w / cols as i32).max(icon_s + 12);
+    let cell_h = icon_s + if compact { 18 } else { 28 };
     (cols, icon_s, cell_w, cell_h)
 }
 
-fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
-    let (vx, vy, vw, vh) = rect;
+fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_LEN], usize, u16, Icon); 24], usize) {
+    let mut out = [([0u8; pkg::MAX_ID_LEN], 0usize, [0u8; pkg::MAX_TITLE_LEN], 0usize, 0x043Fu16, Icon::Tasks); 24];
+    let mut count = 0usize;
     let pkgs = pkg::list();
-    let total = pkgs.iter().flatten().count();
-    if total == 0 {
-        canvas.round_rect(vx, vy, vw, vh, 12, theme::surface_hi());
-        canvas.text_center(
-            vx + vw / 2,
-            vy + vh / 2 - 4,
-            "No /apps installed — tap Store below",
-            1,
-            theme::text_dim(),
-        );
-        return;
+
+    // 1. Add built-in iOS System Apps (always present on Home Screen)
+    for sys in pkg::SYSTEM_APPS {
+        if !sys.show_on_home || count >= out.len() {
+            continue;
+        }
+        let mut id_b = [0u8; pkg::MAX_ID_LEN];
+        let ilen = sys.id.len().min(pkg::MAX_ID_LEN);
+        id_b[..ilen].copy_from_slice(&sys.id.as_bytes()[..ilen]);
+        let mut t_b = [0u8; pkg::MAX_TITLE_LEN];
+        let tlen = sys.title.len().min(pkg::MAX_TITLE_LEN);
+        t_b[..tlen].copy_from_slice(&sys.title.as_bytes()[..tlen]);
+        out[count] = (id_b, ilen, t_b, tlen, sys.color, icon_from_hint(Some(sys.icon)));
+        count += 1;
     }
-    let (cols, icon_s, cell_w, cell_h) = app_grid_metrics(rect);
-    let mut idx = 0usize;
+
+    // 2. Append installed Flash /apps (skipping any ID already shown from SYSTEM_APPS)
     for entry in pkgs.iter().flatten() {
+        if count >= out.len() {
+            break;
+        }
+        let eid = entry.id_str();
+        let dup = (0..count).any(|i| core::str::from_utf8(&out[i].0[..out[i].1]).ok() == Some(eid));
+        if dup || eid == "launcher" {
+            continue;
+        }
+        out[count] = (
+            entry.id,
+            entry.id_len as usize,
+            entry.title,
+            entry.title_len as usize,
+            entry.color,
+            icon_from_hint(pkg::icon_hint(eid)),
+        );
+        count += 1;
+    }
+    (out, count)
+}
+
+fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
+    let (vx, vy, _, vh) = rect;
+    let (items, total) = collect_home_apps();
+    let (cols, icon_s, cell_w, cell_h) = app_grid_metrics(rect);
+    let max_ch = (cell_w / 6).max(8) as usize;
+    for idx in 0..total {
         let col = (idx % cols) as i32;
         let row = (idx / cols) as i32;
         let cx = vx + col * cell_w + cell_w / 2;
-        let cy = vy + row * cell_h + 4;
+        let cy = vy + row * cell_h + 8;
         if cy + cell_h > vy + vh {
             break;
         }
         let ix = cx - icon_s / 2;
-        let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 4);
-        let fill = if pressed { theme::accent() } else { theme::Color(entry.color) };
-        canvas.round_rect(ix, cy, icon_s, icon_s, 12, fill);
-        let icon = icon_from_hint(pkg::icon_hint(entry.id_str()));
-        let iscale = if icon_s >= 48 { 2 } else { 1 };
-        let g = 16 * iscale;
-        icons::draw(canvas, cx - g / 2, cy + (icon_s - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
-        let max_ch = (cell_w / 6).max(6) as usize;
-        canvas.text_center(
+        let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 6);
+        let title = core::str::from_utf8(&items[idx].2[..items[idx].3]).unwrap_or("App");
+        draw_ios_squircle(
+            canvas,
             cx,
-            cy + icon_s + 4,
-            truncate(entry.title_str(), max_ch),
-            1,
-            theme::text(),
+            cy,
+            icon_s,
+            items[idx].5,
+            theme::Color(items[idx].4),
+            Some(title),
+            max_ch,
+            pressed,
         );
-        idx += 1;
     }
 }
 
@@ -1026,9 +1149,90 @@ fn touch_app_grid(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
         return;
     }
     let idx = row * cols + col;
-    let pkgs = pkg::list();
-    if let Some(entry) = pkgs.iter().flatten().nth(idx) {
-        if let Some(msg) = services::sys::open_rn_app(entry.id_str()) {
+    let (items, total) = collect_home_apps();
+    if idx < total {
+        let id = core::str::from_utf8(&items[idx].0[..items[idx].1]).unwrap_or("");
+        if !id.is_empty() {
+            if let Some(msg) = services::sys::open_rn_app(id) {
+                show_toast(msg);
+            }
+        }
+    }
+}
+
+fn draw_ios_dock(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    apps_csv: &str,
+    press: Option<(i32, i32)>,
+) {
+    let (rx, ry, rw, rh) = rect;
+    let dock_w = rw.min(if rh >= 72 { 440 } else { 280 });
+    let dx = rx + (rw - dock_w) / 2;
+    let dock_bg = if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(236, 240, 248)
+    } else {
+        theme::rgb(34, 38, 52)
+    };
+    let dock_rim = if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(200, 206, 220)
+    } else {
+        theme::rgb(74, 80, 102)
+    };
+    let rad = (rh / 3).clamp(16, 28);
+    canvas.round_rect(dx, ry, dock_w, rh, rad, dock_bg);
+    canvas.round_rect_stroke(dx, ry, dock_w, rh, rad, dock_rim);
+
+    let mut ids = [""; 6];
+    let mut n = 0usize;
+    for part in apps_csv.split(',') {
+        let p = part.trim();
+        if !p.is_empty() && n < ids.len() {
+            ids[n] = p;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return;
+    }
+    let icon_s = (rh - 20).clamp(32, 58);
+    let slot_w = dock_w / n as i32;
+    let iy = ry + (rh - icon_s) / 2;
+    for (i, id) in ids[..n].iter().enumerate() {
+        let cx = dx + i as i32 * slot_w + slot_w / 2;
+        let (icon, col) = if let Some(m) = pkg::system_app_meta(id) {
+            (icon_from_hint(Some(m.icon)), theme::Color(m.color))
+        } else {
+            (icon_from_hint(pkg::icon_hint(id)), theme::BLUE)
+        };
+        let pressed = components::is_pressed(press, (cx - icon_s / 2, iy, icon_s, icon_s), 6);
+        draw_ios_squircle(canvas, cx, iy, icon_s, icon, col, None, 0, pressed);
+    }
+}
+
+fn touch_ios_dock(x: i32, y: i32, rect: (i32, i32, i32, i32), apps_csv: &str) {
+    let (rx, ry, rw, rh) = rect;
+    let dock_w = rw.min(if rh >= 72 { 440 } else { 280 });
+    let dx = rx + (rw - dock_w) / 2;
+    if x < dx || x >= dx + dock_w || y < ry || y >= ry + rh {
+        return;
+    }
+    let mut ids = [""; 6];
+    let mut n = 0usize;
+    for part in apps_csv.split(',') {
+        let p = part.trim();
+        if !p.is_empty() && n < ids.len() {
+            ids[n] = p;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return;
+    }
+    let slot_w = (dock_w / n as i32).max(1);
+    let idx = ((x - dx) / slot_w) as usize;
+    if let Some(&id) = ids.get(idx) {
+        if let Some(msg) = services::sys::open_rn_app(id) {
             show_toast(msg);
         }
     }

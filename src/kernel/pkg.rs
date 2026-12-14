@@ -222,19 +222,41 @@ struct PkgState {
     sync_msg: &'static str,
 }
 
-/// Built-in React Native bootstrap system apps (1.46 KiB total `.eapp` bytecode).
+/// Built-in React Native iOS system apps (~3.2 KiB total `.eapp` bytecode).
 /// Rendered 100% by React Native Fabric (`Screen::AppHost`), and automatically
 /// overridden if the user installs a newer version into Flash `/apps`.
+pub struct SystemAppMeta {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    pub color: u16,
+    pub show_on_home: bool,
+    pub code: &'static [u8],
+}
+
+pub const SYSTEM_APPS: &[SystemAppMeta] = &[
+    SystemAppMeta { id: "launcher",  title: "Home",      icon: "oslogo",    color: 0x043F, show_on_home: false, code: include_bytes!("../../apps/launcher/app.eapp") },
+    SystemAppMeta { id: "switcher",  title: "Switcher",  icon: "dashboard", color: 0x5AEB, show_on_home: true,  code: include_bytes!("../../apps/switcher/app.eapp") },
+    SystemAppMeta { id: "wifi",      title: "Wi-Fi",     icon: "wifi",      color: 0x043F, show_on_home: true,  code: include_bytes!("../../apps/wifi/app.eapp") },
+    SystemAppMeta { id: "bluetooth", title: "Bluetooth", icon: "bluetooth", color: 0x03DF, show_on_home: true,  code: include_bytes!("../../apps/bluetooth/app.eapp") },
+    SystemAppMeta { id: "store",     title: "App Store", icon: "oslogo",    color: 0x0C3F, show_on_home: true,  code: include_bytes!("../../apps/store/app.eapp") },
+    SystemAppMeta { id: "files",     title: "Files",     icon: "search",    color: 0x25DF, show_on_home: true,  code: include_bytes!("../../apps/files/app.eapp") },
+    SystemAppMeta { id: "settings",  title: "Settings",  icon: "control",   color: 0x632C, show_on_home: true,  code: include_bytes!("../../apps/settings/app.eapp") },
+    SystemAppMeta { id: "camera",    title: "Camera",    icon: "camera",    color: 0x4228, show_on_home: true,  code: include_bytes!("../../apps/camera/app.eapp") },
+    SystemAppMeta { id: "control",   title: "Control",   icon: "brightness",color: 0xFBE0, show_on_home: true,  code: include_bytes!("../../apps/control/app.eapp") },
+];
+
 fn builtin_system_app(id: &str) -> Option<(&'static str, u16, &'static [u8])> {
-    match id {
-        "launcher" => Some(("ESP32-OS", 0x0C3F, include_bytes!("../../apps/launcher/app.eapp"))),
-        "switcher" => Some(("Switcher", 0x0C3F, include_bytes!("../../apps/switcher/app.eapp"))),
-        "wifi" => Some(("Wi-Fi", 0x0C3F, include_bytes!("../../apps/wifi/app.eapp"))),
-        "bluetooth" => Some(("Bluetooth", 0x03DF, include_bytes!("../../apps/bluetooth/app.eapp"))),
-        "store" => Some(("App Store", 0x0C3F, include_bytes!("../../apps/store/app.eapp"))),
-        "files" => Some(("Files", 0xFBE0, include_bytes!("../../apps/files/app.eapp"))),
-        _ => None,
+    for app in SYSTEM_APPS {
+        if app.id == id {
+            return Some((app.title, app.color, app.code));
+        }
     }
+    None
+}
+
+pub fn system_app_meta(id: &str) -> Option<&'static SystemAppMeta> {
+    SYSTEM_APPS.iter().find(|a| a.id == id)
 }
 
 fn make_builtin_entry(id: &str, title: &str, color: u16, code: &[u8]) -> PkgEntry {

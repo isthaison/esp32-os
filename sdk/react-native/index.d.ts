@@ -193,6 +193,8 @@ export declare function TextInput(props: {
 
 export declare function AppGrid(props?: { flex?: number }): any;
 
+export declare function Dock(props: { apps: string }): any;
+
 export declare function RecentList(props?: { flex?: number }): any;
 
 export declare function List(props: {

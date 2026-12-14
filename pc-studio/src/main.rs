@@ -219,7 +219,15 @@ impl StudioApp {
         let connecting = self.connecting_ports.clone();
         std::thread::spawn(move || {
             match bridge.connect(&port) {
-                Ok(msg) => state.log(msg),
+                Ok(msg) => {
+                    state.log(msg);
+                    let lan_ip = store_server::detect_lan_ip();
+                    let _ = bridge.send_shell_to(
+                        &port,
+                        &format!("pkg repo {lan_ip} 8088 /"),
+                        200,
+                    );
+                }
                 Err(err) => state.log(err),
             }
             if let Ok(mut pending) = connecting.lock() {

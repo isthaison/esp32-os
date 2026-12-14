@@ -1,11 +1,36 @@
 ICON|oslogo
-H|About ESP32-OS|Bare-Metal Rust OS v0.1.0
-COL|8|1|0
-STAT|Board|{board}|Wi-Fi IP|{wifi}
-STAT|Kernel Heap|{heap}|Uptime|{uptime}s
-STAT|Flash /home|{fs_files}|Installed Apps|{apps_count} apps
-ROW|8|0|36
+H|About|{os_ver}
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|OS Version|1|||1|0
+TEXT|{os_ver}|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Model / Board|1|||1|0
+TEXT|{board}|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Wi-Fi Network|1|||1|0
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Kernel Heap|1|||1|0
+TEXT|{heap}|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Internal Storage|1|||1|0
+TEXT|{int_storage}|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|External SD Card|1|||1|0
+TEXT|{sd_storage}|1|muted|right|0|240
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Uptime|1|||1|0
+TEXT|{uptime}s|1|muted|right|0|240
+END
+ROW|8|0|38
 BTN|App Store|net:store|primary|1
-BTN|Home|home|secondary|1
+BTN|Settings|sys:settings|secondary|1
 END
 END

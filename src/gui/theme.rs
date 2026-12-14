@@ -46,15 +46,15 @@ pub enum ThemeMode {
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AccentPreset {
-    Teal = 0,
-    Blue = 1,
+    Blue = 0,
+    Teal = 1,
     Violet = 2,
     Green = 3,
     Amber = 4,
 }
 
 static MODE: AtomicU8 = AtomicU8::new(ThemeMode::Dark as u8);
-static ACCENT_ID: AtomicU8 = AtomicU8::new(AccentPreset::Teal as u8);
+static ACCENT_ID: AtomicU8 = AtomicU8::new(AccentPreset::Blue as u8);
 
 pub fn mode() -> ThemeMode {
     match MODE.load(Ordering::Relaxed) {

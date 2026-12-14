@@ -1,34 +1,62 @@
 import {
   SafeAreaView,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
-  StatRow,
   StyleSheet,
   NativeModules,
 } from "@esp32-os/react-native";
 
 export default function AboutApp() {
   return (
-    <SafeAreaView title="About ESP32-OS" subtitle="Bare-Metal Rust OS v0.1.0" icon="oslogo">
-      <View style={styles.container}>
-        <StatRow label1="Board" value1="{board}" label2="Wi-Fi IP" value2="{wifi}" />
-        <StatRow label1="Kernel Heap" value1="{heap}" label2="Uptime" value2="{uptime}s" />
-        <StatRow label1="Flash /home" value1="{fs_files}" label2="Installed Apps" value2="{apps_count} apps" />
+    <SafeAreaView title="About" subtitle="{os_ver}" icon="oslogo">
+      <ScrollView style={styles.list}>
         <View style={styles.row}>
+          <Text style={styles.label}>OS Version</Text>
+          <Text style={styles.val}>{os_ver}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Model / Board</Text>
+          <Text style={styles.val}>{board}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Wi-Fi Network</Text>
+          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Kernel Heap</Text>
+          <Text style={styles.val}>{heap}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Internal Storage</Text>
+          <Text style={styles.val}>{int_storage}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>External SD Card</Text>
+          <Text style={styles.val}>{sd_storage}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Uptime</Text>
+          <Text style={styles.val}>{uptime}s</Text>
+        </View>
+        <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.openStore()}>
             <Text>App Store</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.openSettings()}>
+            <Text>Settings</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  list: { flex: 1, gap: 6 },
+  row: { flexDirection: "row", height: 40, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 12 },
+  label: { flex: 1 },
+  val: { color: "muted", textAlign: "right", width: 240 },
+  actions: { flexDirection: "row", gap: 8, height: 38 },
 });

@@ -59,26 +59,8 @@ pub fn max_scroll(width: i32, height: i32, count: usize) -> i32 {
 }
 
 fn app_meta(screen: Screen) -> (&'static str, Icon, Color) {
-    match screen {
-        Screen::Dashboard => ("System", Icon::Dashboard, theme::rgb(10, 132, 255)),
-        Screen::Tasks => ("Tasks", Icon::Tasks, theme::rgb(94, 92, 230)),
-        Screen::Control => ("Audio", Icon::Volume, theme::rgb(255, 55, 95)),
-        Screen::Wifi => ("Wi-Fi", Icon::Wifi, theme::rgb(10, 132, 255)),
-        Screen::Bluetooth => ("Bluetooth", Icon::Bluetooth, theme::rgb(0, 122, 255)),
-        Screen::Theme => ("Theme", Icon::Brightness, theme::rgb(191, 90, 242)),
-        Screen::Language => ("Language", Icon::Globe, theme::rgb(48, 176, 199)),
-        Screen::Maps => ("Maps", Icon::Map, theme::rgb(48, 209, 88)),
-        Screen::Camera => ("Camera", Icon::Camera, theme::rgb(58, 58, 60)),
-        Screen::Power => ("Power", Icon::Power, theme::rgb(48, 209, 88)),
-        Screen::Alarm => ("Alarm", Icon::Bell, theme::rgb(255, 159, 10)),
-        Screen::Settings => ("Settings", Icon::Control, theme::rgb(99, 99, 102)),
-        Screen::TimeSettings => ("Date & Time", Icon::Bell, theme::rgb(255, 69, 58)),
-        Screen::About => ("About", Icon::OsLogo, theme::rgb(44, 44, 46)),
-        Screen::TouchTest => ("Touch Test", Icon::Search, theme::rgb(255, 149, 0)),
-        Screen::Apps | Screen::Switcher => ("Home", Icon::Dashboard, theme::accent()),
-        Screen::AppHost => ("App", Icon::Tasks, theme::accent()),
-        Screen::Store => ("App Store", Icon::OsLogo, theme::rgb(10, 132, 255)),
-    }
+    let m = super::meta(screen);
+    (m.title, m.icon, m.color)
 }
 
 fn card_x(width: i32, l: &Layout, idx: usize, scroll_x: i32) -> i32 {

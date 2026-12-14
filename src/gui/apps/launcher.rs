@@ -1,146 +1,22 @@
-//! iPhone-style SpringBoard Launcher with squircle app icons, vertical scroll, and pinned Bottom Dock.
+//! iPhone-style SpringBoard Launcher driven 100% by [`super::APP_TABLE`] and Flash `/apps`.
 
 use super::super::canvas::{Canvas, truncate};
 use super::super::components;
-use super::super::i18n::{self, Key};
 use super::super::icons::{self, Icon};
 use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, Color};
-use super::super::{Screen, set_screen, spawn_counter_app, stop_counter_app};
+use super::super::{Screen, set_screen};
 
-#[derive(Clone, Copy)]
-enum AppAction {
-    Open(Screen),
-    StartCounter,
-    StopCounter,
-}
-
-#[derive(Clone, Copy)]
-struct AppIconSpec {
-    label: &'static str,
-    icon: Icon,
-    bg: Color,
-    action: AppAction,
-}
-
-/// Pinned 4 apps in the iPhone-style bottom Dock (always 1 tap away).
-const DOCK_APPS: [AppIconSpec; 4] = [
-    AppIconSpec {
-        label: "System",
-        icon: Icon::Dashboard,
-        bg: theme::rgb(10, 132, 255), // iOS Blue
-        action: AppAction::Open(Screen::Dashboard),
-    },
-    AppIconSpec {
-        label: "Maps",
-        icon: Icon::Map,
-        bg: theme::rgb(48, 209, 88), // iOS Green
-        action: AppAction::Open(Screen::Maps),
-    },
-    AppIconSpec {
-        label: "Alarm",
-        icon: Icon::Bell,
-        bg: theme::rgb(255, 159, 10), // iOS Orange
-        action: AppAction::Open(Screen::Alarm),
-    },
-    AppIconSpec {
-        label: "Settings",
-        icon: Icon::Control,
-        bg: theme::rgb(99, 99, 102), // iOS Graphite
-        action: AppAction::Open(Screen::Settings),
-    },
+/// Pinned 4 Core OS apps in the bottom Dock (metadata derived from [`super::APP_TABLE`]).
+const DOCK_SCREENS: [Screen; 4] = [
+    Screen::Dashboard,
+    Screen::Tasks,
+    Screen::Control,
+    Screen::Settings,
 ];
 
-/// Main SpringBoard app icon grid above the Dock.
-pub const GRID_COUNT: usize = 14;
-
-fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
-    [
-        AppIconSpec {
-            label: "Power",
-            icon: Icon::Power,
-            bg: theme::rgb(48, 209, 88), // iOS Battery Green
-            action: AppAction::Open(Screen::Power),
-        },
-        AppIconSpec {
-            label: "Camera",
-            icon: Icon::Camera,
-            bg: theme::rgb(58, 58, 60), // iOS Camera Slate
-            action: AppAction::Open(Screen::Camera),
-        },
-        AppIconSpec {
-            label: "Wi-Fi",
-            icon: Icon::Wifi,
-            bg: theme::rgb(10, 132, 255),
-            action: AppAction::Open(Screen::Wifi),
-        },
-        AppIconSpec {
-            label: "Bluetooth",
-            icon: Icon::Bluetooth,
-            bg: theme::rgb(0, 122, 255),
-            action: AppAction::Open(Screen::Bluetooth),
-        },
-        AppIconSpec {
-            label: "Time",
-            icon: Icon::Bell,
-            bg: theme::rgb(255, 69, 58), // iOS Red
-            action: AppAction::Open(Screen::TimeSettings),
-        },
-        AppIconSpec {
-            label: "Theme",
-            icon: Icon::Brightness,
-            bg: theme::rgb(191, 90, 242), // iOS Purple
-            action: AppAction::Open(Screen::Theme),
-        },
-        AppIconSpec {
-            label: "Language",
-            icon: Icon::Globe,
-            bg: theme::rgb(48, 176, 199), // iOS Teal
-            action: AppAction::Open(Screen::Language),
-        },
-        AppIconSpec {
-            label: "Audio",
-            icon: Icon::Volume,
-            bg: theme::rgb(255, 55, 95), // iOS Pink
-            action: AppAction::Open(Screen::Control),
-        },
-        AppIconSpec {
-            label: i18n::tr(Key::TileTasks),
-            icon: Icon::Tasks,
-            bg: theme::rgb(94, 92, 230), // iOS Indigo
-            action: AppAction::Open(Screen::Tasks),
-        },
-        AppIconSpec {
-            label: "About",
-            icon: Icon::OsLogo,
-            bg: theme::rgb(44, 44, 46), // Dark Slate
-            action: AppAction::Open(Screen::About),
-        },
-        AppIconSpec {
-            label: "Store",
-            icon: Icon::OsLogo,
-            bg: theme::rgb(10, 132, 255), // App Store Blue
-            action: AppAction::Open(Screen::Store),
-        },
-        AppIconSpec {
-            label: "Touch",
-            icon: Icon::Search,
-            bg: theme::rgb(255, 149, 0), // iOS Orange
-            action: AppAction::Open(Screen::TouchTest),
-        },
-        AppIconSpec {
-            label: "Counter+",
-            icon: Icon::Play,
-            bg: theme::rgb(52, 199, 89),
-            action: AppAction::StartCounter,
-        },
-        AppIconSpec {
-            label: "Counter-",
-            icon: Icon::Stop,
-            bg: theme::rgb(255, 69, 58),
-            action: AppAction::StopCounter,
-        },
-    ]
+fn home_builtin_count() -> usize {
+    super::APP_TABLE.iter().filter(|a| a.show_on_home).count()
 }
 
 pub struct Layout {
@@ -202,7 +78,7 @@ pub fn geometry(width: i32, height: i32) -> Layout {
         48
     };
     let cell_h = icon_size + if compact { 16 } else { 26 };
-    let total_count = GRID_COUNT + crate::kernel::pkg::count();
+    let total_count = home_builtin_count() + crate::kernel::pkg::count();
     let rows = (total_count + cols - 1) / cols;
     let total_h = rows as i32 * cell_h;
     let max_scroll = (total_h - vp_h).max(0);
@@ -229,18 +105,19 @@ pub fn max_scroll(width: i32, height: i32) -> i32 {
     geometry(width, height).max_scroll
 }
 
-fn draw_squircle_app(
+fn draw_squircle_icon(
     canvas: &mut Canvas,
     cx: i32,
     y: i32,
     size: i32,
-    spec: &AppIconSpec,
-    show_label: bool,
+    icon: Icon,
+    bg: Color,
+    label: Option<&str>,
     pressed: bool,
 ) {
     let x = cx - size / 2;
     let radius = (size / 4).clamp(10, 16);
-    let fill = if pressed { theme::accent_dark() } else { spec.bg };
+    let fill = if pressed { theme::accent_dark() } else { bg };
     canvas.round_rect(x, y, size, size, radius, fill);
     if pressed {
         canvas.round_rect_stroke(x, y, size, size, radius, theme::rgb(255, 255, 255));
@@ -251,20 +128,14 @@ fn draw_squircle_app(
     let glyph = 16 * scale;
     let ix = x + (size - glyph) / 2;
     let iy = y + (size - glyph) / 2;
-    if spec.icon == Icon::OsLogo {
+    if icon == Icon::OsLogo {
         icons::draw_os_logo(canvas, ix, iy, glyph);
     } else {
-        icons::draw(canvas, ix, iy, spec.icon, scale, theme::rgb(255, 255, 255));
+        icons::draw(canvas, ix, iy, icon, scale, theme::rgb(255, 255, 255));
     }
 
-    if show_label {
-        canvas.text_center(
-            cx,
-            y + size + 6,
-            truncate(spec.label, 10),
-            1,
-            theme::text(),
-        );
+    if let Some(text) = label {
+        canvas.text_center(cx, y + size + 6, truncate(text, 10), 1, theme::text());
     }
 }
 
@@ -272,12 +143,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let layout = geometry(canvas.width(), canvas.height());
     let (vx, vy, vw, vh) = layout.viewport;
     let scroll = frame.apps_scroll.clamp(0, layout.max_scroll);
-    let apps = grid_apps();
 
-    // 1. Scrollable iOS SpringBoard App Grid (built-in + installed /apps packages)
-    for (index, spec) in apps.iter().enumerate() {
+    // 1. Scrollable SpringBoard Grid: Core OS apps from APP_TABLE + installed Flash `/apps`
+    let mut index = 0usize;
+    for desc in super::APP_TABLE.iter().filter(|a| a.show_on_home) {
         let col = (index % layout.cols) as i32;
         let row = (index / layout.cols) as i32;
+        index += 1;
         let cx = vx + col * layout.cell_w + layout.cell_w / 2;
         let y = vy + row * layout.cell_h - scroll;
 
@@ -286,16 +158,23 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         }
         let icon_rect = (cx - layout.icon_size / 2, y, layout.icon_size, layout.icon_size);
         let pressed = components::is_pressed(frame.press_pos, icon_rect, 6);
-        draw_squircle_app(canvas, cx, y, layout.icon_size, spec, true, pressed);
+        draw_squircle_icon(
+            canvas,
+            cx,
+            y,
+            layout.icon_size,
+            desc.icon,
+            desc.color,
+            Some(desc.title),
+            pressed,
+        );
     }
 
     let pkgs = crate::kernel::pkg::list();
-    let mut pkg_offset = 0usize;
     for entry in pkgs.iter().flatten() {
-        let index = GRID_COUNT + pkg_offset;
-        pkg_offset += 1;
         let col = (index % layout.cols) as i32;
         let row = (index / layout.cols) as i32;
+        index += 1;
         let cx = vx + col * layout.cell_w + layout.cell_w / 2;
         let y = vy + row * layout.cell_h - scroll;
 
@@ -304,19 +183,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         }
         let icon_rect = (cx - layout.icon_size / 2, y, layout.icon_size, layout.icon_size);
         let pressed = components::is_pressed(frame.press_pos, icon_rect, 6);
-        let spec = AppIconSpec {
-            label: "App",
-            icon: Icon::Tasks,
-            bg: Color(entry.color),
-            action: AppAction::Open(Screen::AppHost),
-        };
-        draw_squircle_app(canvas, cx, y, layout.icon_size, &spec, false, pressed);
-        canvas.text_center(
+        draw_squircle_icon(
+            canvas,
             cx,
-            y + layout.icon_size + 6,
-            truncate(entry.title_str(), 10),
-            1,
-            theme::text(),
+            y,
+            layout.icon_size,
+            Icon::Tasks,
+            Color(entry.color),
+            Some(entry.title_str()),
+            pressed,
         );
     }
 
@@ -324,22 +199,22 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if layout.max_scroll > 0 {
         let track_x = vx + vw - 4;
         canvas.round_rect(track_x, vy, 4, vh, 2, theme::surface_hi());
-        let total_count = GRID_COUNT + pkg_offset;
-        let rows = (total_count + layout.cols - 1) / layout.cols;
+        let rows = (index + layout.cols - 1) / layout.cols;
         let total_h = rows as i32 * layout.cell_h;
         let thumb_h = (vh * vh / total_h.max(1)).clamp(20, vh);
         let thumb_y = vy + (vh - thumb_h) * scroll / layout.max_scroll;
         canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
     }
 
-    // 2. Floating iPhone Bottom Dock (4 core apps pinned)
+    // 2. Floating Bottom Dock (metadata pulled directly from APP_TABLE)
     let (dx, dy, dw, dh) = layout.dock_rect;
     canvas.round_rect(dx, dy, dw, dh, 22, theme::surface_hi());
     canvas.round_rect_stroke(dx, dy, dw, dh, 22, theme::border());
 
-    let slot_w = dw / DOCK_APPS.len() as i32;
+    let slot_w = dw / DOCK_SCREENS.len() as i32;
     let icon_y = dy + (dh - layout.dock_icon_size) / 2;
-    for (i, spec) in DOCK_APPS.iter().enumerate() {
+    for (i, &screen) in DOCK_SCREENS.iter().enumerate() {
+        let desc = super::meta(screen);
         let cx = dx + i as i32 * slot_w + slot_w / 2;
         let icon_rect = (
             cx - layout.dock_icon_size / 2,
@@ -348,15 +223,16 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             layout.dock_icon_size,
         );
         let pressed = components::is_pressed(frame.press_pos, icon_rect, 6);
-        draw_squircle_app(canvas, cx, icon_y, layout.dock_icon_size, spec, false, pressed);
-    }
-}
-
-fn dispatch(action: AppAction) {
-    match action {
-        AppAction::Open(s) => set_screen(s),
-        AppAction::StartCounter => spawn_counter_app(),
-        AppAction::StopCounter => stop_counter_app(),
+        draw_squircle_icon(
+            canvas,
+            cx,
+            icon_y,
+            layout.dock_icon_size,
+            desc.icon,
+            desc.color,
+            None,
+            pressed,
+        );
     }
 }
 
@@ -366,10 +242,10 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
     // 1. Check Floating Bottom Dock first
     let (dx, dy, dw, dh) = layout.dock_rect;
     if x >= dx && x < dx + dw && y >= dy && y < dy + dh {
-        let slot_w = (dw / DOCK_APPS.len() as i32).max(1);
+        let slot_w = (dw / DOCK_SCREENS.len() as i32).max(1);
         let idx = ((x - dx) / slot_w) as usize;
-        if let Some(spec) = DOCK_APPS.get(idx) {
-            dispatch(spec.action);
+        if let Some(&screen) = DOCK_SCREENS.get(idx) {
+            set_screen(screen);
         }
         return;
     }
@@ -386,11 +262,13 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
         return;
     }
     let idx = row * layout.cols + col;
-    let apps = grid_apps();
-    if let Some(spec) = apps.get(idx) {
-        dispatch(spec.action);
-    } else if idx >= GRID_COUNT {
-        let target_pkg = idx - GRID_COUNT;
+    let builtin_count = home_builtin_count();
+    if idx < builtin_count {
+        if let Some(desc) = super::APP_TABLE.iter().filter(|a| a.show_on_home).nth(idx) {
+            set_screen(desc.screen);
+        }
+    } else {
+        let target_pkg = idx - builtin_count;
         let pkgs = crate::kernel::pkg::list();
         if let Some(entry) = pkgs.iter().flatten().nth(target_pkg) {
             if crate::kernel::pkg::launch(entry.id_str()).is_ok() {

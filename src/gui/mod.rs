@@ -130,29 +130,9 @@ impl Screen {
         apps::meta(self).parent
     }
 
-    /// Parse a shell argument (`1`..=`8` or a screen name).
+    /// Parse a shell argument (`1`..=`N` or a screen `id` / alias) via [`apps::APP_TABLE`].
     pub fn from_arg(text: &str) -> Option<Screen> {
-        match text {
-            "1" | "dash" | "dashboard" | "home" => Some(Screen::Dashboard),
-            "2" | "tasks" | "ps" => Some(Screen::Tasks),
-            "3" | "ctrl" | "control" => Some(Screen::Control),
-            "4" | "wifi" | "net" | "network" => Some(Screen::Wifi),
-            "5" | "bt" | "ble" | "bluetooth" => Some(Screen::Bluetooth),
-            "6" | "theme" | "dark" | "light" => Some(Screen::Theme),
-            "7" | "lang" | "language" => Some(Screen::Language),
-            "8" | "map" | "maps" | "nav" => Some(Screen::Maps),
-            "9" | "cam" | "camera" | "photo" => Some(Screen::Camera),
-            "10" | "power" | "battery" | "bat" => Some(Screen::Power),
-            "11" | "alarm" | "clock" => Some(Screen::Alarm),
-            "12" | "settings" | "prefs" => Some(Screen::Settings),
-            "13" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
-            "14" | "about" | "info" => Some(Screen::About),
-            "15" | "touch" | "touchtest" => Some(Screen::TouchTest),
-            "16" | "apps" | "launcher" => Some(Screen::Apps),
-            "17" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
-            "18" | "store" | "pkg" | "appstore" => Some(Screen::Store),
-            _ => None,
-        }
+        apps::find_by_arg(text)
     }
 }
 
@@ -1286,14 +1266,16 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
     });
     apps::on_touch(
         current,
-        x,
-        y,
-        width as i32,
-        height as i32,
-        apps_scroll,
-        settings_scroll,
-        switcher_scroll,
-        &recent_apps[..recent_len],
+        &apps::TouchCtx {
+            x,
+            y,
+            width: width as i32,
+            height: height as i32,
+            apps_scroll,
+            settings_scroll,
+            switcher_scroll,
+            recent_apps: &recent_apps[..recent_len],
+        },
     );
 }
 
@@ -1433,20 +1415,6 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             true
         }
         _ => false,
-    }
-}
-
-pub(self) fn stop_counter_app() {
-    if let Some(task) = executor::EXECUTOR
-        .task_info()
-        .into_iter()
-        .filter(|task| task.name == "app-counter" && task.state != "finished")
-        .max_by_key(|task| task.id)
-    {
-        executor::EXECUTOR.kill(task.id);
-        show_toast("Stopped counter task");
-    } else {
-        show_toast("No counter running");
     }
 }
 

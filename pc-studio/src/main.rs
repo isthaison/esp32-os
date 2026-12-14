@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, ColorImage, Pos2, RichText, Sense, TextureHandle, TextureOptions, Vec2};
+use eframe::egui::{
+    self, Color32, ColorImage, Pos2, RichText, Sense, TextureHandle, TextureOptions, Vec2,
+};
 use serial_bridge::{DecodedFrame, PortEntry, SerialBridge};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -202,7 +204,9 @@ impl StudioApp {
             if let Ok(mut pending) = connecting.lock() {
                 pending.remove(&port);
             } else {
-                state.log(format!("Could not clear pending connection for {port}: lock poisoned."));
+                state.log(format!(
+                    "Could not clear pending connection for {port}: lock poisoned."
+                ));
             }
         });
     }
@@ -432,7 +436,9 @@ impl StudioApp {
                                 acc.drain(..=pos);
                                 if !line.is_empty() {
                                     state.log(&line);
-                                    update_progress_from_line(&prog, &line, do_build, do_flash, &port);
+                                    update_progress_from_line(
+                                        &prog, &line, do_build, do_flash, &port,
+                                    );
                                 }
                             }
                         }
@@ -491,11 +497,7 @@ pub(crate) fn firmware_profile(board: &str) -> Option<(&'static str, &'static st
             "xtensa-esp32s3-none-elf",
             "esp32s3",
         )),
-        "s3-lcd-ev-v1-5" => Some((
-            "board-s3-lcd-ev-v1-5",
-            "xtensa-esp32s3-none-elf",
-            "esp32s3",
-        )),
+        "s3-lcd-ev-v1-5" => Some(("board-s3-lcd-ev-v1-5", "xtensa-esp32s3-none-elf", "esp32s3")),
         "t-display-s3-touch" => Some((
             "board-lilygo-t-display-s3-touch",
             "xtensa-esp32s3-none-elf",
@@ -521,6 +523,7 @@ pub(crate) fn firmware_profile(board: &str) -> Option<(&'static str, &'static st
             "xtensa-esp32s3-none-elf",
             "esp32s3",
         )),
+        "s3-box-3" => Some(("board-esp32-s3-box-3", "xtensa-esp32s3-none-elf", "esp32s3")),
         _ => None,
     }
 }
@@ -537,6 +540,8 @@ pub(crate) fn board_profile_from_label(label: &str) -> Option<&'static str> {
         Some("guition-jc1060p470")
     } else if label.contains("8048s043") || label.contains("sunton") {
         Some("sunton-s3-8048s043")
+    } else if label.contains("box-3") || label.contains("box3") || label.contains("s3-box") {
+        Some("s3-box-3")
     } else if label.contains("p4-function-ev") {
         Some("p4-function-ev")
     } else if label.contains("ws-s3-lcd") || label.contains("waveshare") {
@@ -550,7 +555,7 @@ pub(crate) fn board_profile_from_label(label: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::board_profile_from_label;
+    use super::{board_profile_from_label, firmware_profile};
 
     #[test]
     fn detected_board_names_select_matching_firmware_profiles() {
@@ -586,11 +591,36 @@ mod tests {
             board_profile_from_label("JC1060P470"),
             Some("guition-jc1060p470")
         );
+        assert_eq!(board_profile_from_label("S3-BOX-3"), Some("s3-box-3"));
     }
 
     #[test]
     fn unknown_board_name_keeps_manual_profile_selection_available() {
         assert_eq!(board_profile_from_label("Unknown BLE Board"), None);
+    }
+
+    #[test]
+    fn every_selectable_board_has_a_firmware_profile() {
+        for board in [
+            "s3-devkitc-1",
+            "waveshare-s3-lcd-4-3",
+            "s3-lcd-ev-v1-5",
+            "t-display-s3-touch",
+            "p4-function-ev",
+            "waveshare-p4-7b",
+            "guition-jc1060p470",
+            "sunton-s3-8048s043",
+            "s3-box-3",
+        ] {
+            assert!(
+                firmware_profile(board).is_some(),
+                "missing profile: {board}"
+            );
+        }
+        assert_eq!(
+            firmware_profile("s3-box-3"),
+            Some(("board-esp32-s3-box-3", "xtensa-esp32s3-none-elf", "esp32s3"))
+        );
     }
 }
 
@@ -679,11 +709,7 @@ impl eframe::App for StudioApp {
                 {
                     self.textures.insert(
                         port.clone(),
-                        ctx.load_texture(
-                            format!("esp32_lcd_{port}"),
-                            img,
-                            TextureOptions::NEAREST,
-                        ),
+                        ctx.load_texture(format!("esp32_lcd_{port}"), img, TextureOptions::NEAREST),
                     );
                 }
             }
@@ -758,7 +784,9 @@ impl eframe::App for StudioApp {
                             .color(Color32::from_rgb(52, 211, 153)),
                         );
                     } else {
-                        ui.label(RichText::new("Disconnected").color(Color32::from_rgb(251, 191, 36)));
+                        ui.label(
+                            RichText::new("Disconnected").color(Color32::from_rgb(251, 191, 36)),
+                        );
                     }
                 });
             });
@@ -768,7 +796,11 @@ impl eframe::App for StudioApp {
             if !boards.is_empty() {
                 ui.add_space(3.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Board tabs:").small().color(Color32::from_rgb(148, 163, 184)));
+                    ui.label(
+                        RichText::new("Board tabs:")
+                            .small()
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
                     for (port, label, uart, is_active) in boards {
                         let mode = if uart { "UART" } else { "USB" };
                         if ui
@@ -777,7 +809,11 @@ impl eframe::App for StudioApp {
                         {
                             self.activate_board_tab(&port, &label);
                         }
-                        if ui.small_button("×").on_hover_text(format!("Disconnect {port}")).clicked() {
+                        if ui
+                            .small_button("×")
+                            .on_hover_text(format!("Disconnect {port}"))
+                            .clicked()
+                        {
                             self.bridge.disconnect_port(&port);
                             self.textures.remove(&port);
                             if self.selected_port == port {
@@ -790,10 +826,21 @@ impl eframe::App for StudioApp {
             }
         });
 
-        // Left panel: Live 480x480 GUI Mirror
+        // Left panel: Live GUI Mirror auto-fitted to the connected board's native resolution
+        let native_size = self
+            .textures
+            .get(&self.selected_port)
+            .map(|texture| texture.size_vec2())
+            .unwrap_or(Vec2::new(480.0, 480.0));
+        let default_panel_w = if native_size.x > native_size.y * 1.3 {
+            760.0
+        } else {
+            500.0
+        };
+
         egui::SidePanel::left("gui_mirror")
             .resizable(true)
-            .default_width(500.0)
+            .default_width(default_panel_w)
             .min_width(340.0)
             .show(ctx, |ui| {
                 let texture = self.textures.get(&self.selected_port).cloned();
@@ -805,8 +852,8 @@ impl eframe::App for StudioApp {
                         } else {
                             format!("{} · LCD", self.selected_port)
                         })
-                            .strong()
-                            .color(Color32::from_rgb(96, 165, 250)),
+                        .strong()
+                        .color(Color32::from_rgb(96, 165, 250)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.checkbox(&mut self.auto_refresh, "Auto 1.2s");
@@ -816,43 +863,47 @@ impl eframe::App for StudioApp {
                     });
                 });
 
-                let image_size = self
-                    .textures
-                    .get(&self.selected_port)
-                    .map(|texture| texture.size_vec2())
-                    .unwrap_or(Vec2::new(480.0, 480.0));
-                let (img_rect, resp) = egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let (rect, resp) =
-                            ui.allocate_exact_size(image_size, Sense::click_and_drag());
-                        ui.painter()
-                            .rect_filled(rect, 4.0, Color32::from_rgb(8, 12, 18));
-                        if let Some(tex) = self.textures.get(&self.selected_port) {
-                            ui.painter().image(
-                                tex.id(),
-                                rect,
-                                egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
-                        } else {
-                            ui.painter().text(
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "Connect to board to mirror & control LCD",
-                                egui::FontId::proportional(15.0),
-                                Color32::from_rgb(120, 136, 156),
-                            );
-                        }
-                        (rect, resp)
-                    })
-                    .inner;
+                // Fit the board's native LCD resolution cleanly inside the panel while preserving exact aspect ratio.
+                let avail_w = ui.available_width().max(200.0);
+                let avail_h = (ui.available_height() - 68.0).max(160.0);
+                let scale = (avail_w / native_size.x)
+                    .min(avail_h / native_size.y)
+                    .clamp(0.2, 2.0);
+                let display_size = Vec2::new(
+                    (native_size.x * scale).round(),
+                    (native_size.y * scale).round(),
+                );
 
-                // Native-pixel mapping keeps remote touch coordinates aligned with the LCD.
+                let (img_rect, resp) =
+                    ui.allocate_exact_size(display_size, Sense::click_and_drag());
+                ui.painter()
+                    .rect_filled(img_rect, 4.0, Color32::from_rgb(8, 12, 18));
+                if let Some(tex) = self.textures.get(&self.selected_port) {
+                    ui.painter().image(
+                        tex.id(),
+                        img_rect,
+                        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                } else {
+                    ui.painter().text(
+                        img_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Connect to board to mirror & control LCD",
+                        egui::FontId::proportional(15.0),
+                        Color32::from_rgb(120, 136, 156),
+                    );
+                }
+
+                // Scale-aware mapping keeps remote touch coordinates 1:1 with native LCD pixels.
                 let map_pt = |p: Pos2| -> (i32, i32) {
                     (
-                        (p.x - img_rect.left()).floor().clamp(0.0, image_size.x - 1.0) as i32,
-                        (p.y - img_rect.top()).floor().clamp(0.0, image_size.y - 1.0) as i32,
+                        ((p.x - img_rect.left()) / scale)
+                            .floor()
+                            .clamp(0.0, native_size.x - 1.0) as i32,
+                        ((p.y - img_rect.top()) / scale)
+                            .floor()
+                            .clamp(0.0, native_size.y - 1.0) as i32,
                     )
                 };
 
@@ -860,7 +911,9 @@ impl eframe::App for StudioApp {
                     self.drag_start = resp.interact_pointer_pos();
                 }
                 if resp.drag_stopped() {
-                    if let (Some(p0), Some(p1)) = (self.drag_start.take(), resp.interact_pointer_pos()) {
+                    if let (Some(p0), Some(p1)) =
+                        (self.drag_start.take(), resp.interact_pointer_pos())
+                    {
                         let (x0, y0) = map_pt(p0);
                         let (x1, y1) = map_pt(p1);
                         if (x1 - x0).abs() < 12 && (y1 - y0).abs() < 12 {
@@ -880,12 +933,14 @@ impl eframe::App for StudioApp {
                 ui.horizontal_wrapped(|ui| {
                     for (lbl, scr) in [
                         ("Home", "apps"),
+                        ("Store", "store"),
                         ("System", "dashboard"),
                         ("Settings", "settings"),
-                        ("Maps", "maps"),
-                        ("Alarm", "alarm"),
-                        ("Time", "time"),
                         ("Wi-Fi", "wifi"),
+                        ("Bluetooth", "bluetooth"),
+                        ("Audio", "control"),
+                        ("Tasks", "tasks"),
+                        ("Switcher", "switcher"),
                         ("BT", "bluetooth"),
                     ] {
                         if ui.button(lbl).clicked() {
@@ -920,6 +975,7 @@ impl eframe::App for StudioApp {
                                     "waveshare-p4-7b",
                                     "guition-jc1060p470",
                                     "sunton-s3-8048s043",
+                                    "s3-box-3",
                                 ] {
                                     ui.selectable_value(&mut self.board, b.to_string(), b);
                                 }
@@ -1098,14 +1154,14 @@ fn detect_repo_root() -> PathBuf {
 
 fn apply_esp32_os_theme(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
-    let bg = Color32::from_rgb(12, 18, 26);         // #0C121A (esp32-os bg)
-    let chrome = Color32::from_rgb(17, 24, 34);     // #111822 (esp32-os chrome)
-    let surface = Color32::from_rgb(22, 31, 43);    // #161F2B (esp32-os surface)
+    let bg = Color32::from_rgb(12, 18, 26); // #0C121A (esp32-os bg)
+    let chrome = Color32::from_rgb(17, 24, 34); // #111822 (esp32-os chrome)
+    let surface = Color32::from_rgb(22, 31, 43); // #161F2B (esp32-os surface)
     let surface_hi = Color32::from_rgb(30, 42, 58); // #1E2A3A (esp32-os surface_hi)
-    let border = Color32::from_rgb(38, 53, 71);     // #263547 (esp32-os border)
-    let accent = Color32::from_rgb(45, 212, 191);   // #2DD4BF (esp32-os teal)
-    let accent_dark = Color32::from_rgb(14, 96, 89);// #0E6059
-    let text = Color32::from_rgb(230, 237, 243);    // #E6EDF3
+    let border = Color32::from_rgb(38, 53, 71); // #263547 (esp32-os border)
+    let accent = Color32::from_rgb(45, 212, 191); // #2DD4BF (esp32-os teal)
+    let accent_dark = Color32::from_rgb(14, 96, 89); // #0E6059
+    let text = Color32::from_rgb(230, 237, 243); // #E6EDF3
 
     v.panel_fill = bg;
     v.window_fill = chrome;

@@ -1,11 +1,17 @@
-STATE|tick=0
+STATE|swTicks=0
+STATE|swRun=0
+STATE|laps=0
+STATE|lastLapSec=0
+MEMO|swMin=swTicks/600
+MEMO|swSec=swTicks/10%60
+MEMO|swTenth=swTicks%10
 ICON|bell
-H|Clock|{tz}
+SCR|clock|Clock|
 COL|10|1|0
 COL|4|0|112|0|14|card|20
 TEXT|{date}|1|text|center
 TEXT|{clock}|2|accent|center|1
-TEXT|{tz} ({h24}) · {time_synced}|1|muted|center
+TEXT|{tz} ({h24}) - {time_synced}|1|muted|center
 END
 ROW|8|0|42
 BTN|UTC -1h|locale:tz-|secondary|1
@@ -13,9 +19,31 @@ BTN|12h / 24h|locale:24h|primary|1
 BTN|UTC +1h|locale:tz+|secondary|1
 END
 ROW|8|0|42
-BTN|-1 Day|locale:day-|secondary|1
 BTN|Sync Net|locale:sync|primary|1
-BTN|+1 Day|locale:day+|secondary|1
+BTN|Stopwatch|nav:stopwatch|secondary|1
+BTN|Alarm|sys:app:alarm|secondary|1
 END
 END
-TIMER|1000|set tick=tick+1
+ENDSCR
+SCR|stopwatch|Stopwatch|
+COL|10|1|0
+COL|4|0|112|0|14|card|20
+TEXT|{swRun?Running:Stopped}|1|text|center
+TEXT|{swMin}m {swSec}.{swTenth}s|2|accent|center|1
+TEXT|Laps: {laps} (Last: {lastLapSec}s)|1|muted|center
+END
+ROW|8|0|42
+IF|swRun
+BTN|Pause|ev1|secondary|1
+ELSE
+BTN|Start|ev1|primary|1
+ENDIF
+BTN|Lap|ev2|secondary|1
+BTN|Reset|ev3|danger|1
+END
+END
+ENDSCR
+TIMER|100|if swRun then set swTicks=swTicks+1
+ON|ev1|set swRun=!swRun
+ON|ev2|set laps=laps+1;set lastLapSec=swTicks/10;beep:1046:50
+ON|ev3|set swRun=0;set swTicks=0;set laps=0;set lastLapSec=0

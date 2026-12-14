@@ -1,7 +1,10 @@
 STATE|shots=0
 ICON|camera
 H|Camera|{shots} shots
-COL|8|1|0
+COL|6|1|0
+COL|8|0|32|0|8|card|12
+TEXT|{cam}|1|muted|center|1
+END
 VIEW|cam|1
 ROW|8|0|42
 BTN|Capture ({shots})|ev1|primary|1

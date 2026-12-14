@@ -15,6 +15,9 @@ export default function CameraApp() {
   return (
     <SafeAreaView title="Camera" subtitle="{shots} shots" icon="camera">
       <View style={styles.col}>
+        <View style={styles.hud}>
+          <Text style={styles.hudTxt}>{cam}</Text>
+        </View>
         <NativeView provider="cam" style={styles.viewfinder} />
         <View style={styles.actions}>
           <TouchableOpacity
@@ -46,7 +49,9 @@ export default function CameraApp() {
 }
 
 const styles = StyleSheet.create({
-  col: { flex: 1, gap: 8 },
+  col: { flex: 1, gap: 6 },
+  hud: { height: 32, padding: 8, backgroundColor: "card", borderRadius: 12 },
+  hudTxt: { color: "muted", textAlign: "center", flex: 1 },
   viewfinder: { flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 42 },
 });

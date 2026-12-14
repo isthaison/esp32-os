@@ -1,10 +1,15 @@
 //! Audio OS service (`beep:<freq>:<ms>`, `beep:vol:<pct>`, `beep:say:<text>`, `beep:wav:<file>`, `{volume}`, `{alarm_voice_src}`).
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use crate::kernel::{app_vm, config, storage};
 
 use super::OsService;
+
+static MIC_SAMPLED: AtomicBool = AtomicBool::new(false);
+static MIC_PEAK: AtomicU16 = AtomicU16::new(0);
+static MIC_RMS: AtomicU16 = AtomicU16::new(0);
 
 /// Check if `/sd/alarm.wav` is present on a mounted SD card (header probe only).
 fn has_sd_alarm_wav() -> bool {
@@ -131,6 +136,25 @@ impl OsService for AudioService {
                 }
                 true
             }
+            "mic_level" => {
+                if MIC_SAMPLED.load(Ordering::Relaxed) {
+                    let _ = write!(
+                        out,
+                        "Peak {} · RMS {}",
+                        MIC_PEAK.load(Ordering::Relaxed),
+                        MIC_RMS.load(Ordering::Relaxed)
+                    );
+                } else {
+                    let _ = out.write_str("Tap Mic Test");
+                }
+                true
+            }
+            "mic_pct" => {
+                let peak = MIC_PEAK.load(Ordering::Relaxed) as u32;
+                let pct = ((peak * 100) / 16_384).min(100);
+                let _ = write!(out, "{}%", pct);
+                true
+            }
             _ => false,
         }
     }
@@ -207,6 +231,38 @@ impl OsService for AudioService {
         if cmd == "alarm_voice" {
             speak_alarm_voice();
             return Some("Voice alarm played");
+        }
+        if cmd == "mic" {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                return match crate::drivers::audio::record_stats(350) {
+                    Ok(st) => {
+                        MIC_PEAK.store(st.peak.unsigned_abs(), Ordering::Relaxed);
+                        MIC_RMS.store(st.rms, Ordering::Relaxed);
+                        MIC_SAMPLED.store(true, Ordering::Relaxed);
+                        Some("Mic sampled")
+                    }
+                    Err(e) => Some(e),
+                };
+            }
+            #[cfg(not(feature = "drv-audio-es8311"))]
+            return Some("No audio driver");
+        }
+        if cmd == "echo" {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                return match crate::drivers::audio::echo(800) {
+                    Ok(st) => {
+                        MIC_PEAK.store(st.peak.unsigned_abs(), Ordering::Relaxed);
+                        MIC_RMS.store(st.rms, Ordering::Relaxed);
+                        MIC_SAMPLED.store(true, Ordering::Relaxed);
+                        Some("Mic echo played")
+                    }
+                    Err(e) => Some(e),
+                };
+            }
+            #[cfg(not(feature = "drv-audio-es8311"))]
+            return Some("No audio driver");
         }
         if let Some(vol_str) = cmd.strip_prefix("vol:") {
             if let Ok(v) = vol_str.parse::<u8>() {

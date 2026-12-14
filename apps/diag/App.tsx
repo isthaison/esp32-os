@@ -29,7 +29,7 @@ export default function DiagApp() {
         </View>
         <View style={styles.row}>
           <Text style={styles.lbl}>Audio / LED</Text>
-          <Text style={styles.val}>Vol {volume} · LED {led_state}</Text>
+          <Text style={styles.val}>Vol {volume} · Mic {mic_level} · LED {led_state}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.lbl}>Alarm / Clock</Text>
@@ -44,6 +44,9 @@ export default function DiagApp() {
             }}
           >
             <Text>Test Audio</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.testMic()}>
+            <Text>Test Mic</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.I2c.scan()}>
             <Text>Scan I2C</Text>

@@ -30,6 +30,7 @@ export default function VoiceLabApp() {
           <Text style={styles.heroText}>{text}</Text>
         </View>
         <ProgressBar label="Speaker Volume ({volume})" state="volume" max={100} />
+        <ProgressBar label="Mic: {mic_level}" state="mic_pct" max={100} />
         <TextInput
           label="Type Message to Speak"
           state="text"
@@ -69,6 +70,12 @@ export default function VoiceLabApp() {
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.beep(880, 140)}>
             <Text>Chime</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.testMic()}>
+            <Text>Mic Test</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Audio.echoTest()}>
+            <Text>Echo 1s</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

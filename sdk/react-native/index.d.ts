@@ -111,6 +111,8 @@ export declare const NativeModules: {
     playWav(file: string): void;
     playWavState(stateKey: string): void;
     playAlarmVoice(): void;
+    testMic(): void;
+    echoTest(): void;
     volumeUp(): void;
     volumeDown(): void;
     toggleMute(): void;
@@ -377,6 +379,8 @@ declare global {
   const gpio_summary: string;
   const gpio_reading: string;
   const gpio_adc_pct: string;
+  const mic_level: string;
+  const mic_pct: string;
   const i2c_count: string;
   const i2c_summary: string;
   const i2c_last: string;

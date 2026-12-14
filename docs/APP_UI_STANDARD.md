@@ -61,7 +61,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | Namespace | Template Variables | Actions |
 |---|---|---|
 | `cam` | `{cam}` | `VIEW\|cam`, `cam:capture`, `cam:filter`, `cam:zoom`, `cam:ev+`, `cam:ev-` |
-| `beep` | `{volume}`, `{alarm_voice_src}` | `beep:<freq>:<ms>`, `beep:say:<text>` (`Audio.speak`), `beep:say_state:<key>` (`Audio.speakState`), `beep:alarm_voice` (`Audio.playAlarmVoice`), `beep:wav:<sd_file>` (`Audio.playWav`), `beep:wav_state:<key>` (`Audio.playWavState`), `beep:vol:<pct>`, `beep:vol+`, `beep:vol-`, `beep:mute` |
+| `beep` | `{volume}`, `{alarm_voice_src}`, `{mic_level}`, `{mic_pct}` | `beep:<freq>:<ms>`, `beep:say:<text>` (`Audio.speak`), `beep:say_state:<key>` (`Audio.speakState`), `beep:alarm_voice` (`Audio.playAlarmVoice`), `beep:mic` (`Audio.testMic`), `beep:echo` (`Audio.echoTest`), `beep:wav:<sd_file>` (`Audio.playWav`), `beep:wav_state:<key>` (`Audio.playWavState`), `beep:vol:<pct>`, `beep:vol+`, `beep:vol-`, `beep:mute` |
 | `ble` | `{ble}`, `{ble_state}`, `{ble_devices}` | `ble:toggle`, `ble:scan`, `ble:adv` |
 | `display` | `{theme}`, `{accent}`, `{brightness}` | `display:theme`, `display:accent`, `display:accent:<teal\|blue\|violet\|green\|amber>`, `display:bright:<pct>`, `display:bright+`, `display:bright-` |
 | `fs` | `{fs_files}`, `{fs_free}`, `{int_storage}`, `{ext_storage}`, `{apps_count}` | `fs:save:<f>:<k>`, `fs:load:<f>:<k>`, `fs:sd_load:<f>:<k>` (`Fs.loadSd`), `fs:sd_import:<f>` (`Fs.importSd`), `fs:sd_install:<f>` (`Fs.installSd`), `fs:rm:<f>`, `fs:mount_sd` |

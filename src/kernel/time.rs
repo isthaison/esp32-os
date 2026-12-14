@@ -268,7 +268,7 @@ fn utc_epoch_secs() -> Option<u64> {
     Some(UTC_EPOCH_BASE.load(Ordering::Relaxed).saturating_add(elapsed))
 }
 
-fn utc_datetime() -> Option<DateTime> {
+pub fn utc_datetime() -> Option<DateTime> {
     let epoch = utc_epoch_secs()? as i64;
     let days = epoch.div_euclid(86_400);
     let rem = epoch.rem_euclid(86_400) as u64;

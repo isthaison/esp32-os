@@ -35,11 +35,20 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
     report_service("i2c0", "bus", "I2C0 400kHz", &i2c_res);
     if let Err(reason) = i2c_res {
         kprintln!("i2c0: init failed ({})", reason);
-    } else if board.display.is_none() {
-        let rtc_res = drivers::rtc_pcf85063::init(drivers::rtc_pcf85063::DEFAULT_ADDR);
-        if rtc_res.is_ok() {
-            report_service("rtc", "driver", "PCF85063 0x51", &rtc_res);
-            kprintln!("rtc: PCF85063 ready at 0x51");
+    } else if drivers::rtc_pcf85063::init(drivers::rtc_pcf85063::DEFAULT_ADDR).is_ok() {
+        report_service("rtc", "driver", "PCF85063 0x51", &Ok(()));
+        match drivers::rtc_pcf85063::read_datetime() {
+            Ok(dt) if dt.year >= 2024 => {
+                crate::kernel::time::set_utc_datetime(
+                    dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second,
+                );
+                kprintln!(
+                    "rtc: PCF85063 synced clock {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+                    dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
+                );
+            }
+            Ok(_) => kprintln!("rtc: PCF85063 ready at 0x51 (unset)"),
+            Err(e) => kprintln!("rtc: PCF85063 present at 0x51 ({})", e),
         }
     }
 

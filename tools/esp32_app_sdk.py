@@ -1031,6 +1031,8 @@ def _compile_js_stmt(
         "NativeModules.Audio.volumeDown()": "beep:vol-",
         "NativeModules.Audio.toggleMute()": "beep:mute",
         "NativeModules.Audio.playAlarmVoice()": "beep:alarm_voice",
+        "NativeModules.Audio.testMic()": "beep:mic",
+        "NativeModules.Audio.echoTest()": "beep:echo",
         "NativeModules.Fs.mountSd()": "fs:mount_sd",
         "NativeModules.Led.on()": "led:on",
         "NativeModules.Led.off()": "led:off",
@@ -3816,6 +3818,8 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.I2c.scan()}><Text>I2cScan</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.readReg("msg", 0)}><Text>I2cRd</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.writeReg(0x20, 1, 0xFF)}><Text>I2cWr</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Audio.testMic()}><Text>Mic</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Audio.echoTest()}><Text>Echo</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3837,6 +3841,8 @@ export default function FlowPipeApp() {
         "BTN|I2cScan|i2c:scan|primary|1",
         "BTN|I2cRd|i2c:read:msg:0|primary|1",
         "BTN|I2cWr|i2c:write:0x20:1:0xFF|primary|1",
+        "BTN|Mic|beep:mic|primary|1",
+        "BTN|Echo|beep:echo|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

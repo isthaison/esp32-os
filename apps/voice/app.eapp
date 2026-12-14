@@ -7,6 +7,7 @@ TEXT|Offline Formant Speech Engine (16 kHz)|1|muted|center
 TEXT|{text}|1|accent|center|1
 END
 BAR|Speaker Volume ({volume})|volume|100
+BAR|Mic: {mic_level}|mic_pct|100
 INP|Type Message to Speak|text|Enter Vietnamese or English text...
 ROW|6|0|40
 BTN|Xin Chao|beep:say:Xin chao! Toi la ESP32 OS.|secondary|1
@@ -24,5 +25,7 @@ BTN|Vol -10%|beep:vol-|secondary|1
 BTN|Vol +10%|beep:vol+|secondary|1
 BTN|Mute|beep:mute|secondary|1
 BTN|Chime|beep:880:140|secondary|1
+BTN|Mic Test|beep:mic|secondary|1
+BTN|Echo 1s|beep:echo|primary|1
 END
 END

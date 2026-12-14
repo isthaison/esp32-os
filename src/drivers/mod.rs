@@ -56,8 +56,6 @@ pub use camera::csi as cam_csi;
 pub use wireless::ble_c6 as ble;
 #[cfg(feature = "chip-esp32p4")]
 pub use wireless::c6_link;
-#[cfg(all(feature = "chip-esp32p4", feature = "c6-ota"))]
-pub use wireless::c6_ota;
 #[cfg(feature = "chip-esp32p4")]
 pub use wireless::wifi_c6 as wifi;
 #[cfg(feature = "drv-net-c6")]

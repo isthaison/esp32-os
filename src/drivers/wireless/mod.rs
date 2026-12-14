@@ -3,9 +3,6 @@
 #[cfg(feature = "chip-esp32p4")]
 pub mod c6_link;
 
-#[cfg(all(feature = "chip-esp32p4", feature = "c6-ota"))]
-pub mod c6_ota;
-
 #[cfg(feature = "chip-esp32p4")]
 pub mod wifi_c6;
 

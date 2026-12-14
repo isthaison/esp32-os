@@ -17,9 +17,6 @@ const MSG_TYPE_EVENT: u32 = 3;
 // ESP-Hosted-MCU RpcId (rpc_v2.proto enum values)
 const RPC_REQ_GET_MAC: u32 = 257;
 const RPC_REQ_WIFI_SET_MODE: u32 = 260;
-const RPC_REQ_OTA_BEGIN: u32 = 272;
-const RPC_REQ_OTA_WRITE: u32 = 273;
-const RPC_REQ_OTA_END: u32 = 274;
 const RPC_REQ_WIFI_SET_MAX_TX_POWER: u32 = 275;
 const RPC_REQ_WIFI_INIT: u32 = 278;
 const RPC_REQ_WIFI_START: u32 = 280;
@@ -36,13 +33,8 @@ const RPC_EVT_STA_SCAN_DONE: u32 = 774;
 const RPC_EVT_STA_CONNECTED: u32 = 775;
 const RPC_EVT_STA_DISCONNECTED: u32 = 776;
 const RPC_RESP_ID_OFFSET: u32 = 256;
-const OTA_CHUNK_SIZE: usize = 1400;
-const OTA_MAX_IMAGE_SIZE: usize = 1024 * 1024;
-const ESP_IMAGE_HEADER_LEN: usize = 24;
-const ESP32C6_CHIP_ID: u16 = 13;
 
 static RPC_UID: AtomicU32 = AtomicU32::new(1);
-static OTA_BUSY: AtomicBool = AtomicBool::new(false);
 // Non-interrupt-disabling exclusion lock for SDIO RPC transactions.
 // NEVER wrap blocking SDIO I/O in `Mutex::with` (which disables all interrupts
 // via `critical_section::with` and starves the MIPI-DSI VDMA block-done ISR!).
@@ -290,13 +282,7 @@ fn rpc_call(
     body_field: Option<(u32, &[u8])>,
     timeout_ms: u32,
 ) -> Result<(u32, Vec<u8>), &'static str> {
-    if OTA_BUSY.load(Ordering::Acquire) {
-        return Err("C6 OTA update in progress");
-    }
     let _guard = RpcGuard::acquire()?;
-    if OTA_BUSY.load(Ordering::Acquire) {
-        return Err("C6 OTA update in progress");
-    }
     rpc_call_locked(msg_id, body_field, timeout_ms)
 }
 
@@ -497,112 +483,6 @@ fn rpc_call_locked(
     Err("C6 response timeout")
 }
 
-fn check_ota_response(
-    response_id: u32,
-    expected_id: u32,
-    body: &[u8],
-    failure: &'static str,
-) -> Result<(), &'static str> {
-    if response_id != expected_id {
-        return Err("unexpected C6 OTA response ID");
-    }
-    let mut pos = 0usize;
-    while pos < body.len() {
-        let tag = pb_read_varint(body, &mut pos).ok_or("malformed C6 OTA response")?;
-        let field = (tag >> 3) as u32;
-        let wire = (tag & 7) as u32;
-        if field == 1 && wire == 0 {
-            let status = pb_read_varint(body, &mut pos)
-                .ok_or("malformed C6 OTA response")? as u32 as i32;
-            return if status == 0 { Ok(()) } else { Err(failure) };
-        }
-        pb_skip(body, &mut pos, wire).ok_or("malformed C6 OTA response")?;
-    }
-    Err("C6 OTA response did not contain a status")
-}
-
-/// Stream and activate an ESP32-C6 application image over the SDIO RPC link.
-/// The legacy ESP-Hosted OTA end command reboots the coprocessor automatically.
-pub fn ota_update<F>(image: &[u8], mut progress: F) -> Result<(), &'static str>
-where
-    F: FnMut(usize, usize),
-{
-    if !c6_link::is_ready() {
-        return Err("C6 SDIO link not ready");
-    }
-    if is_scanning() || crate::drivers::ble::is_scanning() {
-        return Err("stop Wi-Fi and BLE scans before C6 OTA");
-    }
-    if image.len() < ESP_IMAGE_HEADER_LEN
-        || image[0] != 0xE9
-        || u16::from_le_bytes([image[12], image[13]]) != ESP32C6_CHIP_ID
-    {
-        return Err("invalid ESP32-C6 firmware image");
-    }
-    if image.len() > OTA_MAX_IMAGE_SIZE {
-        return Err("ESP32-C6 firmware image exceeds the OTA partition size");
-    }
-    if OTA_BUSY
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return Err("C6 OTA update already in progress");
-    }
-
-    let mut ota_end_attempted = false;
-    let result = (|| -> Result<(), &'static str> {
-        let _guard = RpcGuard::acquire()?;
-        let (response_id, body) = rpc_call_locked(RPC_REQ_OTA_BEGIN, None, 5000)?;
-        check_ota_response(
-            response_id,
-            RPC_REQ_OTA_BEGIN + RPC_RESP_ID_OFFSET,
-            &body,
-            "C6 OTA begin rejected",
-        )?;
-
-        let mut written = 0usize;
-        while written < image.len() {
-            let end = (written + OTA_CHUNK_SIZE).min(image.len());
-            let mut write_req = Vec::with_capacity(end - written + 4);
-            pb_write_bytes(&mut write_req, 1, &image[written..end]);
-            let (response_id, body) = rpc_call_locked(
-                RPC_REQ_OTA_WRITE,
-                Some((RPC_REQ_OTA_WRITE, &write_req)),
-                3000,
-            )?;
-            check_ota_response(
-                response_id,
-                RPC_REQ_OTA_WRITE + RPC_RESP_ID_OFFSET,
-                &body,
-                "C6 OTA write rejected",
-            )?;
-            written = end;
-            progress(written, image.len());
-        }
-
-        ota_end_attempted = true;
-        let (response_id, body) = rpc_call_locked(RPC_REQ_OTA_END, None, 5000)?;
-        check_ota_response(
-            response_id,
-            RPC_REQ_OTA_END + RPC_RESP_ID_OFFSET,
-            &body,
-            "C6 OTA image validation failed",
-        )?;
-        Ok(())
-    })();
-
-    OTA_BUSY.store(false, Ordering::Release);
-    if result.is_ok() || ota_end_attempted {
-        on_c6_restart();
-        crate::drivers::ble::on_c6_restart();
-    }
-    result
-}
-
-pub(crate) fn ota_in_progress() -> bool {
-    OTA_BUSY.load(Ordering::Acquire)
-}
-
 /// Enable the ESP32-C6 Bluetooth/BLE controller via ESP-Hosted `Req_FeatureControl` (387).
 pub fn enable_bluetooth() -> Result<(), &'static str> {
     const RPC_REQ_FEATURE_CONTROL: u32 = 387;
@@ -777,7 +657,7 @@ pub fn set_max_tx_power(quarter_dbm: u32) -> Result<(), &'static str> {
 
 /// Drain any pending asynchronous ESP-Hosted Wi-Fi events (connected/disconnected/scan done).
 pub fn poll_events() {
-    if !c6_link::is_ready() || OTA_BUSY.load(Ordering::Acquire) {
+    if !c6_link::is_ready() {
         return;
     }
     let Ok(_guard) = RpcGuard::acquire() else {

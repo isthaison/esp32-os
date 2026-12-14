@@ -82,9 +82,6 @@ impl BleState {
 static STATE: Mutex<BleState> = Mutex::new(BleState::new());
 
 fn hci_cmd(opcode: u16, params: &[u8], timeout_ms: u32) -> Result<Vec<u8>, &'static str> {
-    if crate::drivers::wifi::ota_in_progress() {
-        return Err("C6 OTA update in progress");
-    }
     let mut pkt = Vec::with_capacity(3 + params.len());
     pkt.extend_from_slice(&opcode.to_le_bytes());
     pkt.push(params.len() as u8);
@@ -245,9 +242,6 @@ pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
         let steps = (ms / 10).max(1);
 
         for _ in 0..steps {
-            if crate::drivers::wifi::ota_in_progress() {
-                return Err("C6 OTA update in progress");
-            }
             loop {
                 match c6_link::pop_hci_rx()? {
                     Some(frame) if frame.if_type == c6_link::IF_HCI => {

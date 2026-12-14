@@ -38,7 +38,6 @@ build-jc1060p470 = "build --target riscv32imafc-unknown-none-elf --no-default-fe
 build-s3-8048s043 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-sunton-s3-8048s043"
 build-s3-lcd-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-7"
 build-crowpanel-s3-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-crowpanel-s3-7"
-build-p4-ota = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev,c6-ota"
 # Build, flash and monitor.
 flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
 flash-s3-lcd-4-3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-4-3"

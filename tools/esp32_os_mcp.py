@@ -55,14 +55,6 @@ BOARD_PROFILES: Dict[str, Dict[str, Any]] = {
         "partition_table": "partitions/p4-function-ev.csv",
         "min_chip_rev": "0.0",
     },
-    "p4-ota": {
-        "alias": "build-p4-ota",
-        "target": "riscv32imafc-unknown-none-elf",
-        "chip": "esp32p4",
-        "bootloader": "bootloader-p4-v01.bin",
-        "partition_table": "partitions/p4-function-ev.csv",
-        "min_chip_rev": "0.0",
-    },
     "p4-7b": {"alias": "build-p4-7b", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
     "p4-nano": {"alias": "build-p4-nano", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
     "jc1060p470": {"alias": "build-jc1060p470", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
@@ -530,7 +522,13 @@ class Esp32McpCore:
                 timeout=300,
             )
         else:
-            cmd = f"cargo {prof['alias']}{rel_flag}"
+            if prof["chip"] == "esp32s3":
+                cmd = (
+                    f"[ -f \"$HOME/export-esp.sh\" ] && . \"$HOME/export-esp.sh\"; "
+                    f"cargo +esp {prof['alias']}{rel_flag}"
+                )
+            else:
+                cmd = f"cargo {prof['alias']}{rel_flag}"
             res = subprocess.run(
                 ["bash", "-lc", cmd],
                 cwd=REPO_ROOT,

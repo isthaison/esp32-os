@@ -866,37 +866,7 @@ fn cmd_c6(args: &[&str]) {
             )),
             Err(e) => console::print_fmt(format_args!("c6: reset failed ({})\r\n", e)),
         },
-        "ota" => {
-            #[cfg(feature = "c6-ota")]
-            {
-                console::print_fmt(format_args!("c6: updating ESP-Hosted firmware...\r\n"));
-                console::flush();
-                let mut last_bucket = 0usize;
-                match crate::drivers::c6_ota::update(|written, total| {
-                    let bucket = written * 10 / total;
-                    if bucket > last_bucket {
-                        last_bucket = bucket;
-                        console::print_fmt(format_args!(
-                            "c6: OTA {}% ({}/{} bytes)\r\n",
-                            written * 100 / total,
-                            written,
-                            total
-                        ));
-                        console::flush();
-                    }
-                }) {
-                    Ok(()) => console::print_fmt(format_args!(
-                        "c6: OTA accepted; coprocessor will reboot in about 5 seconds\r\n"
-                    )),
-                    Err(e) => console::print_fmt(format_args!("c6: OTA failed ({})\r\n", e)),
-                }
-            }
-            #[cfg(not(feature = "c6-ota"))]
-            console::print_fmt(format_args!(
-                "c6: OTA image not embedded; build with 'bash tools/build-p4-ota.sh'\r\n"
-            ));
-        }
-        _ => console::print_fmt(format_args!("usage: c6 [status|reset|ota]\r\n")),
+        _ => console::print_fmt(format_args!("usage: c6 [status|reset]\r\n")),
     }
 }
 

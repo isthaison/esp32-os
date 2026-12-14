@@ -47,7 +47,7 @@ impl TxToken for C6TxToken {
     {
         let mut buf = vec![0u8; len];
         let res = f(&mut buf);
-        if c6_link::is_ready() && !wifi::ota_in_progress() {
+        if c6_link::is_ready() {
             if c6_link::send_frame(c6_link::IF_STA, 0, &buf).is_ok() {
                 NET.with(|n| n.tx_pkts = n.tx_pkts.wrapping_add(1));
             }
@@ -61,7 +61,7 @@ impl Device for C6StaPhy {
     type TxToken<'a> = C6TxToken where Self: 'a;
 
     fn receive(&mut self, _timestamp: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
-        if !c6_link::is_ready() || wifi::ota_in_progress() {
+        if !c6_link::is_ready() {
             return None;
         }
         c6_link::pop_sta_rx().map(|pkt| {
@@ -71,7 +71,7 @@ impl Device for C6StaPhy {
     }
 
     fn transmit(&mut self, _timestamp: Instant) -> Option<Self::TxToken<'_>> {
-        if c6_link::is_ready() && !wifi::ota_in_progress() {
+        if c6_link::is_ready() {
             Some(C6TxToken)
         } else {
             None

@@ -10,7 +10,6 @@ default-run = "esp32-os"
 [features]
 # Chip selection. Enable exactly one chip (board features do this for you).
 baremetal = []
-c6-ota = []
 chip-esp32s3 = [
     "baremetal",
     "dep:esp-backtrace",

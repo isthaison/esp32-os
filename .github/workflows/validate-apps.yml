@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "apps/**"
+      - "sdk/react-native/**"
       - "tools/esp32_app_sdk.py"
   push:
     branches: [main]
     paths:
       - "apps/**"
+      - "sdk/react-native/**"
       - "tools/esp32_app_sdk.py"
 
 jobs:
@@ -19,6 +21,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Typecheck all React Native App.tsx sources
+        run: npx -y -p typescript tsc -p apps/tsconfig.json
       - name: Run React Native TSX compiler unit tests
         run: python3 tools/esp32_app_sdk.py test
       - name: Compile all React-style App.tsx sources

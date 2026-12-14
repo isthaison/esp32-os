@@ -1,24 +1,30 @@
-STATE|acc=0
-STATE|step=1
-ICON|control
-H|Calculator|iOS Keypad
+STATE|cur=0
+STATE|prev=0
+STATE|op=""
+STATE|fresh=0
+ICON|calc
+H|Calculator|Standard
 COL|8|1|0
 COL|4|0|78|0|12|card|16
-TEXT|Step: {step}|1|muted|right
-TEXT|{acc}|2||right|1
+IF|op!=''
+TEXT|{prev} {op}|1|muted|right
+ELSE
+TEXT|Ready|1|muted|right
+ENDIF
+TEXT|{cur}|2||right|1
 END
 ROW|8|1|36
 COL|8|1|0|0|8|#A5A5A5|18|ev1
 TEXT|AC|2|black|center|1
 END
 COL|8|1|0|0|8|#A5A5A5|18|ev2
-TEXT|+/-|2|black|center|1
+TEXT|DEL|2|black|center|1
 END
 COL|8|1|0|0|8|#A5A5A5|18|ev3
-TEXT|/2|2|black|center|1
+TEXT|+/-|2|black|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev4
-TEXT|x2|2|white|center|1
+TEXT|/|2|white|center|1
 END
 END
 ROW|8|1|36
@@ -32,7 +38,7 @@ COL|8|1|0|0|8|#333333|18|ev7
 TEXT|9|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev8
-TEXT|- {step}|2|white|center|1
+TEXT|x|2|white|center|1
 END
 END
 ROW|8|1|36
@@ -46,7 +52,7 @@ COL|8|1|0|0|8|#333333|18|ev11
 TEXT|6|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev12
-TEXT|+ {step}|2|white|center|1
+TEXT|-|2|white|center|1
 END
 END
 ROW|8|1|36
@@ -60,7 +66,7 @@ COL|8|1|0|0|8|#333333|18|ev15
 TEXT|3|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev16
-TEXT|Step x10|2|white|center|1
+TEXT|+|2|white|center|1
 END
 END
 ROW|8|1|36
@@ -68,28 +74,29 @@ COL|8|2|0|0|8|#333333|18|ev17
 TEXT|0|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev18
-TEXT|Step 1|2|white|center|1
+TEXT|%|2|white|center|1
 END
-COL|8|1|0|0|8|#FF9500|18|toast:Result = {acc}
+COL|8|1|0|0|8|#FF9500|18|ev19
 TEXT|=|2|white|center|1
 END
 END
 END
-ON|ev1|set acc=0;set step=1;toast:Cleared
-ON|ev2|set acc=0-acc
-ON|ev3|set acc=acc/2
-ON|ev4|set acc=acc*2
-ON|ev5|set acc=acc*10+7
-ON|ev6|set acc=acc*10+8
-ON|ev7|set acc=acc*10+9
-ON|ev8|set acc=acc-step
-ON|ev9|set acc=acc*10+4
-ON|ev10|set acc=acc*10+5
-ON|ev11|set acc=acc*10+6
-ON|ev12|set acc=acc+step
-ON|ev13|set acc=acc*10+1
-ON|ev14|set acc=acc*10+2
-ON|ev15|set acc=acc*10+3
-ON|ev16|set step=step*10
-ON|ev17|set acc=acc*10
-ON|ev18|set step=1
+ON|ev1|set cur=0;set prev=0;set op="";set fresh=0
+ON|ev2|set cur=cur/10
+ON|ev3|set cur=0-cur
+ON|ev4|set prev=cur;set op="/";set fresh=1
+ON|ev5|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-7;if cur>=0 then set cur=cur*10+7
+ON|ev6|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-8;if cur>=0 then set cur=cur*10+8
+ON|ev7|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-9;if cur>=0 then set cur=cur*10+9
+ON|ev8|set prev=cur;set op="x";set fresh=1
+ON|ev9|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-4;if cur>=0 then set cur=cur*10+4
+ON|ev10|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-5;if cur>=0 then set cur=cur*10+5
+ON|ev11|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-6;if cur>=0 then set cur=cur*10+6
+ON|ev12|set prev=cur;set op="-";set fresh=1
+ON|ev13|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-1;if cur>=0 then set cur=cur*10+1
+ON|ev14|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-2;if cur>=0 then set cur=cur*10+2
+ON|ev15|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;if cur<0 then set cur=cur*10-3;if cur>=0 then set cur=cur*10+3
+ON|ev16|set prev=cur;set op="+";set fresh=1
+ON|ev17|if fresh==1 then set cur=0;if fresh==1 then set fresh=0;set cur=cur*10
+ON|ev18|set prev=cur;set op="%";set fresh=1
+ON|ev19|if op=="+" then set cur=prev+cur;if op=="-" then set cur=prev-cur;if op=="x" then set cur=prev*cur;if op=="/"&&cur==0 then toast:Cannot divide by 0;if op=="/"&&cur==0 then set cur=0;if op=="/"&&cur!=0 then set cur=prev/cur;if op=="%"&&cur==0 then toast:Cannot mod by 0;if op=="%"&&cur==0 then set cur=0;if op=="%"&&cur!=0 then set cur=prev%cur;set op="";set prev=0;set fresh=1;beep:880:35

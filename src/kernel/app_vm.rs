@@ -675,27 +675,84 @@ pub fn eval_expr(expr: &str) -> i32 {
 }
 
 fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
-    if depth > 4 {
+    if depth > 8 {
         return 0;
     }
-    let e = expr.trim();
-    if let Some(inner) = e.strip_prefix('!') {
-        return if eval_atom_depth(inner, depth) == 0 { 1 } else { 0 };
+    let mut e = expr.trim();
+    if e.is_empty() {
+        return 0;
     }
-    // Check binary operators (skip index 0 so negative numbers like -5 parse as atoms)
-    for (op_ch, op_fn) in [
-        ('+', (|a: i32, b: i32| a.saturating_add(b)) as fn(i32, i32) -> i32),
-        ('-', |a, b| a.saturating_sub(b)),
-        ('*', |a, b| a.saturating_mul(b)),
-        ('/', |a, b| if b == 0 { 0 } else { a / b }),
-        ('%', |a, b| if b == 0 { 0 } else { a % b }),
-    ] {
-        if let Some(pos) = e[1..].find(op_ch) {
-            let idx = pos + 1;
-            let lhs = eval_atom_depth(&e[..idx], depth);
-            let rhs = eval_atom_depth(&e[idx + 1..], depth);
-            return op_fn(lhs, rhs);
+    // Strip matching outer parentheses: `(a+b)` -> `a+b`
+    if e.starts_with('(') && e.ends_with(')') && e.len() >= 2 {
+        let mut pdepth = 0i32;
+        let mut wraps_all = true;
+        for (i, b) in e.bytes().enumerate() {
+            if b == b'(' {
+                pdepth += 1;
+            } else if b == b')' {
+                pdepth -= 1;
+                if pdepth == 0 && i + 1 < e.len() {
+                    wraps_all = false;
+                    break;
+                }
+            }
         }
+        if wraps_all && pdepth == 0 {
+            e = e[1..e.len() - 1].trim();
+        }
+    }
+    // Pass 1: lowest-precedence `+` / `-` scanned right-to-left for left-associativity
+    let bytes = e.as_bytes();
+    let mut pdepth = 0i32;
+    let mut i = bytes.len();
+    while i > 0 {
+        i -= 1;
+        let b = bytes[i];
+        if b == b')' {
+            pdepth += 1;
+            continue;
+        }
+        if b == b'(' {
+            pdepth -= 1;
+            continue;
+        }
+        if pdepth == 0 && i > 0 && (b == b'+' || b == b'-') {
+            // Skip unary sign immediately following another operator (e.g. `2*-5`)
+            let prev = bytes[..i].iter().rev().find(|c| !c.is_ascii_whitespace()).copied();
+            if matches!(prev, None | Some(b'+') | Some(b'-') | Some(b'*') | Some(b'/') | Some(b'%') | Some(b'(')) {
+                continue;
+            }
+            let lhs = eval_expr_depth(&e[..i], depth + 1);
+            let rhs = eval_expr_depth(&e[i + 1..], depth + 1);
+            return if b == b'+' { lhs.saturating_add(rhs) } else { lhs.saturating_sub(rhs) };
+        }
+    }
+    // Pass 2: higher-precedence `*` / `/` / `%` scanned right-to-left for left-associativity
+    pdepth = 0;
+    i = bytes.len();
+    while i > 0 {
+        i -= 1;
+        let b = bytes[i];
+        if b == b')' {
+            pdepth += 1;
+            continue;
+        }
+        if b == b'(' {
+            pdepth -= 1;
+            continue;
+        }
+        if pdepth == 0 && i > 0 && (b == b'*' || b == b'/' || b == b'%') {
+            let lhs = eval_expr_depth(&e[..i], depth + 1);
+            let rhs = eval_expr_depth(&e[i + 1..], depth + 1);
+            return match b {
+                b'*' => lhs.saturating_mul(rhs),
+                b'/' => if rhs == 0 { 0 } else { lhs / rhs },
+                _ => if rhs == 0 { 0 } else { lhs % rhs },
+            };
+        }
+    }
+    if let Some(inner) = e.strip_prefix('!') {
+        return if eval_expr_depth(inner, depth + 1) == 0 { 1 } else { 0 };
     }
     eval_atom_depth(e, depth)
 }

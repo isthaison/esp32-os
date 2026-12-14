@@ -5,6 +5,6 @@
   "author": "esp32-os",
   "category": "utility",
   "color": "0x24BE",
-  "description": "Flexbox step calculator with Mini-VM handlers",
+  "description": "Standard iOS keypad calculator (+, -, x, /, %, DEL, chaining)",
   "entry": "calc/app.eapp"
 }

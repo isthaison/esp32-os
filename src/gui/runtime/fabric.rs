@@ -1255,6 +1255,40 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No files in /home", 1, theme::text_dim());
             }
         }
+        "sd_files" => {
+            let sd = crate::drivers::sdcard::info();
+            if !sd.mounted {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No SD Card — tap Refresh SD", 1, theme::text_dim());
+                return;
+            }
+            let (files, count) = crate::drivers::sdcard::list();
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "SD Card (/sd) is empty", 1, theme::text_dim());
+                return;
+            }
+            for (i, entry) in files[..count.min(max_rows)].iter().flatten().enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut meta = FmtBuf::<16>::new();
+                if entry.is_dir {
+                    let _ = meta.write_str("<DIR>");
+                } else if entry.size >= 1024 {
+                    let _ = write!(meta, "{} KiB", entry.size / 1024);
+                } else {
+                    let _ = write!(meta, "{} B", entry.size);
+                }
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(entry.name_str(), max_ch),
+                    meta.as_str(),
+                    if entry.is_dir { theme::BLUE } else { theme::GREEN },
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
         _ => {}
     }
 }
@@ -1279,7 +1313,7 @@ fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_k
             #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
             if idx < count && !target_key.is_empty() {
                 app_vm::set_str(target_key, aps[idx].ssid_str());
-                show_toast("Selected Wi-Fi AP");
+                show_toast("AP selected - tap Password");
                 mark_dirty();
             }
         }
@@ -1312,8 +1346,20 @@ fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_k
             if let Some(entry) = files.iter().flatten().nth(idx) {
                 if !target_key.is_empty() {
                     app_vm::set_str(target_key, entry.name_str());
-                    show_toast("Selected file");
+                    show_toast("Selected internal file");
                     mark_dirty();
+                }
+            }
+        }
+        "sd_files" => {
+            let (files, count) = crate::drivers::sdcard::list();
+            if idx < count {
+                if let Some(entry) = files[idx] {
+                    if !target_key.is_empty() {
+                        app_vm::set_str(target_key, entry.name_str());
+                        show_toast("Selected SD file");
+                        mark_dirty();
+                    }
                 }
             }
         }

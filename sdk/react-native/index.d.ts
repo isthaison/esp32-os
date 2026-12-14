@@ -66,6 +66,7 @@ export declare const NativeModules: {
     save(filename: string, stateKey: string): void;
     load(filename: string, stateKey: string): void;
     remove(filename: string): void;
+    mountSd(): void;
   };
   Ble: {
     toggle(): void;
@@ -195,7 +196,7 @@ export declare function AppGrid(props?: { flex?: number }): any;
 export declare function RecentList(props?: { flex?: number }): any;
 
 export declare function List(props: {
-  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed" | "fs_files";
+  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed" | "fs_files" | "sd_files";
   onSelect?: string;
   flex?: number;
 }): any;

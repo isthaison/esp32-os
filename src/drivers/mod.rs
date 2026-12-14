@@ -18,6 +18,7 @@ pub mod bus;
 pub mod camera;
 pub mod display;
 pub mod io;
+pub mod storage;
 pub mod touch;
 pub mod wireless;
 
@@ -78,6 +79,7 @@ pub use io::console;
 pub use io::led;
 pub use io::power;
 pub use io::rtc_pcf85063;
+pub use storage::sdcard;
 #[cfg(feature = "drv-tca9554")]
 pub use io::tca9554;
 #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]

@@ -14,6 +14,9 @@ import {
 export default function App() {
   const [file, setFile] = useState("");
 
+  const onMountSd = () => {
+    NativeModules.Fs.mountSd();
+  };
   const onDelete = () => {
     NativeModules.Fs.remove("file");
   };
@@ -23,15 +26,19 @@ export default function App() {
 
   return (
     <Screen title="Files" icon="search">
-      <StatRow label1="Storage" value1="{fs_files}" label2="Free" value2="{fs_free}" />
+      <StatRow label1="On My ESP32" value1="{int_storage}" label2="SD Card" value2="{ext_storage}" />
       <List source="fs_files" onSelect="file" />
-      <TextInput label="Selected File" state="file" placeholder="Tap file above or type name" />
+      <List source="sd_files" onSelect="file" />
+      <TextInput label="Selected File" state="file" placeholder="Tap internal or SD file" />
       <View style={styles.row}>
-        <TouchableOpacity variant="primary" onPress={openNotes}>
-          <Text>Open Notes</Text>
+        <TouchableOpacity variant="primary" onPress={onMountSd}>
+          <Text>Refresh SD</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={openNotes}>
+          <Text>Notes</Text>
         </TouchableOpacity>
         <TouchableOpacity variant="danger" onPress={onDelete}>
-          <Text>Delete File</Text>
+          <Text>Delete</Text>
         </TouchableOpacity>
       </View>
     </Screen>

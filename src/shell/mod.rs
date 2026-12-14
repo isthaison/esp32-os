@@ -368,7 +368,7 @@ fn cmd_df() {
         "FILESYSTEM", "SIZE", "USED", "AVAIL", "FILES", "MOUNT"
     ));
     console::print_fmt(format_args!(
-        "{:<12} {:>6}B {:>6}B {:>6}B {:>2}/{:<5} /home ({:#X})\r\n",
+        "{:<12} {:>6}B {:>6}B {:>6}B {:>2}/{:<5} /home [Internal] ({:#X})\r\n",
         "espfs",
         total_bytes,
         bytes,
@@ -377,6 +377,24 @@ fn cmd_df() {
         crate::kernel::storage::MAX_FILES,
         offset
     ));
+    let sd = crate::drivers::sdcard::info();
+    if sd.mounted {
+        console::print_fmt(format_args!(
+            "{:<12} {:>5}MB {:>7} {:>7} {:>2}       /sd   [External] ({}, {})\r\n",
+            "sdcard",
+            sd.capacity_mib,
+            "-",
+            "-",
+            sd.file_count,
+            sd.fs_kind,
+            sd.label_str()
+        ));
+    } else {
+        console::print_fmt(format_args!(
+            "{:<12} {:>7} {:>7} {:>7} {:<8} /sd   [External] (not mounted)\r\n",
+            "sdcard", "-", "-", "-", "-"
+        ));
+    }
     console::print_fmt(format_args!(
         "{:<12} {:>6}B {:>6}B {:>6}B {:<8} /etc/config (0xE000)\r\n",
         "nvs-cfg",

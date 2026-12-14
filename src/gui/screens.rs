@@ -127,34 +127,34 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
     let wifi_connected = false;
 
-    // Center: Dynamic Island status pill showing live active React Native app
+    // Center: iPhone Dynamic Island (true black pill with subtle rim)
     let island_w = if width >= 640 {
-        180
+        186
     } else if width >= 400 {
-        126
+        130
     } else {
-        86
+        88
     };
-    let ih = if bar_h >= 30 { 22 } else { 16 };
+    let ih = if bar_h >= 30 { 24 } else { 18 };
     let ix = (width - island_w) / 2;
     let iy = (bar_h - ih) / 2;
-    canvas.round_rect(ix, iy, island_w, ih, ih / 2, theme::surface());
-    canvas.round_rect_stroke(ix, iy, island_w, ih, ih / 2, theme::border());
+    canvas.round_rect(ix, iy, island_w, ih, ih / 2, theme::rgb(0, 0, 0));
+    canvas.round_rect_stroke(ix, iy, island_w, ih, ih / 2, theme::rgb(52, 52, 56));
 
-    let dot_col = if wifi_connected { theme::GREEN } else { theme::accent() };
-    canvas.round_rect(ix + 8, iy + (ih - 6) / 2, 6, 6, 3, dot_col);
+    let dot_col = if wifi_connected { theme::GREEN } else { theme::BLUE };
+    canvas.round_rect(ix + 9, iy + (ih - 6) / 2, 6, 6, 3, dot_col);
     let text_y = iy + (ih - 8) / 2;
     let (aid_buf, aid_len) = crate::kernel::pkg::active_id();
     let active_name = core::str::from_utf8(&aid_buf[..aid_len])
         .ok()
         .filter(|s| !s.is_empty() && *s != "launcher")
-        .unwrap_or("esp32-os");
+        .unwrap_or("iPhoneOS");
     if width >= 640 {
         let mut lbl = FmtBuf::<28>::new();
         let _ = write!(lbl, "{} | {}", active_name, BOARD.short_name);
-        canvas.text_center(width / 2 + 4, text_y, lbl.as_str(), 1, theme::text());
+        canvas.text_center(width / 2 + 4, text_y, lbl.as_str(), 1, theme::rgb(255, 255, 255));
     } else {
-        canvas.text_center(width / 2 + 4, text_y, active_name, 1, theme::text());
+        canvas.text_center(width / 2 + 4, text_y, active_name, 1, theme::rgb(255, 255, 255));
     }
 
     let wifi_col = if wifi_connected {
@@ -224,9 +224,14 @@ fn footer(canvas: &mut Canvas, _frame: &Frame) {
     let y = canvas.height() - FOOTER;
     canvas.fill_rect(0, y, width, FOOTER, theme::bg());
 
-    // Minimal iOS / HyperOS Home Indicator pill centered at bottom
-    let pill_w = (width / 3).clamp(96, 150);
-    canvas.round_rect((width - pill_w) / 2, y + 10, pill_w, 5, 2, theme::text_dim());
+    // Minimal iPhone Home Indicator pill centered at bottom
+    let pill_w = (width / 3).clamp(108, 160);
+    let pill_col = if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(60, 60, 67)
+    } else {
+        theme::rgb(235, 235, 245)
+    };
+    canvas.round_rect((width - pill_w) / 2, y + 10, pill_w, 5, 2, pill_col);
 }
 
 pub struct ShadeLayout {

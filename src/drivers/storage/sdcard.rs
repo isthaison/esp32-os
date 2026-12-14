@@ -1,0 +1,527 @@
+//! Bare-metal MicroSD card driver (SPI mode + FAT32 root directory reader).
+//!
+//! Works across both ESP32-P4 (Slot 0 pins: CLK=43, CMD/MOSI=44, D0/MISO=39,
+//! D3/CS=42 with internal LDO4 3.3V) and ESP32-S3 boards without conflicting
+//! with the ESP32-C6 SDIO Slot 1 controller.
+
+use esp_hal::delay::Delay;
+use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
+
+use crate::kernel::sync::Mutex;
+
+pub const MAX_SD_FILES: usize = 16;
+
+#[derive(Clone, Copy)]
+pub struct SdCardProfile {
+    pub sck: u8,
+    pub mosi: u8,
+    pub miso: u8,
+    pub cs: u8,
+    pub ldo4_3v3: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct SdFile {
+    pub name: [u8; 32],
+    pub name_len: usize,
+    pub size: u32,
+    pub is_dir: bool,
+}
+
+impl SdFile {
+    pub const fn empty() -> Self {
+        Self {
+            name: [0; 32],
+            name_len: 0,
+            size: 0,
+            is_dir: false,
+        }
+    }
+
+    pub fn name_str(&self) -> &str {
+        core::str::from_utf8(&self.name[..self.name_len.min(self.name.len())]).unwrap_or("")
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct SdInfo {
+    pub mounted: bool,
+    pub sdhc: bool,
+    pub capacity_mib: u32,
+    pub label: [u8; 11],
+    pub label_len: usize,
+    pub file_count: usize,
+    pub fs_kind: &'static str,
+}
+
+impl SdInfo {
+    pub const fn unmounted() -> Self {
+        Self {
+            mounted: false,
+            sdhc: false,
+            capacity_mib: 0,
+            label: [0; 11],
+            label_len: 0,
+            file_count: 0,
+            fs_kind: "None",
+        }
+    }
+
+    pub fn label_str(&self) -> &str {
+        core::str::from_utf8(&self.label[..self.label_len.min(self.label.len())]).unwrap_or("SDCARD")
+    }
+}
+
+struct SdState {
+    profile: Option<SdCardProfile>,
+    info: SdInfo,
+    files: [Option<SdFile>; MAX_SD_FILES],
+}
+
+impl SdState {
+    const fn new() -> Self {
+        Self {
+            profile: None,
+            info: SdInfo::unmounted(),
+            files: [None; MAX_SD_FILES],
+        }
+    }
+}
+
+static SD: Mutex<SdState> = Mutex::new(SdState::new());
+
+struct SoftSpi {
+    sck: Output<'static>,
+    mosi: Output<'static>,
+    miso: Input<'static>,
+    cs: Output<'static>,
+    slow: bool,
+    delay: Delay,
+}
+
+impl SoftSpi {
+    fn new(p: SdCardProfile) -> Self {
+        let sck = Output::new(unsafe { AnyPin::steal(p.sck) }, Level::Low, OutputConfig::default());
+        let mosi = Output::new(unsafe { AnyPin::steal(p.mosi) }, Level::High, OutputConfig::default());
+        let miso = Input::new(
+            unsafe { AnyPin::steal(p.miso) },
+            InputConfig::default().with_pull(Pull::Up),
+        );
+        let cs = Output::new(unsafe { AnyPin::steal(p.cs) }, Level::High, OutputConfig::default());
+        Self {
+            sck,
+            mosi,
+            miso,
+            cs,
+            slow: true,
+            delay: Delay::new(),
+        }
+    }
+
+    #[inline(always)]
+    fn xfer(&mut self, tx: u8) -> u8 {
+        let mut rx = 0u8;
+        for bit in (0..8).rev() {
+            if (tx & (1 << bit)) != 0 {
+                self.mosi.set_high();
+            } else {
+                self.mosi.set_low();
+            }
+            if self.slow {
+                self.delay.delay_micros(2);
+            }
+            self.sck.set_high();
+            if self.miso.is_high() {
+                rx |= 1 << bit;
+            }
+            if self.slow {
+                self.delay.delay_micros(2);
+            }
+            self.sck.set_low();
+        }
+        rx
+    }
+
+    fn select(&mut self) {
+        self.cs.set_low();
+        let _ = self.xfer(0xFF);
+    }
+
+    fn deselect(&mut self) {
+        self.cs.set_high();
+        let _ = self.xfer(0xFF);
+    }
+
+    fn send_cmd(&mut self, cmd: u8, arg: u32, crc: u8) -> u8 {
+        self.deselect();
+        self.select();
+        let _ = self.xfer(0x40 | (cmd & 0x3F));
+        let _ = self.xfer((arg >> 24) as u8);
+        let _ = self.xfer((arg >> 16) as u8);
+        let _ = self.xfer((arg >> 8) as u8);
+        let _ = self.xfer(arg as u8);
+        let _ = self.xfer(crc);
+        for _ in 0..16 {
+            let r = self.xfer(0xFF);
+            if (r & 0x80) == 0 {
+                return r;
+            }
+        }
+        0xFF
+    }
+
+    fn read_data_block(&mut self, buf: &mut [u8]) -> Result<(), &'static str> {
+        let mut token = 0xFF;
+        for _ in 0..10_000 {
+            token = self.xfer(0xFF);
+            if token != 0xFF {
+                break;
+            }
+        }
+        if token != 0xFE {
+            return Err("SD data token timeout");
+        }
+        for b in buf.iter_mut() {
+            *b = self.xfer(0xFF);
+        }
+        // Discard 16-bit CRC
+        let _ = self.xfer(0xFF);
+        let _ = self.xfer(0xFF);
+        Ok(())
+    }
+
+    fn read_sector(&mut self, lba: u32, sdhc: bool, buf: &mut [u8; 512]) -> Result<(), &'static str> {
+        let addr = if sdhc { lba } else { lba.saturating_mul(512) };
+        let r = self.send_cmd(17, addr, 0xFF);
+        if r != 0x00 {
+            self.deselect();
+            return Err("SD CMD17 failed");
+        }
+        let res = self.read_data_block(buf);
+        self.deselect();
+        res
+    }
+}
+
+#[cfg(feature = "chip-esp32p4")]
+fn enable_p4_ldo4_3v3() {
+    use esp_hal::peripherals::PMU;
+    let pmu = PMU::regs();
+    pmu.ext_ldo_p1_0p3a().modify(|_, w| unsafe {
+        w._0p3a_xpd_1()
+            .set_bit()
+            ._0p3a_force_tieh_sel_1()
+            .set_bit()
+            ._0p3a_tieh_sel_1()
+            .bits(3)
+            ._0p3a_tieh_1()
+            .set_bit()
+    });
+}
+
+fn parse_csd_capacity_mib(csd: &[u8; 16]) -> u32 {
+    let csd_ver = (csd[0] >> 6) & 0x03;
+    if csd_ver == 1 {
+        // CSD Version 2.0 (SDHC / SDXC): capacity = (C_SIZE + 1) * 512 KiB
+        let c_size = (((csd[7] & 0x3F) as u32) << 16) | ((csd[8] as u32) << 8) | (csd[9] as u32);
+        (c_size + 1) / 2
+    } else {
+        // CSD Version 1.0 (SDSC)
+        let read_bl_len = (csd[5] & 0x0F) as u32;
+        let c_size = (((csd[6] & 0x03) as u32) << 10)
+            | ((csd[7] as u32) << 2)
+            | (((csd[8] >> 6) & 0x03) as u32);
+        let c_size_mult = (((csd[9] & 0x03) as u32) << 1) | (((csd[10] >> 7) & 0x01) as u32);
+        let blocks = (c_size + 1) << (c_size_mult + 2);
+        let bytes_kib = (blocks << read_bl_len) >> 10;
+        bytes_kib / 1024
+    }
+}
+
+fn parse_83_name(raw: &[u8]) -> ([u8; 32], usize) {
+    let mut out = [0u8; 32];
+    let mut len = 0usize;
+    let mut base_end = 8;
+    while base_end > 0 && raw[base_end - 1] == b' ' {
+        base_end -= 1;
+    }
+    for &b in &raw[..base_end] {
+        if len < out.len() {
+            out[len] = b;
+            len += 1;
+        }
+    }
+    let mut ext_end = 3;
+    while ext_end > 0 && raw[8 + ext_end - 1] == b' ' {
+        ext_end -= 1;
+    }
+    if ext_end > 0 && len < out.len() {
+        out[len] = b'.';
+        len += 1;
+        for &b in &raw[8..8 + ext_end] {
+            if len < out.len() {
+                out[len] = b;
+                len += 1;
+            }
+        }
+    }
+    (out, len)
+}
+
+fn parse_fat_root(
+    spi: &mut SoftSpi,
+    sdhc: bool,
+    info: &mut SdInfo,
+    files: &mut [Option<SdFile>; MAX_SD_FILES],
+) {
+    let mut sec = [0u8; 512];
+    if spi.read_sector(0, sdhc, &mut sec).is_err() {
+        return;
+    }
+    if sec[510] != 0x55 || sec[511] != 0xAA {
+        info.fs_kind = "RAW";
+        return;
+    }
+
+    // Check if Sector 0 is MBR (partition entry 0) or direct VBR (BPB)
+    let mut part_lba = 0u32;
+    let is_vbr = (&sec[54..57] == b"FAT") || (&sec[82..87] == b"FAT32");
+    if !is_vbr {
+        for p in 0..4 {
+            let off = 446 + p * 16;
+            let ptype = sec[off + 4];
+            if matches!(ptype, 0x0B | 0x0C | 0x06 | 0x0E) {
+                part_lba = u32::from_le_bytes([
+                    sec[off + 8],
+                    sec[off + 9],
+                    sec[off + 10],
+                    sec[off + 11],
+                ]);
+                break;
+            }
+        }
+        if part_lba == 0 || spi.read_sector(part_lba, sdhc, &mut sec).is_err() {
+            info.fs_kind = "MBR";
+            return;
+        }
+    }
+
+    let bytes_per_sec = u16::from_le_bytes([sec[11], sec[12]]) as u32;
+    let sec_per_clus = sec[13] as u32;
+    let rsvd_secs = u16::from_le_bytes([sec[14], sec[15]]) as u32;
+    let num_fats = sec[16] as u32;
+    let root_ent_cnt = u16::from_le_bytes([sec[17], sec[18]]) as u32;
+    let fat_sz16 = u16::from_le_bytes([sec[22], sec[23]]) as u32;
+    let fat_sz32 = u32::from_le_bytes([sec[36], sec[37], sec[38], sec[39]]);
+
+    if bytes_per_sec != 512 || sec_per_clus == 0 || num_fats == 0 {
+        info.fs_kind = "Unknown";
+        return;
+    }
+
+    let (root_lba, is_fat32) = if fat_sz16 == 0 && fat_sz32 > 0 {
+        let root_clus = u32::from_le_bytes([sec[44], sec[45], sec[46], sec[47]]);
+        let first_data = part_lba + rsvd_secs + num_fats * fat_sz32;
+        let lba = first_data + root_clus.saturating_sub(2) * sec_per_clus;
+        info.fs_kind = "FAT32";
+        // Copy FAT32 volume label at offset 71..82
+        let mut llen = 11;
+        while llen > 0 && sec[71 + llen - 1] == b' ' {
+            llen -= 1;
+        }
+        info.label[..llen].copy_from_slice(&sec[71..71 + llen]);
+        info.label_len = llen;
+        (lba, true)
+    } else if fat_sz16 > 0 && root_ent_cnt > 0 {
+        let lba = part_lba + rsvd_secs + num_fats * fat_sz16;
+        info.fs_kind = "FAT16";
+        let mut llen = 11;
+        while llen > 0 && sec[43 + llen - 1] == b' ' {
+            llen -= 1;
+        }
+        info.label[..llen].copy_from_slice(&sec[43..43 + llen]);
+        info.label_len = llen;
+        (lba, false)
+    } else {
+        info.fs_kind = "Other";
+        return;
+    };
+
+    let _ = is_fat32;
+    let mut count = 0usize;
+    let scan_secs = sec_per_clus.min(4);
+    for s_off in 0..scan_secs {
+        if count >= MAX_SD_FILES {
+            break;
+        }
+        if spi.read_sector(root_lba + s_off, sdhc, &mut sec).is_err() {
+            break;
+        }
+        for e in 0..16 {
+            let off = e * 32;
+            let first = sec[off];
+            if first == 0x00 {
+                info.file_count = count;
+                return;
+            }
+            if first == 0xE5 {
+                continue;
+            }
+            let attr = sec[off + 11];
+            // Skip LFN (0x0F), volume label (0x08), hidden/system
+            if (attr & 0x0F) == 0x0F || (attr & 0x08) != 0 || (attr & 0x06) != 0 {
+                continue;
+            }
+            let (name, name_len) = parse_83_name(&sec[off..off + 11]);
+            if name_len == 0 {
+                continue;
+            }
+            let size = u32::from_le_bytes([
+                sec[off + 28],
+                sec[off + 29],
+                sec[off + 30],
+                sec[off + 31],
+            ]);
+            files[count] = Some(SdFile {
+                name,
+                name_len,
+                size,
+                is_dir: (attr & 0x10) != 0,
+            });
+            count += 1;
+            if count >= MAX_SD_FILES {
+                break;
+            }
+        }
+    }
+    info.file_count = count;
+}
+
+/// Probe and mount the external MicroSD card.
+pub fn init(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
+    SD.with(|st| st.profile = Some(profile));
+    probe_and_mount(profile)
+}
+
+/// Re-probe and remount the external MicroSD card using the board's saved profile.
+pub fn remount() -> Result<SdInfo, &'static str> {
+    let profile = SD.with(|st| st.profile).ok_or("No SD card slot configured")?;
+    probe_and_mount(profile)
+}
+
+fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
+    let delay = Delay::new();
+    delay.delay_millis(10);
+
+    let mut spi = SoftSpi::new(profile);
+    // >= 80 dummy clocks with CS high to enter SPI mode
+    spi.cs.set_high();
+    for _ in 0..12 {
+        let _ = spi.xfer(0xFF);
+    }
+
+    // CMD0: GO_IDLE_STATE
+    let mut r1 = 0xFF;
+    for _ in 0..8 {
+        r1 = spi.send_cmd(0, 0, 0x95);
+        if r1 == 0x01 {
+            break;
+        }
+        delay.delay_millis(5);
+    }
+    if r1 != 0x01 {
+        spi.deselect();
+        SD.with(|st| {
+            st.info = SdInfo::unmounted();
+            st.files = [None; MAX_SD_FILES];
+        });
+        return Err("No SD card detected");
+    }
+
+    // CMD8: SEND_IF_COND (2.7-3.6V, check pattern 0xAA)
+    let r8 = spi.send_cmd(8, 0x0000_01AA, 0x87);
+    let mut sd_v2 = false;
+    if r8 == 0x01 {
+        let _b0 = spi.xfer(0xFF);
+        let _b1 = spi.xfer(0xFF);
+        let b2 = spi.xfer(0xFF);
+        let b3 = spi.xfer(0xFF);
+        if (b2 & 0x0F) == 0x01 && b3 == 0xAA {
+            sd_v2 = true;
+        }
+    }
+    spi.deselect();
+
+    // ACMD41: initialize card
+    let mut ready = false;
+    let hcs = if sd_v2 { 0x4000_0000 } else { 0 };
+    for _ in 0..100 {
+        let _ = spi.send_cmd(55, 0, 0x65);
+        let r = spi.send_cmd(41, hcs, 0x77);
+        spi.deselect();
+        if r == 0x00 {
+            ready = true;
+            break;
+        }
+        delay.delay_millis(10);
+    }
+    if !ready {
+        SD.with(|st| {
+            st.info = SdInfo::unmounted();
+            st.files = [None; MAX_SD_FILES];
+        });
+        return Err("SD card init timeout");
+    }
+
+    // CMD58: READ_OCR -> check CCS (SDHC/SDXC)
+    let mut sdhc = false;
+    if spi.send_cmd(58, 0, 0xFD) == 0x00 {
+        let ocr0 = spi.xfer(0xFF);
+        let _ = spi.xfer(0xFF);
+        let _ = spi.xfer(0xFF);
+        let _ = spi.xfer(0xFF);
+        sdhc = (ocr0 & 0x40) != 0;
+    }
+    spi.deselect();
+
+    // Switch to fast clock now that card is initialized
+    spi.slow = false;
+
+    // CMD9: SEND_CSD -> card capacity
+    let mut capacity_mib = 0u32;
+    if spi.send_cmd(9, 0, 0xAF) == 0x00 {
+        let mut csd = [0u8; 16];
+        if spi.read_data_block(&mut csd).is_ok() {
+            capacity_mib = parse_csd_capacity_mib(&csd);
+        }
+    }
+    spi.deselect();
+
+    let mut info = SdInfo {
+        mounted: true,
+        sdhc,
+        capacity_mib,
+        label: [0; 11],
+        label_len: 0,
+        file_count: 0,
+        fs_kind: "RAW",
+    };
+    let mut files = [None; MAX_SD_FILES];
+    parse_fat_root(&mut spi, sdhc, &mut info, &mut files);
+
+    SD.with(|st| {
+        st.info = info;
+        st.files = files;
+    });
+    Ok(info)
+}
+
+/// Snapshot of external SD card status & capacity.
+pub fn info() -> SdInfo {
+    SD.with(|st| st.info)
+}
+
+/// Snapshot of cached root files on the external SD card (`/sd`).
+pub fn list() -> ([Option<SdFile>; MAX_SD_FILES], usize) {
+    SD.with(|st| (st.files, st.info.file_count))
+}

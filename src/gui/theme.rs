@@ -111,30 +111,32 @@ pub fn current() -> Palette {
     };
 
     if is_light {
+        // iOS 18 Light Grouped Palette
         Palette {
             bg: rgb(242, 242, 247),
-            chrome: rgb(255, 255, 255),
+            chrome: rgb(242, 242, 247),
             surface: rgb(255, 255, 255),
             surface_hi: rgb(229, 229, 234),
-            border: rgb(209, 209, 214),
+            border: rgb(198, 198, 200),
             divider: rgb(229, 229, 234),
-            text: rgb(17, 24, 39),
-            text_dim: rgb(75, 85, 99),
-            text_faint: rgb(115, 125, 140),
+            text: rgb(0, 0, 0),
+            text_dim: rgb(99, 99, 102),
+            text_faint: rgb(142, 142, 147),
             accent,
             accent_dark,
         }
     } else {
+        // iPhone / iOS 18 Dark OLED Palette (#000000 / #1C1C1E / #2C2C2E)
         Palette {
-            bg: rgb(10, 12, 16),
-            chrome: rgb(14, 17, 23),
-            surface: rgb(22, 26, 35),
-            surface_hi: rgb(32, 38, 50),
-            border: rgb(46, 54, 70),
-            divider: rgb(30, 36, 48),
-            text: rgb(242, 244, 248),
-            text_dim: rgb(156, 166, 184),
-            text_faint: rgb(102, 114, 132),
+            bg: rgb(0, 0, 0),
+            chrome: rgb(0, 0, 0),
+            surface: rgb(28, 28, 30),
+            surface_hi: rgb(44, 44, 46),
+            border: rgb(56, 56, 58),
+            divider: rgb(44, 44, 46),
+            text: rgb(255, 255, 255),
+            text_dim: rgb(174, 174, 178),
+            text_faint: rgb(142, 142, 147),
             accent,
             accent_dark,
         }

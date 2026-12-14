@@ -339,6 +339,7 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Audio.volumeUp()": "beep:vol+",
         "NativeModules.Audio.volumeDown()": "beep:vol-",
         "NativeModules.Audio.toggleMute()": "beep:mute",
+        "NativeModules.Fs.mountSd()": "fs:mount_sd",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",

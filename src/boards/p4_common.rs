@@ -175,5 +175,25 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
         }
     }
 
+    // 6. External MicroSD card slot (ESP32-P4 Slot 0 pins: CLK=43, CMD=44, D0=39, D3=42, LDO4 3.3V).
+    let sd_res = drivers::sdcard::init(drivers::sdcard::SdCardProfile {
+        sck: 43,
+        mosi: 44,
+        miso: 39,
+        cs: 42,
+        ldo4_3v3: true,
+    });
+    report_service("sdcard", "storage", "External /sd (FAT32)", &sd_res);
+    match sd_res {
+        Ok(sd) => kprintln!(
+            "sdcard: mounted /sd ({} {} MiB, {}, {} files)",
+            if sd.sdhc { "SDHC/XC" } else { "SDSC" },
+            sd.capacity_mib,
+            sd.fs_kind,
+            sd.file_count
+        ),
+        Err(reason) => kprintln!("sdcard: {} (insert card & run 'svc call fs mount_sd')", reason),
+    }
+
     flush_console();
 }

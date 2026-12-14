@@ -1,10 +1,12 @@
 STATE|file=""
 ICON|search
 H|Files|EspApp
-STAT|Storage|{fs_files}|Free|{fs_free}
+STAT|On My ESP32|{int_storage}|SD Card|{ext_storage}
 L|fs_files|file|1
-INP|Selected File|file|Tap file above or type name
+L|sd_files|file|1
+INP|Selected File|file|Tap internal or SD file
 ROW|8|0|36
-BTN|Open Notes|sys:app:notes|primary|1
-BTN|Delete File|fs:rm:file|danger|1
+BTN|Refresh SD|fs:mount_sd|primary|1
+BTN|Notes|sys:app:notes|secondary|1
+BTN|Delete|fs:rm:file|danger|1
 END

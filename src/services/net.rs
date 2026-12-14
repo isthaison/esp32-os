@@ -135,26 +135,22 @@ impl OsService for NetService {
             if let Some((ssid_key, pass_key)) = rest.split_once(':') {
                 let mut sb = [0u8; app_vm::MAX_STR_LEN];
                 let mut pb = [0u8; app_vm::MAX_STR_LEN];
-                let sl = app_vm::read_str(ssid_key, &mut sb).unwrap_or(0);
-                let pl = app_vm::read_str(pass_key, &mut pb).unwrap_or(0);
-                let ssid = if sl > 0 {
-                    core::str::from_utf8(&sb[..sl]).unwrap_or("")
-                } else {
-                    ssid_key
+                let ssid = match app_vm::read_str(ssid_key, &mut sb) {
+                    Some(sl) => core::str::from_utf8(&sb[..sl]).unwrap_or("").trim(),
+                    None => ssid_key.trim(),
                 };
-                let pass = if pl > 0 {
-                    core::str::from_utf8(&pb[..pl]).unwrap_or("")
-                } else {
-                    pass_key
+                let pass = match app_vm::read_str(pass_key, &mut pb) {
+                    Some(pl) => core::str::from_utf8(&pb[..pl]).unwrap_or(""),
+                    None => pass_key,
                 };
                 if ssid.is_empty() {
-                    return Some("Enter SSID first");
+                    return Some("Tap an AP or enter SSID first");
                 }
+                crate::kprintln!("wifi: connecting to '{}' (pass_len={})...", ssid, pass.len());
                 #[cfg(feature = "chip-esp32p4")]
                 {
-                    crate::kernel::config::set_wifi_credentials(ssid, pass);
                     return match crate::drivers::wifi::connect(ssid, pass) {
-                        Ok(()) => Some("Connected to Wi-Fi!"),
+                        Ok(()) => Some("Connecting to Wi-Fi..."),
                         Err(e) => Some(e),
                     };
                 }

@@ -232,6 +232,7 @@ fn builtin_system_app(id: &str) -> Option<(&'static str, u16, &'static [u8])> {
         "wifi" => Some(("Wi-Fi", 0x0C3F, include_bytes!("../../apps/wifi/app.eapp"))),
         "bluetooth" => Some(("Bluetooth", 0x03DF, include_bytes!("../../apps/bluetooth/app.eapp"))),
         "store" => Some(("App Store", 0x0C3F, include_bytes!("../../apps/store/app.eapp"))),
+        "files" => Some(("Files", 0xFBE0, include_bytes!("../../apps/files/app.eapp"))),
         _ => None,
     }
 }

@@ -28,6 +28,31 @@ impl OsService for FsService {
                 let _ = write!(out, "{}/{} files", used, total);
                 true
             }
+            "int_storage" => {
+                let (used, total, _) = storage::stats();
+                let _ = write!(out, "Flash: {}/{} files ({} apps)", used, total, pkg::count());
+                true
+            }
+            "ext_storage" => {
+                let sd = crate::drivers::sdcard::info();
+                if sd.mounted {
+                    if sd.capacity_mib >= 1024 {
+                        let _ = write!(
+                            out,
+                            "SD: {}.{} GiB ({}, {} files)",
+                            sd.capacity_mib / 1024,
+                            ((sd.capacity_mib % 1024) * 10) / 1024,
+                            sd.fs_kind,
+                            sd.file_count
+                        );
+                    } else {
+                        let _ = write!(out, "SD: {} MiB ({}, {} files)", sd.capacity_mib, sd.fs_kind, sd.file_count);
+                    }
+                } else {
+                    let _ = out.write_str("No SD Card");
+                }
+                true
+            }
             "fs_free" => {
                 let (_, _, free_b) = storage::stats();
                 let _ = write!(out, "{} KiB", free_b / 1024);
@@ -61,6 +86,12 @@ impl OsService for FsService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if cmd == "mount_sd" {
+            return match crate::drivers::sdcard::remount() {
+                Ok(_) => Some("SD card mounted (/sd)"),
+                Err(e) => Some(e),
+            };
+        }
         if let Some(rest) = cmd.strip_prefix("save:") {
             if let Some((file, key)) = rest.split_once(':') {
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];

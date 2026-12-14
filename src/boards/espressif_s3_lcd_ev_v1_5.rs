@@ -103,12 +103,20 @@ pub fn bring_up_board(flush_console: fn()) {
                     touch_cfg.scl,
                     drivers::touch_ft5x06::DEFAULT_ADDR
                 );
+                crate::kernel::service::register(
+                    "touch",
+                    "input",
+                    crate::kernel::service::ServiceState::Running,
+                    "FT5x06 I2C0",
+                );
                 touch = Some(Box::new(ft));
                 use_gc9503_480x480 = true;
             }
 
             if touch.is_none() {
-                match drivers::touch::Touch::init(touch_cfg) {
+                let res = drivers::touch::Touch::init(touch_cfg);
+                crate::boards::report_service("touch", "input", "GT911 I2C0", &res);
+                match res {
                     Ok(t) => {
                         kprintln!(
                             "touch: Goodix ready on I2C GPIO{}/GPIO{} ({:#04x})",
@@ -140,12 +148,14 @@ pub fn bring_up_board(flush_console: fn()) {
                 Err(reason) => kprintln!("lcd: GC9503CV init failed ({})", reason),
             }
         }
-        match drivers::display_s3_rgb::S3RgbDisplay::init(
+        let res = drivers::display_s3_rgb::S3RgbDisplay::init(
             unsafe { PSRAM::steal() },
             unsafe { LCD_CAM::steal() },
             unsafe { DMA_CH0::steal() },
             rgb_cfg,
-        ) {
+        );
+        crate::boards::report_service("display", "driver", "RGB565 LCD_CAM", &res);
+        match res {
             Ok(disp) => {
                 gui::start(Box::new(disp), touch);
                 kprintln!(
@@ -160,11 +170,13 @@ pub fn bring_up_board(flush_console: fn()) {
     }
 
     if let Some(audio_cfg) = BOARD.audio {
-        match drivers::audio::init(
+        let res = drivers::audio::init(
             unsafe { I2S0::steal() },
             unsafe { DMA_CH1::steal() },
             audio_cfg,
-        ) {
+        );
+        crate::boards::report_service("audio", "driver", "ES8311 I2S0", &res);
+        match res {
             Ok(info) => kprintln!(
                 "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
                 info.chip_id[0],
@@ -191,31 +203,40 @@ pub fn bring_up_board(flush_console: fn()) {
     }
 
     #[cfg(feature = "drv-wifi-s3")]
-    match drivers::wifi_s3::init(
-        unsafe { TIMG1::steal() },
-        unsafe { FROM_CPU_INTR0::steal() },
-        unsafe { WIFI::steal() },
-    ) {
-        Ok(()) => {
-            kprintln!("wifi: ESP32-S3 radio STA ready");
-            if let Err(reason) = drivers::net_s3::init() {
-                kprintln!("net: unavailable ({})", reason);
-            } else {
-                kprintln!("net: smoltcp DHCP/DNS/TCP ready");
-            }
-            if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && cfg.wifi_ssid_len > 0 {
-                let ssid = cfg.ssid_str();
-                let pass = cfg.pass_str();
-                if !ssid.is_empty() && drivers::wifi_s3::request_connect_no_save(ssid, pass) {
-                    kprintln!("wifi: auto-connecting to '{}'...", ssid);
+    {
+        let res = drivers::wifi_s3::init(
+            unsafe { TIMG1::steal() },
+            unsafe { FROM_CPU_INTR0::steal() },
+            unsafe { WIFI::steal() },
+        );
+        crate::boards::report_service("wifi", "net", "S3 Radio STA", &res);
+        match res {
+            Ok(()) => {
+                kprintln!("wifi: ESP32-S3 radio STA ready");
+                let net_res = drivers::net_s3::init();
+                crate::boards::report_service("net", "net", "smoltcp TCP/IP", &net_res);
+                if let Err(reason) = net_res {
+                    kprintln!("net: unavailable ({})", reason);
+                } else {
+                    kprintln!("net: smoltcp DHCP/DNS/TCP ready");
+                }
+                if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && cfg.wifi_ssid_len > 0 {
+                    let ssid = cfg.ssid_str();
+                    let pass = cfg.pass_str();
+                    if !ssid.is_empty() && drivers::wifi_s3::request_connect_no_save(ssid, pass) {
+                        kprintln!("wifi: auto-connecting to '{}'...", ssid);
+                    }
                 }
             }
+            Err(reason) => kprintln!("wifi: unavailable ({})", reason),
         }
-        Err(reason) => kprintln!("wifi: unavailable ({})", reason),
     }
 
     #[cfg(feature = "drv-ble-s3")]
-    match drivers::ble_s3::init(unsafe { BT::steal() }) {
+    {
+        let res = drivers::ble_s3::init(unsafe { BT::steal() });
+        crate::boards::report_service("ble", "net", "S3 BLE HCI", &res);
+        match res {
         Ok(()) => {
             drivers::ble_s3::set_enabled(cfg.ble_enabled != 0);
             drivers::ble_s3::set_discoverable(cfg.ble_discoverable != 0);
@@ -226,6 +247,7 @@ pub fn bring_up_board(flush_console: fn()) {
             );
         }
         Err(reason) => kprintln!("ble: unavailable ({})", reason),
+        }
     }
 
     drivers::usb_remote::init(unsafe { USB_DEVICE::steal() });

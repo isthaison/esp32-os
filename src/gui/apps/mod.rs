@@ -27,6 +27,41 @@ use super::screens::Frame;
 use crate::kernel::heap::Stats;
 use core::fmt::Write;
 
+/// Declarative metadata for a GUI application (Ubuntu `.desktop`-style registry).
+#[derive(Clone, Copy)]
+pub struct AppMeta {
+    pub screen: Screen,
+    pub id: &'static str,
+    pub is_scrollable: bool,
+    pub parent: Screen,
+}
+
+/// Central registry of all GUI screens and their navigation/scroll behavior.
+pub const APP_TABLE: [AppMeta; 17] = [
+    AppMeta { screen: Screen::Dashboard, id: "dashboard", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Tasks, id: "tasks", is_scrollable: true, parent: Screen::Settings },
+    AppMeta { screen: Screen::Control, id: "control", is_scrollable: false, parent: Screen::Settings },
+    AppMeta { screen: Screen::Wifi, id: "wifi", is_scrollable: true, parent: Screen::Settings },
+    AppMeta { screen: Screen::Bluetooth, id: "bluetooth", is_scrollable: true, parent: Screen::Settings },
+    AppMeta { screen: Screen::Theme, id: "theme", is_scrollable: false, parent: Screen::Settings },
+    AppMeta { screen: Screen::Language, id: "language", is_scrollable: false, parent: Screen::Settings },
+    AppMeta { screen: Screen::Maps, id: "maps", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Camera, id: "camera", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Power, id: "power", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Alarm, id: "alarm", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Settings, id: "settings", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::TimeSettings, id: "time", is_scrollable: false, parent: Screen::Settings },
+    AppMeta { screen: Screen::About, id: "about", is_scrollable: true, parent: Screen::Settings },
+    AppMeta { screen: Screen::TouchTest, id: "touch", is_scrollable: true, parent: Screen::Apps },
+    AppMeta { screen: Screen::Apps, id: "apps", is_scrollable: true, parent: Screen::Apps },
+    AppMeta { screen: Screen::Switcher, id: "switcher", is_scrollable: true, parent: Screen::Apps },
+];
+
+/// Look up metadata for `screen` from [`APP_TABLE`].
+pub const fn meta(screen: Screen) -> AppMeta {
+    APP_TABLE[screen.index()]
+}
+
 /// Dispatch rendering for the active screen.
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     match frame.screen {

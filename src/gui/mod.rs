@@ -76,7 +76,7 @@ impl Screen {
     ];
 
     /// Zero-based position in [`Screen::ALL`].
-    pub fn index(self) -> usize {
+    pub const fn index(self) -> usize {
         match self {
             Screen::Dashboard => 0,
             Screen::Tasks => 1,
@@ -100,25 +100,7 @@ impl Screen {
 
     /// Name used by the shell.
     pub fn name(self) -> &'static str {
-        match self {
-            Screen::Dashboard => "dashboard",
-            Screen::Tasks => "tasks",
-            Screen::Control => "control",
-            Screen::Wifi => "wifi",
-            Screen::Bluetooth => "bluetooth",
-            Screen::Theme => "theme",
-            Screen::Language => "language",
-            Screen::Maps => "maps",
-            Screen::Camera => "camera",
-            Screen::Power => "power",
-            Screen::Alarm => "alarm",
-            Screen::Settings => "settings",
-            Screen::TimeSettings => "time",
-            Screen::About => "about",
-            Screen::TouchTest => "touch",
-            Screen::Apps => "apps",
-            Screen::Switcher => "switcher",
-        }
+        apps::meta(self).id
     }
 
     /// The screen shown after pressing TAB or swiping left.
@@ -134,32 +116,12 @@ impl Screen {
 
     /// Whether this screen hosts a vertically scrollable list or canvas.
     pub const fn is_scrollable(self) -> bool {
-        matches!(
-            self,
-            Screen::Apps
-                | Screen::Wifi
-                | Screen::Bluetooth
-                | Screen::Tasks
-                | Screen::About
-                | Screen::Switcher
-                | Screen::TouchTest
-        )
+        apps::meta(self).is_scrollable
     }
 
     /// Parent screen used by the left-edge back-swipe gesture.
     pub const fn parent_screen(self) -> Screen {
-        match self {
-            Screen::Wifi
-            | Screen::Bluetooth
-            | Screen::TimeSettings
-            | Screen::Control
-            | Screen::Theme
-            | Screen::Language
-            | Screen::Tasks
-            | Screen::About => Screen::Settings,
-            Screen::Apps => Screen::Apps,
-            _ => Screen::Apps,
-        }
+        apps::meta(self).parent
     }
 
     /// Parse a shell argument (`1`..=`8` or a screen name).

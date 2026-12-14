@@ -42,6 +42,7 @@ pub async fn task(pin: u8) {
     let mut btn = Button::new(pin);
     loop {
         if btn.poll_press() {
+            crate::kernel::input::push(crate::kernel::input::InputEvent::ButtonPress(pin));
             #[cfg(feature = "has-display")]
             crate::gui::next_screen();
             #[cfg(not(feature = "has-display"))]

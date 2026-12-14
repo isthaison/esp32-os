@@ -55,11 +55,13 @@ pub fn bring_up_board(flush_console: fn()) {
     }
 
     if let Some(audio_cfg) = BOARD.audio {
-        match drivers::audio::init(
+        let res = drivers::audio::init(
             unsafe { I2S0::steal() },
             unsafe { DMA_CH0::steal() },
             audio_cfg,
-        ) {
+        );
+        crate::boards::report_service("audio", "driver", "ES8311 I2S0", &res);
+        match res {
             Ok(info) => kprintln!(
                 "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
                 info.chip_id[0],
@@ -87,7 +89,9 @@ pub fn bring_up_board(flush_console: fn()) {
     if let Some(c6_cfg) = BOARD.c6 {
         kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
         flush_console();
-        match drivers::c6_link::init(c6_cfg) {
+        let c6_res = drivers::c6_link::init(c6_cfg);
+        crate::boards::report_service("c6-sdio", "bus", "ESP32-C6 SDIO Slot1", &c6_res);
+        match c6_res {
             Ok(card) => {
                 kprintln!(
                     "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
@@ -97,11 +101,15 @@ pub fn bring_up_board(flush_console: fn()) {
                     card.bus_width,
                     card.clock_khz
                 );
-                match drivers::wifi::start_sta() {
+                let wifi_res = drivers::wifi::start_sta();
+                crate::boards::report_service("wifi", "net", "C6 STA", &wifi_res);
+                match wifi_res {
                     Ok(()) => kprintln!("wifi: ESP32-C6 station mode started"),
                     Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
                 }
-                match drivers::ble::reset() {
+                let ble_res = drivers::ble::reset();
+                crate::boards::report_service("ble", "net", "C6 HCI", &ble_res);
+                match ble_res {
                     Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
                     Err(reason) => kprintln!("ble: C6 HCI reset failed ({})", reason),
                 }

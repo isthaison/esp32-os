@@ -170,6 +170,16 @@ pub fn snapshot() -> ([Notification; MAX_NOTIFS], usize) {
     STORE.with(|st| (st.items, st.count))
 }
 
+pub fn is_dnd() -> bool {
+    crate::kernel::config::current().dnd_enabled != 0
+}
+
+pub fn toggle_dnd() -> bool {
+    let next = !is_dnd();
+    crate::kernel::config::set_dnd(next);
+    next
+}
+
 pub struct NotifyService;
 
 impl OsService for NotifyService {
@@ -205,6 +215,10 @@ impl OsService for NotifyService {
                 }
                 true
             }
+            "dnd_state" => {
+                let _ = out.write_str(if is_dnd() { "On" } else { "Off" });
+                true
+            }
             _ => false,
         }
     }
@@ -218,12 +232,16 @@ impl OsService for NotifyService {
                 None => raw_body,
             };
             push(title, body);
-            return Some("Notification sent");
+            return if is_dnd() { None } else { Some("Notification sent") };
         }
         match cmd {
             "clear" => {
                 clear_all();
                 Some("Notifications cleared")
+            }
+            "dnd" => {
+                let on = toggle_dnd();
+                Some(if on { "Do Not Disturb ON" } else { "Do Not Disturb OFF" })
             }
             "open" => {
                 #[cfg(feature = "has-display")]

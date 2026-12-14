@@ -119,8 +119,8 @@ export default function SettingsApp() {
             <Text style={styles.valWide}>{auto_lock}</Text>
           </View>
           <View style={styles.infoRow}>
-            <Text style={styles.title}>Notifications</Text>
-            <Text style={styles.valWide}>{notif_count} ({notif_unread} new)</Text>
+            <Text style={styles.title}>Alerts / DND</Text>
+            <Text style={styles.valWide}>{notif_count} ({notif_unread} new) - DND {dnd_state}</Text>
           </View>
           <TextInput label="4-Digit Lock PIN" state="pin" placeholder="Default 1234" />
           <View style={styles.actions}>
@@ -141,8 +141,11 @@ export default function SettingsApp() {
             <TouchableOpacity variant="primary" onPress={() => Notifications.open()}>
               <Text>Open Alerts</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => Notifications.toggleDnd()}>
+              <Text>Toggle DND</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => Notifications.clear()}>
-              <Text>Clear Alerts</Text>
+              <Text>Clear</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

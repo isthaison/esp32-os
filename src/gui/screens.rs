@@ -165,17 +165,23 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let clk_col = if on_home { theme::rgb(255, 255, 255) } else { theme::text() };
     canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, clk_col);
 
-    // Unread Notification Center badge pill right next to the clock
+    // Unread Notification Center badge pill & optional DND indicator right next to the clock
+    let clk_w = Canvas::text_width(clock.as_str(), clk_scale);
+    let mut badge_x = MARGIN + clk_w + 8;
+    let bh = if bar_h >= 30 { 20 } else { 16 };
+    let by = (bar_h - bh) / 2;
     if frame.notif_unread > 0 {
-        let clk_w = Canvas::text_width(clock.as_str(), clk_scale);
-        let bx = MARGIN + clk_w + 8;
-        let bh = if bar_h >= 30 { 20 } else { 16 };
-        let by = (bar_h - bh) / 2;
         let mut nbuf = FmtBuf::<8>::new();
         let _ = write!(nbuf, "{}", frame.notif_unread);
         let bw = (Canvas::text_width(nbuf.as_str(), 1) + 14).max(22);
-        canvas.round_rect(bx, by, bw, bh, bh / 2, theme::RED);
-        canvas.text_center(bx + bw / 2, by + (bh - 8) / 2, nbuf.as_str(), 1, theme::rgb(255, 255, 255));
+        canvas.round_rect(badge_x, by, bw, bh, bh / 2, theme::RED);
+        canvas.text_center(badge_x + bw / 2, by + (bh - 8) / 2, nbuf.as_str(), 1, theme::rgb(255, 255, 255));
+        badge_x += bw + 6;
+    }
+    if crate::services::notify::is_dnd() {
+        let dw = 36;
+        canvas.round_rect(badge_x, by, dw, bh, bh / 2, theme::rgb(138, 92, 246));
+        canvas.text_center(badge_x + dw / 2, by + (bh - 8) / 2, "DND", 1, theme::rgb(255, 255, 255));
     }
 
     // Right: Wi-Fi, Bluetooth, and iOS Battery Icon synced with drivers::power

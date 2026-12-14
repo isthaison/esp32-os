@@ -107,8 +107,8 @@ TEXT|Auto-Lock Timeout|1|||1
 TEXT|{auto_lock}|1|muted|right|1
 END
 ROW|8|0|40|0|10|card|12
-TEXT|Notifications|1|||1
-TEXT|{notif_count} ({notif_unread} new)|1|muted|right|1
+TEXT|Alerts / DND|1|||1
+TEXT|{notif_count} ({notif_unread} new) - DND {dnd_state}|1|muted|right|1
 END
 INP|4-Digit Lock PIN|pin|Default 1234
 ROW|8|0|38
@@ -119,7 +119,8 @@ BTN|Lock Now|power:lock|danger|1
 END
 ROW|8|0|38
 BTN|Open Alerts|notify:open|primary|1
-BTN|Clear Alerts|notify:clear|secondary|1
+BTN|Toggle DND|notify:dnd|secondary|1
+BTN|Clear|notify:clear|secondary|1
 END
 END
 ENDSCR

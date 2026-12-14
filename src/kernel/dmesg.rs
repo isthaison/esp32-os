@@ -81,3 +81,43 @@ pub fn dump<W: Write>(out: &mut W) {
     }
     DUMPING.store(false, Ordering::Relaxed);
 }
+
+/// Return up to `max_lines` most recent non-empty kernel log lines (newest first),
+/// stripping ANSI escape sequences so they render cleanly in on-device UI lists.
+pub fn recent_lines(max_lines: usize) -> alloc::vec::Vec<alloc::string::String> {
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    let mut raw = String::new();
+    dump(&mut raw);
+
+    let mut lines: Vec<String> = Vec::new();
+    for line in raw.lines().rev() {
+        let mut clean = String::new();
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+                i += 2;
+                while i < bytes.len() && !(bytes[i] >= b'@' && bytes[i] <= b'~') {
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                continue;
+            }
+            let b = bytes[i];
+            if (0x20..=0x7E).contains(&b) {
+                clean.push(b as char);
+            }
+            i += 1;
+        }
+        let trimmed = clean.trim();
+        if !trimmed.is_empty() {
+            lines.push(String::from(trimmed));
+            if lines.len() >= max_lines {
+                break;
+            }
+        }
+    }
+    lines
+}

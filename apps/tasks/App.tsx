@@ -22,13 +22,16 @@ export default function TasksApp() {
           <List source="tasks" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Sys.spawnCounter()}>
-              <Text>Spawn Worker</Text>
+              <Text>Spawn</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}>
-              <Text>Reap Done</Text>
+              <Text>Reap</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("services")}>
-              <Text>OS Services</Text>
+              <Text>Services</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("dmesg")}>
+              <Text>Log</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -37,6 +40,12 @@ export default function TasksApp() {
       <Screen name="services" title="OS Services">
         <View style={styles.col}>
           <List source="services" flex={1} />
+        </View>
+      </Screen>
+
+      <Screen name="dmesg" title="Kernel Log (dmesg)">
+        <View style={styles.col}>
+          <List source="dmesg" flex={1} />
         </View>
       </Screen>
     </Navigator>

@@ -1942,6 +1942,7 @@ fn list_item_count(source: &str) -> usize {
         }
         "tasks" => crate::kernel::executor::EXECUTOR.task_info().len(),
         "services" => crate::kernel::service::list().iter().flatten().count(),
+        "dmesg" => crate::kernel::dmesg::recent_lines(32).len(),
         _ => 0,
     }
 }
@@ -2222,6 +2223,37 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No services registered", 1, theme::text_dim());
             }
         }
+        "dmesg" => {
+            let logs = crate::kernel::dmesg::recent_lines(32);
+            let mut drawn = 0usize;
+            for line in &logs {
+                let ry = vy + (drawn as i32) * metrics.row_step - scroll;
+                drawn += 1;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
+                let col = if line.contains("err") || line.contains("ERR") || line.contains("fail") {
+                    theme::RED
+                } else if line.contains("warn") || line.contains("WARN") {
+                    theme::AMBER
+                } else {
+                    theme::accent()
+                };
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(line.as_str(), max_ch),
+                    "log",
+                    col,
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+            if drawn == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Kernel log is empty", 1, theme::text_dim());
+            }
+        }
         _ => {}
     }
 
@@ -2334,6 +2366,16 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
                     app_vm::set_str(target_key, entry.name);
                 }
                 show_toast(entry.detail);
+                mark_dirty();
+            }
+        }
+        "dmesg" => {
+            let logs = crate::kernel::dmesg::recent_lines(32);
+            if let Some(line) = logs.get(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, line.as_str());
+                }
+                show_toast(truncate(line.as_str(), 32));
                 mark_dirty();
             }
         }

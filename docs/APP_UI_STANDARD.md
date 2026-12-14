@@ -53,7 +53,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 - `<ProgressBar label="..." state="count" max={20} />` → `BAR|label|count|20`
 - `<Slider label="..." state="vol" min={0} max={100} onValueChange="beep:vol" />` → `SLD|label|vol|0|100|beep:vol`
 - `<TextInput label="..." state="note" placeholder="..." />` → `INP|label|note|placeholder`
-- `<List source="..." onSelect="..." />` → `L|source|target|flex` (`wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`, `sd_files`, `tasks`, `services`)
+- `<List source="..." onSelect="..." />` → `L|source|target|flex` (`wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`, `sd_files`, `tasks`, `services`, `dmesg`)
 - `<AppGrid />`, `<Dock apps="..." />`, `<RecentList />`, `<Spacer flex={1} />`
 
 ## Registered OS Services (`src/services/`)
@@ -67,7 +67,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | `fs` | `{fs_files}`, `{fs_free}`, `{int_storage}`, `{ext_storage}`, `{apps_count}` | `fs:save:<f>:<k>`, `fs:load:<f>:<k>`, `fs:sd_load:<f>:<k>` (`Fs.loadSd`), `fs:rm:<f>`, `fs:mount_sd` |
 | `locale` | `{lang}`, `{clock}`, `{date}`, `{datetime}`, `{iso_date}`, `{weekday}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}`, `{time_synced}`, `{alarm_time}`, `{alarm_state}`, `{tz}`, `{24h}` | `locale:en`, `locale:vi`, `locale:zh`, `locale:tz+`, `locale:tz-`, `locale:24h`, `locale:day+`, `locale:day-`, `locale:sync`, `locale:set_time:<h>:<m>`, `locale:set_date:<y>:<m>:<d>`, `locale:alarm_toggle`, `locale:alarm_h+`/`-`, `locale:alarm_m+`/`-` (also `DateTime.*`) |
 | `net` | `{wifi}`, `{wifi_state}`, `{wifi_ssid}`, `{wifi_aps}`, `{fetch_status}`, `{fetch_body}` | `net:scan`, `net:connect:<ssid>:<pass>`, `net:disconnect`, `net:fetch:<state_key>:<url_or_var>` (also `fetch(url).then(t => setState(t))`), `net:wifi`, `net:ble`, `net:store` |
-| `notify` | `{notif_count}`, `{notif_unread}`, `{notif_latest}` | `notify:push:<title>:<body_or_var>` (also `Notifications.send()`), `notify:clear`, `notify:open` |
+| `notify` | `{notif_count}`, `{notif_unread}`, `{notif_latest}`, `{dnd_state}` | `notify:push:<title>:<body_or_var>` (also `Notifications.send()`), `notify:dnd` (`Notifications.toggleDnd()`), `notify:clear`, `notify:open` |
 | `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:repo:<host>:<port>`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
 | `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`, `{lock_state}`, `{auto_lock}` | `power:lock`, `power:lock_toggle`, `power:autolock_cycle`, `power:autolock:<secs>`, `power:pin:<4digits>`, `power:reboot` |
 | `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:reap`, `sys:clear_recent` |

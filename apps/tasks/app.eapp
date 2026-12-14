@@ -7,14 +7,20 @@ TEXT|OS Services >|1|muted|right|0|130
 END
 L|tasks||1
 ROW|8|0|40
-BTN|Spawn Worker|sys:spawn|primary|1
-BTN|Reap Done|sys:reap|secondary|1
-BTN|OS Services|nav:services|secondary|1
+BTN|Spawn|sys:spawn|primary|1
+BTN|Reap|sys:reap|secondary|1
+BTN|Services|nav:services|secondary|1
+BTN|Log|nav:dmesg|secondary|1
 END
 END
 ENDSCR
 SCR|services|OS Services|
 COL|8|1|0
 L|services||1
+END
+ENDSCR
+SCR|dmesg|Kernel Log (dmesg)|
+COL|8|1|0
+L|dmesg||1
 END
 ENDSCR

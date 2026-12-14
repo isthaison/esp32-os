@@ -74,6 +74,7 @@ export declare const Notifications: {
   send(title: string, bodyOrStateKey: string): void;
   clear(): void;
   open(): void;
+  toggleDnd(): void;
 };
 
 export declare const Alert: {
@@ -299,7 +300,8 @@ export type ListSource =
   | "fs_files"
   | "sd_files"
   | "tasks"
-  | "services";
+  | "services"
+  | "dmesg";
 
 export declare function List(props: {
   key?: string | number;
@@ -368,6 +370,7 @@ declare global {
   const notif_count: string;
   const notif_unread: string;
   const notif_latest: string;
+  const dnd_state: string;
   const board: string;
   const uptime: string;
   const heap: string;

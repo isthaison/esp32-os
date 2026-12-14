@@ -38,7 +38,7 @@ VALID_OPCODES = {
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
-VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services"}
+VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -911,6 +911,7 @@ def _compile_js_stmt(
         "NativeModules.Power.cycleAutoLock()": "power:autolock_cycle",
         "Notifications.clear()": "notify:clear",
         "Notifications.open()": "notify:open",
+        "Notifications.toggleDnd()": "notify:dnd",
         "NativeModules.Sys.openTasks()": "sys:tasks",
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
         "NativeModules.Sys.openSettings()": "sys:settings",

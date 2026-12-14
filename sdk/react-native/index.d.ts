@@ -38,6 +38,11 @@ export declare const Alert: {
   alert(message: string): void;
 };
 
+export declare const navigation: {
+  navigate(screen: string): void;
+  goBack(): void;
+};
+
 export declare const NativeModules: {
   System: {
     goHome(): void;
@@ -125,6 +130,21 @@ export type IconName =
   | "tasks";
 
 export declare function SafeAreaView(props: {
+  title?: string;
+  subtitle?: string;
+  icon?: IconName;
+  style?: ViewStyle;
+  children?: any;
+}): any;
+
+export declare function Navigator(props: {
+  initial?: string;
+  icon?: IconName;
+  children?: any;
+}): any;
+
+export declare function Screen(props: {
+  name?: string;
   title?: string;
   subtitle?: string;
   icon?: IconName;

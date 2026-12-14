@@ -25,10 +25,76 @@ static FOCUS: Mutex<FocusState> = Mutex::new(FocusState {
     len: 0,
 });
 
-/// Reset vertical scroll offset and input focus when launching a new app.
+const MAX_NAV_DEPTH: usize = 6;
+const MAX_SCR_NAME: usize = 16;
+
+struct NavStack {
+    names: [[u8; MAX_SCR_NAME]; MAX_NAV_DEPTH],
+    lens: [u8; MAX_NAV_DEPTH],
+    depth: usize,
+}
+
+static NAV_STACK: Mutex<NavStack> = Mutex::new(NavStack {
+    names: [[0; MAX_SCR_NAME]; MAX_NAV_DEPTH],
+    lens: [0; MAX_NAV_DEPTH],
+    depth: 0,
+});
+
+fn nav_depth() -> usize {
+    NAV_STACK.with(|n| n.depth)
+}
+
+fn nav_top(out: &mut [u8; MAX_SCR_NAME]) -> usize {
+    NAV_STACK.with(|n| {
+        if n.depth == 0 {
+            return 0;
+        }
+        let idx = n.depth - 1;
+        let len = (n.lens[idx] as usize).min(MAX_SCR_NAME);
+        out[..len].copy_from_slice(&n.names[idx][..len]);
+        len
+    })
+}
+
+fn nav_push(name: &str) {
+    let b = name.as_bytes();
+    let len = b.len().min(MAX_SCR_NAME);
+    if len == 0 {
+        return;
+    }
+    NAV_STACK.with(|n| {
+        if n.depth < MAX_NAV_DEPTH {
+            let idx = n.depth;
+            n.names[idx][..len].copy_from_slice(&b[..len]);
+            n.lens[idx] = len as u8;
+            n.depth += 1;
+        }
+    });
+    APP_SCROLL.store(0, Ordering::Relaxed);
+    FOCUS.with(|f| f.len = 0);
+}
+
+fn nav_pop() -> bool {
+    let popped = NAV_STACK.with(|n| {
+        if n.depth > 0 {
+            n.depth -= 1;
+            true
+        } else {
+            false
+        }
+    });
+    if popped {
+        APP_SCROLL.store(0, Ordering::Relaxed);
+        FOCUS.with(|f| f.len = 0);
+    }
+    popped
+}
+
+/// Reset vertical scroll offset, navigation stack, and input focus when launching a new app.
 pub fn reset_scroll() {
     APP_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
+    NAV_STACK.with(|n| n.depth = 0);
 }
 
 /// Whether an `<TextInput>` inside `AppHost` is currently focused.
@@ -251,6 +317,14 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
     let mut legacy_btn_count = 0usize;
     let mut has_header = false;
 
+    // Multi-screen navigation filter (`SCR|name|title|sub` .. `ENDSCR`)
+    let multi_screen = script.starts_with("SCR|") || script.contains("\nSCR|");
+    let mut target_buf = [0u8; MAX_SCR_NAME];
+    let target_len = nav_top(&mut target_buf);
+    let target_scr = core::str::from_utf8(&target_buf[..target_len]).unwrap_or("");
+    let mut in_active_scr = !multi_screen;
+    let mut matched_any_scr = false;
+
     for line in script.lines() {
         let line = line.trim();
         if line.is_empty()
@@ -259,6 +333,36 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
             || line.starts_with("STATE|")
             || line.starts_with("ICON|")
         {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("SCR|") {
+            let mut sp = rest.split('|');
+            let name = sp.next().unwrap_or("");
+            let title = sp.next().unwrap_or(fallback_title);
+            let sub = sp.next().unwrap_or("");
+            let is_match = if target_len > 0 {
+                name == target_scr
+            } else {
+                !matched_any_scr
+            };
+            in_active_scr = is_match;
+            if is_match {
+                matched_any_scr = true;
+                has_header = true;
+                let h = if compact { 26 } else { 36 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Header { title, sub };
+                    tree.layout.add_child(root, id);
+                }
+            }
+            continue;
+        }
+        if line == "ENDSCR" {
+            in_active_scr = false;
+            depth = 1;
+            continue;
+        }
+        if !in_active_scr {
             continue;
         }
         let parent = stack[depth - 1];
@@ -913,7 +1017,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 let compact = height < 240;
                 let back_pressed = components::is_pressed(frame.press_pos, (x, y, 76, h), 2);
                 let back_col = if back_pressed { theme::text() } else { theme::BLUE };
-                canvas.text(x + 2, y + (h - 8) / 2, "< Home", 1, back_col);
+                let back_lbl = if nav_depth() > 0 { "< Back" } else { "< Home" };
+                canvas.text(x + 2, y + (h - 8) / 2, back_lbl, 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
                 canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
             }
@@ -954,7 +1059,18 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 }
 
 fn run_vm_statement(stmt: &str) {
-    match app_vm::exec_stmt(stmt) {
+    let s = stmt.trim();
+    if s == "nav:back" {
+        if !nav_pop() {
+            let _ = services::sys::open_rn_app("launcher");
+        }
+        return;
+    }
+    if let Some(target) = s.strip_prefix("nav:") {
+        nav_push(target);
+        return;
+    }
+    match app_vm::exec_stmt(s) {
         VmEffect::Handled => {}
         VmEffect::GoHome => {
             let _ = services::sys::open_rn_app("launcher");
@@ -1037,7 +1153,11 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             let hrect = tree.layout.nodes[i].rect;
             if y < hrect.1 + hrect.3 {
                 if components::hit_rect(x, y, hrect, 4) && x < hrect.0 + 90 {
-                    let _ = services::sys::open_rn_app("launcher");
+                    if !nav_pop() {
+                        let _ = services::sys::open_rn_app("launcher");
+                    } else {
+                        mark_dirty();
+                    }
                 }
                 return;
             }

@@ -1,12 +1,14 @@
+STATE|bright=80
+STATE|vol=70
 ICON|control
-H|Settings|{os_ver}
+SCR|main|Settings|
 COL|6|1|0
 ROW|10|0|44|0|8|card|14|net:wifi
 COL|8|0|28|28|0|#007AFF|7|
 TEXT|W|1|white|center|1|0
 END
 TEXT|Wi-Fi|1|||1|0
-TEXT|{wifi_ssid}|1|muted|right|0|210
+TEXT|{wifi_ssid}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|net:ble
@@ -14,39 +16,39 @@ COL|8|0|28|28|0|#007AFF|7|
 TEXT|B|1|white|center|1|0
 END
 TEXT|Bluetooth|1|||1|0
-TEXT|{ble_state}|1|muted|right|0|210
+TEXT|{ble_state}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|sys:app:dimmer
+ROW|10|0|44|0|8|card|14|nav:display
 COL|8|0|28|28|0|#007AFF|7|
 TEXT|D|1|white|center|1|0
 END
-TEXT|Display & Brightness|1|||1|0
-TEXT|{theme} {brightness}|1|muted|right|0|210
+TEXT|Display & Sound|1|||1|0
+TEXT|{theme} {brightness}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|sys:app:language
+ROW|10|0|44|0|8|card|14|nav:language
 COL|8|0|28|28|0|#5856D6|7|
 TEXT|L|1|white|center|1|0
 END
 TEXT|Language & Region|1|||1|0
-TEXT|{lang} {clock}|1|muted|right|0|210
+TEXT|{clock}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|sys:app:files
+ROW|10|0|44|0|8|card|14|nav:storage
 COL|8|0|28|28|0|#FF9500|7|
 TEXT|S|1|white|center|1|0
 END
 TEXT|Storage|1|||1|0
-TEXT|{int_storage}|1|muted|right|0|210
+TEXT|{apps_count} apps|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|sys:app:power
+ROW|10|0|44|0|8|card|14|nav:power
 COL|8|0|28|28|0|#34C759|7|
 TEXT|P|1|white|center|1|0
 END
 TEXT|Battery & Power|1|||1|0
-TEXT|{battery}|1|muted|right|0|210
+TEXT|{battery}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|sys:tasks
@@ -54,15 +56,135 @@ COL|8|0|28|28|0|#AF52DE|7|
 TEXT|T|1|white|center|1|0
 END
 TEXT|Activity & Tasks|1|||1|0
-TEXT|{tasks}|1|muted|right|0|210
+TEXT|{tasks}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|sys:app:about
+ROW|10|0|44|0|8|card|14|nav:about
 COL|8|0|28|28|0|#8E8E93|7|
 TEXT|i|1|white|center|1|0
 END
 TEXT|About|1|||1|0
-TEXT|{os_ver}|1|muted|right|0|210
+TEXT|{os_ver}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
 END
+ENDSCR
+SCR|display|Display & Sound|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|Appearance|1|||1|0
+TEXT|{theme}|1|muted|right|1|0
+END
+ROW|8|0|38
+BTN|Light / Dark|display:theme|primary|1
+BTN|Accent Color|display:accent|secondary|1
+END
+SLD|Brightness %|bright|10|100|display:bright
+SLD|Speaker Volume %|vol|0|100|beep:vol
+ROW|8|0|38
+BTN|Test Beep|beep:880:160|primary|1
+BTN|Mute / Unmute|beep:mute|secondary|1
+END
+END
+ENDSCR
+SCR|language|Language & Region|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|Active|1|||1|0
+TEXT|{lang}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Clock|1|||1|0
+TEXT|{clock}|1|muted|right|1|0
+END
+ROW|10|0|44|0|8|card|14|locale:en
+COL|8|0|28|28|0|#007AFF|7|
+TEXT|EN|1|white|center|1|0
+END
+TEXT|English|1|||1|0
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|locale:vi
+COL|8|0|28|28|0|#FF3B30|7|
+TEXT|VI|1|white|center|1|0
+END
+TEXT|Tieng Viet|1|||1|0
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|locale:zh
+COL|8|0|28|28|0|#FF9500|7|
+TEXT|ZH|1|white|center|1|0
+END
+TEXT|Zhongwen|1|||1|0
+TEXT|>|1|faint|center|0|14
+END
+ROW|8|0|38
+BTN|UTC -1h|locale:tz-|secondary|1
+BTN|12h / 24h|locale:24h|primary|1
+BTN|UTC +1h|locale:tz+|secondary|1
+END
+END
+ENDSCR
+SCR|storage|Storage|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|Internal Flash|1|||1|0
+TEXT|{int_storage}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|External SD|1|||1|0
+TEXT|{sd_storage}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Kernel Heap|1|||1|0
+TEXT|{heap}|1|muted|right|1|0
+END
+ROW|8|0|38
+BTN|Open Files|sys:app:files|primary|1
+BTN|App Store|net:store|secondary|1
+END
+END
+ENDSCR
+SCR|power|Battery & Power|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|Battery|1|||1|0
+TEXT|{battery}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Uptime|1|||1|0
+TEXT|{uptime}s|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Board|1|||1|0
+TEXT|{board}|1|muted|right|1|0
+END
+ROW|8|0|38
+BTN|Restart ESP32-OS|power:reboot|danger|1
+END
+END
+ENDSCR
+SCR|about|About|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12|
+TEXT|OS Version|1|||1|0
+TEXT|{os_ver}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Board|1|||1|0
+TEXT|{board}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Wi-Fi IP|1|||1|0
+TEXT|{wifi}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Kernel Heap|1|||1|0
+TEXT|{heap}|1|muted|right|1|0
+END
+ROW|8|0|40|0|10|card|12|
+TEXT|Uptime|1|||1|0
+TEXT|{uptime}s|1|muted|right|1|0
+END
+END
+ENDSCR

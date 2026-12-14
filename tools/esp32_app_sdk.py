@@ -28,14 +28,15 @@ INDEX_PATH = APPS_DIR / "index.json"
 
 MAX_ID_LEN = 24
 MAX_TITLE_LEN = 24
-MAX_CODE_SIZE = 2048
+MAX_CODE_SIZE = 3968
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "G", "DOCK", "L", "P", "BAR", "T", "TOG", "B", "ON",
     "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
+    "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
@@ -402,6 +403,11 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         inner = _compile_js_stmt(m.group(2), setters)
         if inner:
             return f"if {cond} then {inner}"
+    m = re.match(r'^navigation\.navigate\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"nav:{m.group(1)}"
+    if s == "navigation.goBack()":
+        return "nav:back"
     m = re.match(r'^NativeModules\.Pkg\.(install|remove|open)\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"pkg:{m.group(1)}:{m.group(2)}"
@@ -623,6 +629,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
 
     pending_touchable: dict[str, str] | None = None
     touchable_containers = 0
+    in_named_screen = False
     in_text = False
     text_scale = "1"
     text_style: dict[str, str] = {}
@@ -658,7 +665,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
 
         _, closing, tag, raw_props, self_close = tok
         if closing:
-            if tag in ("Col", "Row", "View", "ScrollView"):
+            if tag == "Screen" and in_named_screen:
+                in_named_screen = False
+                out_lines.append("ENDSCR")
+            elif tag in ("Col", "Row", "View", "ScrollView"):
                 out_lines.append("END")
             elif tag == "Text":
                 in_text = False
@@ -684,7 +694,13 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         p = _parse_jsx_props(raw_props)
         st = _resolve_style(p.get("style"), sheets)
 
-        if tag in ("Screen", "SafeAreaView"):
+        if tag == "Navigator":
+            if p.get("icon"):
+                out_lines.append(f"ICON|{p['icon']}")
+        elif tag == "Screen" and p.get("name"):
+            in_named_screen = True
+            out_lines.append(f"SCR|{p['name']}|{p.get('title', p['name'])}|{p.get('subtitle', '')}")
+        elif tag in ("Screen", "SafeAreaView"):
             if p.get("icon"):
                 out_lines.append(f"ICON|{p['icon']}")
             out_lines.append(f"H|{p.get('title', 'App')}|{p.get('subtitle', 'EspApp')}")
@@ -896,7 +912,37 @@ const styles = StyleSheet.create({
         print("COMPILER TEST FAILED. Missing:", failed, file=sys.stderr)
         print("Output:\n" + out, file=sys.stderr)
         return 1
-    print(f"COMPILER TEST PASSED ({len(expected_snippets)} assertions OK)")
+
+    multi_sample = """
+import { Navigator, Screen, View, Text, TouchableOpacity, navigation } from "@esp32-os/react-native";
+export default function MultiApp() {
+  return (
+    <Navigator initial="main" icon="control">
+      <Screen name="main" title="Settings">
+        <TouchableOpacity variant="primary" onPress={() => navigation.navigate("about")}><Text>About</Text></TouchableOpacity>
+      </Screen>
+      <Screen name="about" title="About">
+        <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}><Text>Back</Text></TouchableOpacity>
+      </Screen>
+    </Navigator>
+  );
+}
+"""
+    mout = compile_tsx_to_eapp(multi_sample)
+    multi_expected = [
+        "ICON|control",
+        "SCR|main|Settings|",
+        "BTN|About|nav:about|primary|1",
+        "ENDSCR",
+        "SCR|about|About|",
+        "BTN|Back|nav:back|secondary|1",
+    ]
+    mfailed = [s for s in multi_expected if s not in mout]
+    if mfailed:
+        print("MULTI-SCREEN TEST FAILED. Missing:", mfailed, file=sys.stderr)
+        print("Output:\n" + mout, file=sys.stderr)
+        return 1
+    print(f"COMPILER TEST PASSED ({len(expected_snippets) + len(multi_expected)} assertions OK)")
     return 0
 
 

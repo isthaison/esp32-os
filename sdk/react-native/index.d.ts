@@ -201,6 +201,8 @@ export declare const NativeModules: {
     setAutoLock(secs: number): void;
     resetConfig(): void;
     setPin(pinOrStateKey: string): void;
+    togglePowerSave(): void;
+    sampleBattery(): void;
   };
   Sys: {
     openTasks(): void;
@@ -437,6 +439,8 @@ declare global {
   const pkg_remote: string;
   const pkg_repo: string;
   const battery: string;
+  const battery_mv: string;
+  const power_mode: string;
   const lock_state: string;
   const auto_lock: string;
   const notif_count: string;

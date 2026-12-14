@@ -16,7 +16,7 @@ export default function ControlApp() {
   const [vol, setVol] = useState(70);
 
   return (
-    <SafeAreaView title="Control Center" subtitle="{wifi_ssid}" icon="brightness">
+    <SafeAreaView title="Control Center" subtitle="{battery}" icon="brightness">
       <ScrollView style={styles.col}>
         <View style={styles.tilesRow}>
           <TouchableOpacity style={[styles.tile, styles.bgBlue]} onPress={() => NativeModules.App.open("wifi")}>
@@ -43,6 +43,9 @@ export default function ControlApp() {
         <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}>
             <Text>Mute</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.togglePowerSave()}>
+            <Text>Low Pwr</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.lock()}>
             <Text>Lock</Text>

@@ -1,8 +1,15 @@
 STATE|sel_notif=""
 ICON|power
-SCR|main|Battery & Security|
+SCR|main|Battery & Security|{power_mode}
 COL|6|1|0
-BAR|Battery ({battery})|battery|100
+BAR|Battery ({battery} · {battery_mv})|battery|100
+ROW|10|0|46|0|9|card|14
+COL|8|0|28|28|0|#34C759|7
+TEXT|P|1|white|center|1
+END
+TEXT|Power / Voltage|1|||1
+TEXT|{power_mode} · {battery_mv}|1|muted|right|0|220
+END
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#007AFF|7
 TEXT|L|1|white|center|1
@@ -25,11 +32,13 @@ TEXT|Uptime / Board|1|||1
 TEXT|{uptime}s - {board}|1|muted|right|0|220
 END
 ROW|6|0|40
-BTN|Lock Now|power:lock|primary|1
+BTN|Low Power|power:save|primary|1
+BTN|Sample ADC|power:sample|secondary|1
+BTN|Lock Now|power:lock|secondary|1
 BTN|Auto-Lock|power:autolock_cycle|secondary|1
-BTN|Boot Lock|power:lock_toggle|secondary|1
 END
 ROW|6|0|40
+BTN|Boot Lock|power:lock_toggle|secondary|1
 BTN|Alerts ({notif_count})|nav:alerts|secondary|1
 BTN|Read Alert|notify:speak|secondary|1
 BTN|Restart|power:reboot|danger|1

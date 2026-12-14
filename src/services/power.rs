@@ -33,6 +33,21 @@ impl OsService for PowerService {
                 );
                 true
             }
+            "battery_mv" => {
+                let st = crate::drivers::power::status();
+                let _ = write!(
+                    out,
+                    "{} mV ({})",
+                    st.battery_mv,
+                    if st.has_battery_adc { "ADC" } else { "USB 5V" }
+                );
+                true
+            }
+            "power_mode" => {
+                let st = crate::drivers::power::status();
+                let _ = out.write_str(if st.power_save { "Low Power (30%)" } else { "Normal" });
+                true
+            }
             "board" => {
                 let _ = out.write_str(crate::board::BOARD.short_name);
                 true
@@ -138,6 +153,18 @@ impl OsService for PowerService {
             "reset_cfg" => {
                 config::reset();
                 Some("Config reset to defaults")
+            }
+            "save" => {
+                let on = crate::drivers::power::toggle_power_save();
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+                Some(if on { "Low Power ON (30%)" } else { "Low Power OFF (90%)" })
+            }
+            "sample" => {
+                let _ = crate::drivers::power::sample();
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+                Some("Battery sampled")
             }
             "reboot" => crate::platform::reboot(),
             _ => None,

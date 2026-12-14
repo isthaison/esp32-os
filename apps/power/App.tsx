@@ -19,9 +19,14 @@ export default function PowerApp() {
 
   return (
     <Navigator initial="main" icon="power">
-      <Screen name="main" title="Battery & Security">
+      <Screen name="main" title="Battery & Security" subtitle="{power_mode}">
         <ScrollView style={styles.list}>
-          <ProgressBar label="Battery ({battery})" state="battery" max={100} />
+          <ProgressBar label="Battery ({battery} · {battery_mv})" state="battery" max={100} />
+          <View style={styles.row}>
+            <View style={[styles.badge, styles.bgGreen]}><Text style={styles.badgeTxt}>P</Text></View>
+            <Text style={styles.label}>Power / Voltage</Text>
+            <Text style={styles.val}>{power_mode} · {battery_mv}</Text>
+          </View>
           <View style={styles.row}>
             <View style={[styles.badge, styles.bgBlue]}><Text style={styles.badgeTxt}>L</Text></View>
             <Text style={styles.label}>Lock / Auto-Lock</Text>
@@ -38,17 +43,23 @@ export default function PowerApp() {
             <Text style={styles.val}>{uptime}s - {board}</Text>
           </View>
           <View style={styles.actions}>
-            <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.lock()}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.togglePowerSave()}>
+              <Text>Low Power</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.sampleBattery()}>
+              <Text>Sample ADC</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.lock()}>
               <Text>Lock Now</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.cycleAutoLock()}>
               <Text>Auto-Lock</Text>
             </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.toggleBootLock()}>
               <Text>Boot Lock</Text>
             </TouchableOpacity>
-          </View>
-          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("alerts")}>
               <Text>Alerts ({notif_count})</Text>
             </TouchableOpacity>
@@ -94,6 +105,7 @@ const styles = StyleSheet.create({
   badge: { width: 28, height: 28, borderRadius: 7 },
   badgeTxt: { color: "white", textAlign: "center", flex: 1 },
   bgBlue: { backgroundColor: "#007AFF" },
+  bgGreen: { backgroundColor: "#34C759" },
   bgOrange: { backgroundColor: "#FF9500" },
   bgGray: { backgroundColor: "#8E8E93" },
   label: { flex: 1 },

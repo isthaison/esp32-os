@@ -1056,6 +1056,8 @@ def _compile_js_stmt(
         "NativeModules.Power.toggleBootLock()": "power:lock_toggle",
         "NativeModules.Power.cycleAutoLock()": "power:autolock_cycle",
         "NativeModules.Power.resetConfig()": "power:reset_cfg",
+        "NativeModules.Power.togglePowerSave()": "power:save",
+        "NativeModules.Power.sampleBattery()": "power:sample",
         "Notifications.clear()": "notify:clear",
         "Notifications.markRead()": "notify:mark_read",
         "Notifications.open()": "notify:open",
@@ -3197,6 +3199,8 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => NativeModules.Net.forget()}><Text>NetFgt</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Sys.clearDmesg()}><Text>ClrDmesg</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Sys.saveDmesg()}><Text>SavDmesg</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Power.togglePowerSave()}><Text>PwrSave</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Power.sampleBattery()}><Text>PwrAdc</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
         <Switch label="Light" state="n" onValueChange={(v) => { if (v) NativeModules.Led.on(); else NativeModules.Led.off(); }} />
@@ -3253,6 +3257,8 @@ const styles = StyleSheet.create({
         "BTN|NetFgt|net:forget|secondary|1",
         "BTN|ClrDmesg|sys:clear_dmesg|secondary|1",
         "BTN|SavDmesg|sys:save_dmesg|secondary|1",
+        "BTN|PwrSave|power:save|secondary|1",
+        "BTN|PwrAdc|power:sample|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",
         "TOG|Light|n|ev",
         "if _b0==0 then led:off",

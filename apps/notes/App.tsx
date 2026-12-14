@@ -9,31 +9,95 @@ import {
   TextInput,
   StyleSheet,
   NativeModules,
+  Notifications,
+  Alert,
 } from "@esp32-os/react-native";
 
+const SLOTS = [
+  { id: 1, label: "Quick", file: "note.txt" },
+  { id: 2, label: "Tasks", file: "tasks.txt" },
+  { id: 3, label: "Ideas", file: "ideas.txt" },
+];
+
 export default function NotesApp() {
+  const [slot, setSlot] = useState(1);
   const [note, setNote] = useState("Hello ESP32-OS!");
 
   useEffect(() => {
     NativeModules.Fs.load("note.txt", "note");
   }, []);
 
+  function saveActive() {
+    switch (slot) {
+      case 1:
+        NativeModules.Fs.save("note.txt", "note");
+        break;
+      case 2:
+        NativeModules.Fs.save("tasks.txt", "note");
+        break;
+      default:
+        NativeModules.Fs.save("ideas.txt", "note");
+        break;
+    }
+    Alert.alert("Note saved");
+  }
+
+  function loadActive() {
+    switch (slot) {
+      case 1:
+        NativeModules.Fs.load("note.txt", "note");
+        break;
+      case 2:
+        NativeModules.Fs.load("tasks.txt", "note");
+        break;
+      default:
+        NativeModules.Fs.load("ideas.txt", "note");
+        break;
+    }
+  }
+
+  function clearActive() {
+    setNote("");
+    Alert.alert("Cleared editor");
+  }
+
   return (
-    <SafeAreaView title="Notes" subtitle="/home/note.txt" icon="note">
+    <SafeAreaView title="Notes" subtitle="Flash Notebook" icon="note">
       <ScrollView style={styles.col}>
+        <View style={styles.tabs}>
+          {SLOTS.map((s) => (
+            <TouchableOpacity
+              key={s.id}
+              variant="secondary"
+              onPress={() => {
+                setSlot(s.id);
+                NativeModules.Fs.load(s.file, "note");
+              }}
+            >
+              <Text>{s.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
         <View style={styles.noteCard}>
-          <Text style={styles.noteHdr}>Quick Note</Text>
+          {SLOTS.map((s) => (
+            <View key={s.id}>
+              {slot === s.id && <Text style={styles.noteHdr}>{s.label} - /home/{s.file}</Text>}
+            </View>
+          ))}
           <Text style={styles.noteBody}>{note}</Text>
         </View>
         <TextInput label="Edit Note" state="note" placeholder="Tap to type via keyboard..." />
         <View style={styles.actions}>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.save("note.txt", "note")}>
-            <Text>Save to Flash</Text>
+          <TouchableOpacity variant="primary" onPress={saveActive}>
+            <Text>Save</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.load("note.txt", "note")}>
-            <Text>Load</Text>
+          <TouchableOpacity variant="secondary" onPress={loadActive}>
+            <Text>Reload</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="danger" onPress={() => setNote("")}>
+          <TouchableOpacity variant="secondary" onPress={() => Notifications.send("Note", note)}>
+            <Text>Pin</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="danger" onPress={clearActive}>
             <Text>Clear</Text>
           </TouchableOpacity>
         </View>
@@ -43,9 +107,10 @@ export default function NotesApp() {
 }
 
 const styles = StyleSheet.create({
-  col: { flex: 1, gap: 10 },
-  noteCard: { height: 92, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 18 },
+  col: { flex: 1, gap: 8 },
+  tabs: { flexDirection: "row", gap: 6, height: 36 },
+  noteCard: { height: 92, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 18 },
   noteHdr: { color: "orange" },
   noteBody: { flex: 1 },
-  actions: { flexDirection: "row", gap: 8, height: 42 },
+  actions: { flexDirection: "row", gap: 6, height: 40 },
 });

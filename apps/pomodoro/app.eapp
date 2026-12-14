@@ -1,3 +1,4 @@
+STATE|mode=0
 STATE|secs=1500
 STATE|running=0
 STATE|sessions=0
@@ -5,9 +6,28 @@ MEMO|mins=secs/60
 MEMO|rem=secs%60
 ICON|bell
 H|Focus|Pomodoro
-COL|10|1|0
-COL|4|0|88|0|14|card|18
-TEXT|{running?Focusing...:Paused} ({sessions} / 8)|1|muted|center
+COL|8|1|0
+ROW|6|0|36
+BTN|Focus 25m|ev1|secondary|1
+BTN|Short 5m|ev2|secondary|1
+BTN|Long 15m|ev3|secondary|1
+END
+COL|4|0|84|0|12|card|18
+COL|8|0|0
+IF|mode==0
+TEXT|Focus 25m - {running?Running:Paused} ({sessions}/8)|1|muted|center
+ENDIF
+END
+COL|8|0|0
+IF|mode==1
+TEXT|Short 5m - {running?Running:Paused} ({sessions}/8)|1|muted|center
+ENDIF
+END
+COL|8|0|0
+IF|mode==2
+TEXT|Long 15m - {running?Running:Paused} ({sessions}/8)|1|muted|center
+ENDIF
+END
 TEXT|{mins}m {rem}s|2|accent|center|1
 END
 IF|sessions>=8
@@ -16,18 +36,21 @@ TEXT|Daily goal reached! Great work.|1|green|center
 END
 ENDIF
 BAR|Daily Goal|sessions|8
-ROW|8|0|42
+ROW|8|0|40
 IF|running
-BTN|Pause|ev1|secondary|1
+BTN|Pause|ev4|secondary|1
 ELSE
-BTN|Start|ev1|primary|1
+BTN|Start|ev4|primary|1
 ENDIF
-BTN|Reset 25m|ev2|secondary|1
-BTN|+1 Done|ev3|secondary|1
+BTN|Reset|ev5|secondary|1
+BTN|+1 Done|ev6|secondary|1
 END
 END
 TIMER|1000|if running then set secs=secs-1
-EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then set sessions=sessions+1;if secs<=0 then beep:880:200;if secs<=0 then toast:Focus session complete!;if secs<=0 then set secs=1500
-ON|ev1|set running=!running
-ON|ev2|set running=0;set secs=1500
-ON|ev3|set running=0;set secs=1500;set sessions=sessions+1;beep:880:140;toast:Session complete!
+EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then beep:880:200;if secs<=0 then set _b1=0;if secs<=0 then if mode==0 then set _b1=1;if secs<=0 then if _b1==1 then set sessions=sessions+1;if secs<=0 then if _b1==1 then notify:push:Focus:Focus complete! Take a 5m break.;if secs<=0 then if _b1==1 then toast:Focus complete! Starting 5m break;if secs<=0 then if _b1==1 then set mode=1;if secs<=0 then if _b1==1 then set secs=300;if secs<=0 then if _b1==0 then notify:push:Focus:Break finished! Ready to focus.;if secs<=0 then if _b1==0 then toast:Break finished! Ready to focus;if secs<=0 then if _b1==0 then set mode=0;if secs<=0 then if _b1==0 then set secs=1500
+ON|ev1|set running=0;set mode=0;set secs=1500
+ON|ev2|set running=0;set mode=1;set secs=300
+ON|ev3|set running=0;set mode=2;set secs=900
+ON|ev4|set running=!running
+ON|ev5|set running=0;set _s0=mode;set _b0=0;if _b0==0&&_s0==1 then set _b0=1;if _b0==1 then set secs=300;if _b0==0&&_s0==2 then set _b0=2;if _b0==2 then set secs=900;if _b0==0 then set secs=1500
+ON|ev6|set running=0;set secs=1500;set mode=0;set sessions=sessions+1;beep:880:140;notify:push:Focus:Session logged!;toast:Session complete!

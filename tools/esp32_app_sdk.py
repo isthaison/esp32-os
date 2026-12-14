@@ -620,13 +620,40 @@ def _compile_js_stmt(
     if s in ("break", "continue"):
         return s
 
+    def flatten_vm_stmts(compiled_list: list[str]) -> list[str]:
+        """Split `;`-joined sub-statements (preserving `while ...;...;end` blocks intact)."""
+        flat: list[str] = []
+        for item in compiled_list:
+            wdepth = 0
+            buf: list[str] = []
+            for part in item.split(";"):
+                p = part.strip()
+                if not p:
+                    continue
+                if p.startswith("while "):
+                    wdepth += 1
+                    buf.append(p)
+                elif p == "end" and wdepth > 0:
+                    wdepth -= 1
+                    buf.append(p)
+                    if wdepth == 0:
+                        flat.append(";".join(buf))
+                        buf.clear()
+                elif wdepth > 0:
+                    buf.append(p)
+                else:
+                    flat.append(p)
+            if buf:
+                flat.append(";".join(buf))
+        return flat
+
     def compile_sub_block(raw_block: str) -> list[str]:
         res: list[str] = []
         for sub in _split_js_stmts(raw_block):
             c = _compile_js_stmt(sub, setters, refs, reducers, const_arrays, named_handlers, depth + 1)
             if c:
                 res.append(c)
-        return res
+        return flatten_vm_stmts(res)
 
     # 1. `do { body } while (cond)`
     if re.match(r"^do\s*\{", s):
@@ -3575,6 +3602,18 @@ export default function FlowPipeApp() {
         "ON|ev2|set _s0=mode;set _b0=0;if _b0==0&&_s0==0 then set _b0=1;if _b0==0&&_s0==1 then set _b0=1;if _b0==1 then set out=100;if _b0==0&&_s0==2 then set _b0=2;if _b0==2 then set out=200;if _b0==0 then set out=0",
         "ON|ev3|beep:523:90;beep:784:90",
     ]
+    # Also verify nested `if (outer) { if (inner) { ... } else { ... } }` prefixes every inner stmt
+    nested_if_out = compile_tsx_to_eapp(
+        'import { useState, SafeAreaView, TouchableOpacity, Text } from "@esp32-os/react-native";\n'
+        'export default function N() {\n'
+        '  const [a, setA] = useState(0);\n'
+        '  const [b, setB] = useState(0);\n'
+        '  return (<SafeAreaView title="N"><TouchableOpacity onPress={() => { if (a <= 0) { if (b === 0) { setB(1); } else { setB(0); } } }}><Text>Go</Text></TouchableOpacity></SafeAreaView>);\n'
+        '}\n'
+    )
+    if "ON|ev1|if a<=0 then set _b1=0;if a<=0 then if b==0 then set _b1=1;if a<=0 then if _b1==1 then set b=1;if a<=0 then if _b1==0 then set b=0" not in nested_if_out:
+        print("NESTED IF/ELSE TEST FAILED. Output:\n" + nested_if_out, file=sys.stderr)
+        return 1
     fpfailed = [s for s in flow_pipe_expected if s not in fpout]
     if fpfailed or "Mid:659" in fpout or "Low:523" in fpout:
         print("FLOW/PIPELINE TEST FAILED. Missing:", fpfailed, file=sys.stderr)

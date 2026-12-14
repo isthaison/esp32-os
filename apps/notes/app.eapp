@@ -1,17 +1,43 @@
+STATE|slot=1
 STATE|note="Hello ESP32-OS!"
 ICON|note
-H|Notes|/home/note.txt
-COL|10|1|0
-COL|6|0|92|0|14|card|18
-TEXT|Quick Note|1|orange
+H|Notes|Flash Notebook
+COL|8|1|0
+ROW|6|0|36
+BTN|Quick|ev1|secondary|1
+BTN|Tasks|ev2|secondary|1
+BTN|Ideas|ev3|secondary|1
+END
+COL|4|0|92|0|12|card|18
+COL|8|0|0
+IF|slot==1
+TEXT|Quick - /home/note.txt|1|orange
+ENDIF
+END
+COL|8|0|0
+IF|slot==2
+TEXT|Tasks - /home/tasks.txt|1|orange
+ENDIF
+END
+COL|8|0|0
+IF|slot==3
+TEXT|Ideas - /home/ideas.txt|1|orange
+ENDIF
+END
 TEXT|{note}|1|||1
 END
 INP|Edit Note|note|Tap to type via keyboard...
-ROW|8|0|42
-BTN|Save to Flash|fs:save:note.txt:note|primary|1
-BTN|Load|fs:load:note.txt:note|secondary|1
-BTN|Clear|ev1|danger|1
+ROW|6|0|40
+BTN|Save|ev4|primary|1
+BTN|Reload|ev5|secondary|1
+BTN|Pin|notify:push:Note:note|secondary|1
+BTN|Clear|ev6|danger|1
 END
 END
 EFFECT|mount|fs:load:note.txt:note
-ON|ev1|set note=""
+ON|ev1|set slot=1;fs:load:note.txt:note
+ON|ev2|set slot=2;fs:load:tasks.txt:note
+ON|ev3|set slot=3;fs:load:ideas.txt:note
+ON|ev4|set _s0=slot;set _b0=0;if _b0==0&&_s0==1 then set _b0=1;if _b0==1 then fs:save:note.txt:note;if _b0==0&&_s0==2 then set _b0=2;if _b0==2 then fs:save:tasks.txt:note;if _b0==0 then fs:save:ideas.txt:note;toast:Note saved
+ON|ev5|set _s0=slot;set _b0=0;if _b0==0&&_s0==1 then set _b0=1;if _b0==1 then fs:load:note.txt:note;if _b0==0&&_s0==2 then set _b0=2;if _b0==2 then fs:load:tasks.txt:note;if _b0==0 then fs:load:ideas.txt:note
+ON|ev6|set note="";toast:Cleared editor

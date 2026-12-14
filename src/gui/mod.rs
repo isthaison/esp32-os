@@ -31,14 +31,11 @@ use crate::kernel::{executor, heap, sync::Mutex, time};
 
 pub(super) const MAX_APP_COUNTERS: usize = 8;
 
-/// The built-in Core OS screens.
+/// The 6 irreducible built-in Core OS screens.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Dashboard,
-    Tasks,
     Wifi,
     Bluetooth,
-    Settings,
     Apps,
     Switcher,
     AppHost,
@@ -47,12 +44,9 @@ pub enum Screen {
 
 impl Screen {
     /// All built-in Core OS screens, in cycle order.
-    pub const ALL: [Screen; 9] = [
-        Screen::Dashboard,
-        Screen::Tasks,
+    pub const ALL: [Screen; 6] = [
         Screen::Wifi,
         Screen::Bluetooth,
-        Screen::Settings,
         Screen::Apps,
         Screen::Switcher,
         Screen::AppHost,
@@ -62,15 +56,12 @@ impl Screen {
     /// Zero-based position in [`Screen::ALL`].
     pub const fn index(self) -> usize {
         match self {
-            Screen::Dashboard => 0,
-            Screen::Tasks => 1,
-            Screen::Wifi => 2,
-            Screen::Bluetooth => 3,
-            Screen::Settings => 4,
-            Screen::Apps => 5,
-            Screen::Switcher => 6,
-            Screen::AppHost => 7,
-            Screen::Store => 8,
+            Screen::Wifi => 0,
+            Screen::Bluetooth => 1,
+            Screen::Apps => 2,
+            Screen::Switcher => 3,
+            Screen::AppHost => 4,
+            Screen::Store => 5,
         }
     }
 
@@ -189,7 +180,7 @@ impl UiState {
             apps_scroll: 0,
             settings_scroll: 0,
             switcher_scroll: 0,
-            recent_apps: [Screen::Dashboard; 8],
+            recent_apps: [Screen::Apps; 8],
             recent_len: 0,
             ble_enabled: false,
             ble_discoverable: false,
@@ -381,8 +372,6 @@ pub fn close_app(screen: Screen) {
             s.wifi_scroll = 0;
         }),
         Screen::Bluetooth => STATE.with(|s| s.ble_scroll = 0),
-        Screen::Tasks => STATE.with(|s| s.tasks_scroll = 0),
-        Screen::Settings => STATE.with(|s| s.settings_scroll = 0),
         _ => {}
     }
 
@@ -1191,11 +1180,6 @@ pub(self) fn spawn_counter_app() {
     if running < MAX_APP_COUNTERS {
         let index = executor::EXECUTOR.spawned() as u32 + 1;
         let _ = executor::spawn("app-counter", crate::apps::counter(index, 1000));
-        let (w, h) = STATE.with(|s| (s.width as i32, s.height as i32));
-        let list_rect = apps::tasks::list_rect(w, h);
-        let count = executor::EXECUTOR.task_info().len();
-        let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
-        STATE.with(|s| s.tasks_scroll = metrics.max_scroll);
         show_toast("Started counter task");
     } else {
         show_toast("Max 8 counters reached");
@@ -1205,26 +1189,6 @@ pub(self) fn spawn_counter_app() {
 fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
     let screen = STATE.with(|s| s.screen);
     match screen {
-        Screen::Tasks => {
-            let list_rect = apps::tasks::list_rect(width, height);
-            if !in_rect(start_x, start_y, list_rect) {
-                return false;
-            }
-            let tab = STATE.with(|s| s.tasks_tab);
-            let count = if tab == 1 {
-                crate::kernel::service::count()
-            } else {
-                executor::EXECUTOR.task_info().len()
-            };
-            let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
-            if metrics.max_scroll == 0 {
-                return false;
-            }
-            STATE.with(|s| {
-                s.tasks_scroll = (s.tasks_scroll - delta_y).clamp(0, metrics.max_scroll);
-            });
-            true
-        }
         Screen::Wifi => {
             let kb_open = STATE.with(|s| s.wifi_kb_open);
             if kb_open {
@@ -1295,21 +1259,6 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             }
             STATE.with(|s| {
                 s.apps_scroll = (s.apps_scroll - delta_y).clamp(0, max_s);
-            });
-            true
-        }
-        Screen::Settings => {
-            let list_rect = apps::settings::list_rect(width, height);
-            if !in_rect(start_x, start_y, list_rect) {
-                return false;
-            }
-            let rh = apps::settings::row_height(height);
-            let metrics = components::scroll_list_metrics(list_rect.3, apps::settings::ITEM_COUNT, rh, 6);
-            if metrics.max_scroll == 0 {
-                return false;
-            }
-            STATE.with(|s| {
-                s.settings_scroll = (s.settings_scroll - delta_y).clamp(0, metrics.max_scroll);
             });
             true
         }
@@ -1398,10 +1347,13 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
             show_toast("Audio not ready");
         }
     } else if in_rect(x, y, layout.settings) {
-        STATE.with(|s| {
-            s.control_shade = false;
-            s.screen = Screen::Settings;
-        });
+        STATE.with(|s| s.control_shade = false);
+        if crate::kernel::pkg::launch("settings").is_ok() {
+            set_screen(Screen::AppHost);
+        } else {
+            show_toast("Install 'settings' from Store");
+            set_screen(Screen::Store);
+        }
     }
 }
 

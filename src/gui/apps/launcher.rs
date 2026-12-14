@@ -7,12 +7,22 @@ use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, Color};
 use super::super::{Screen, set_screen};
 
-/// Pinned 4 Core OS apps in the bottom Dock (metadata derived from [`super::APP_TABLE`]).
-const DOCK_SCREENS: [Screen; 4] = [
-    Screen::Dashboard,
-    Screen::Tasks,
-    Screen::Store,
-    Screen::Settings,
+#[derive(Clone, Copy)]
+enum DockItem {
+    Core(Screen),
+    Pkg { id: &'static str, icon: Icon, color: Color },
+}
+
+/// Pinned 4 items in the bottom Dock: Wi-Fi, Bluetooth, Store, and React Native Settings.
+const DOCK_ITEMS: [DockItem; 4] = [
+    DockItem::Core(Screen::Wifi),
+    DockItem::Core(Screen::Bluetooth),
+    DockItem::Core(Screen::Store),
+    DockItem::Pkg {
+        id: "settings",
+        icon: Icon::Control,
+        color: theme::rgb(99, 99, 102),
+    },
 ];
 
 fn home_builtin_count() -> usize {
@@ -231,10 +241,16 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     canvas.round_rect(dx, dy, dw, dh, 22, theme::surface_hi());
     canvas.round_rect_stroke(dx, dy, dw, dh, 22, theme::border());
 
-    let slot_w = dw / DOCK_SCREENS.len() as i32;
+    let slot_w = dw / DOCK_ITEMS.len() as i32;
     let icon_y = dy + (dh - layout.dock_icon_size) / 2;
-    for (i, &screen) in DOCK_SCREENS.iter().enumerate() {
-        let desc = super::meta(screen);
+    for (i, item) in DOCK_ITEMS.iter().enumerate() {
+        let (icon, color) = match *item {
+            DockItem::Core(screen) => {
+                let d = super::meta(screen);
+                (d.icon, d.color)
+            }
+            DockItem::Pkg { icon, color, .. } => (icon, color),
+        };
         let cx = dx + i as i32 * slot_w + slot_w / 2;
         let icon_rect = (
             cx - layout.dock_icon_size / 2,
@@ -248,8 +264,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             cx,
             icon_y,
             layout.dock_icon_size,
-            desc.icon,
-            desc.color,
+            icon,
+            color,
             None,
             pressed,
         );
@@ -262,10 +278,20 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
     // 1. Check Floating Bottom Dock first
     let (dx, dy, dw, dh) = layout.dock_rect;
     if x >= dx && x < dx + dw && y >= dy && y < dy + dh {
-        let slot_w = (dw / DOCK_SCREENS.len() as i32).max(1);
+        let slot_w = (dw / DOCK_ITEMS.len() as i32).max(1);
         let idx = ((x - dx) / slot_w) as usize;
-        if let Some(&screen) = DOCK_SCREENS.get(idx) {
-            set_screen(screen);
+        if let Some(item) = DOCK_ITEMS.get(idx) {
+            match *item {
+                DockItem::Core(screen) => set_screen(screen),
+                DockItem::Pkg { id, .. } => {
+                    if crate::kernel::pkg::launch(id).is_ok() {
+                        set_screen(Screen::AppHost);
+                    } else {
+                        super::super::show_toast("Install 'settings' from Store");
+                        set_screen(Screen::Store);
+                    }
+                }
+            }
         }
         return;
     }

@@ -221,21 +221,6 @@ fn draw_app_card(
     let mid_x = body_x + body_w / 2;
     let mid_y = body_y + body_h / 2;
     match screen {
-        Screen::Dashboard | Screen::Tasks => {
-            let pct = super::heap_percent(&frame.heap);
-            let mut txt = FmtBuf::<20>::new();
-            let _ = write!(txt, "RAM {}%", pct);
-            canvas.text_center(mid_x, mid_y - 16, txt.as_str(), 2, theme::level_color(pct));
-            components::progress_bar(
-                canvas,
-                body_x + 14,
-                mid_y + 8,
-                body_w - 28,
-                8,
-                pct.min(100) as u8,
-                theme::level_color(pct),
-            );
-        }
         Screen::Wifi => {
             let mut ip_s = FmtBuf::<20>::new();
             #[cfg(feature = "drv-wifi-s3")]

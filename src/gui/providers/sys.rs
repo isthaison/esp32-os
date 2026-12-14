@@ -48,16 +48,31 @@ impl AppProvider for SysProvider {
         }
         match cmd {
             "tasks" => {
-                set_screen(Screen::Tasks);
-                None
+                if crate::kernel::pkg::launch("tasks").is_ok() {
+                    set_screen(Screen::AppHost);
+                    None
+                } else {
+                    set_screen(Screen::Store);
+                    Some("Install 'tasks' from Store")
+                }
             }
             "dashboard" => {
-                set_screen(Screen::Dashboard);
-                None
+                if crate::kernel::pkg::launch("sysmon").is_ok() {
+                    set_screen(Screen::AppHost);
+                    None
+                } else {
+                    set_screen(Screen::Store);
+                    Some("Install 'sysmon' from Store")
+                }
             }
             "settings" => {
-                set_screen(Screen::Settings);
-                None
+                if crate::kernel::pkg::launch("settings").is_ok() {
+                    set_screen(Screen::AppHost);
+                    None
+                } else {
+                    set_screen(Screen::Store);
+                    Some("Install 'settings' from Store")
+                }
             }
             "spawn" => {
                 spawn_counter_app();

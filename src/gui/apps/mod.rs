@@ -1,19 +1,17 @@
-//! Modular Core OS GUI applications driven by a single declarative [`APP_TABLE`].
+//! Minimal Core OS Shell & Runtime screens driven by a single declarative [`APP_TABLE`].
 //!
-//! Only strictly essential Core OS screens (Shell, Hardware Radio/Audio, System
-//! Monitor, App Store, and Sandboxed AppHost) live in firmware. User apps and
-//! modular Settings sub-apps (`camera`, `alarm`, `theme`, `language`, `time`,
-//! `power`, `about`, etc.) are distributed as `.eapp` packages in `apps/` and
-//! installed dynamically into Flash `/apps`.
+//! Only the 6 strictly irreducible Core OS screens stay in firmware:
+//! `Wifi`, `Bluetooth`, `Apps` (SpringBoard), `Switcher`, `AppHost` (React Native
+//! runtime), and `Store`. Every user app and Settings/System screen (`settings`,
+//! `sysmon`, `tasks`, `about`, `theme`, `language`, `time`, `power`, `camera`,
+//! `dimmer`, `notes`, `calc`, `alarm`, `counter`, `piano`, `switches`, `pomodoro`)
+//! is authored in React Native (`apps/*/App.tsx`) and installed dynamically into Flash `/apps`.
 
 pub mod app_host;
 pub mod bluetooth;
-pub mod dashboard;
 pub mod launcher;
-pub mod settings;
 pub mod store;
 pub mod switcher;
-pub mod tasks;
 pub mod wifi;
 
 use core::fmt::Write;
@@ -31,8 +29,7 @@ use super::theme::{self, Color};
 #[allow(dead_code)]
 pub enum AppCategory {
     Shell,
-    System,
-    Settings,
+    Radio,
     Store,
 }
 
@@ -43,6 +40,7 @@ pub struct TouchCtx<'a> {
     pub width: i32,
     pub height: i32,
     pub apps_scroll: i32,
+    #[allow(dead_code)]
     pub settings_scroll: i32,
     pub switcher_scroll: i32,
     pub recent_apps: &'a [Screen],
@@ -66,54 +64,25 @@ pub struct AppDescriptor {
     pub on_touch: fn(&TouchCtx<'_>),
 }
 
-fn touch_dashboard(c: &TouchCtx<'_>) { dashboard::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_tasks(c: &TouchCtx<'_>) { tasks::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_wifi(c: &TouchCtx<'_>) { wifi::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_bluetooth(c: &TouchCtx<'_>) { bluetooth::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_settings(c: &TouchCtx<'_>) { settings::on_touch(c.x, c.y, c.width, c.height, c.settings_scroll); }
 fn touch_launcher(c: &TouchCtx<'_>) { launcher::on_touch(c.x, c.y, c.width, c.height, c.apps_scroll); }
 fn touch_switcher(c: &TouchCtx<'_>) { switcher::on_touch(c.x, c.y, c.width, c.height, c.recent_apps, c.switcher_scroll); }
 fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_store(c: &TouchCtx<'_>) { store::on_touch(c.x, c.y, c.width, c.height); }
 
-/// Central data-driven registry of Core OS screens (ordered by `Screen::index()`).
-pub const APP_TABLE: [AppDescriptor; 9] = [
-    AppDescriptor {
-        screen: Screen::Dashboard,
-        id: "dashboard",
-        title: "System",
-        icon: Icon::Dashboard,
-        color: theme::rgb(10, 132, 255),
-        category: AppCategory::System,
-        is_scrollable: false,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Apps,
-        draw: dashboard::draw,
-        on_touch: touch_dashboard,
-    },
-    AppDescriptor {
-        screen: Screen::Tasks,
-        id: "tasks",
-        title: "Tasks",
-        icon: Icon::Tasks,
-        color: theme::rgb(94, 92, 230),
-        category: AppCategory::System,
-        is_scrollable: true,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Settings,
-        draw: tasks::draw,
-        on_touch: touch_tasks,
-    },
+/// Central data-driven registry of the 6 Core OS screens (ordered by `Screen::index()`).
+pub const APP_TABLE: [AppDescriptor; 6] = [
     AppDescriptor {
         screen: Screen::Wifi,
         id: "wifi",
         title: "Wi-Fi",
         icon: Icon::Wifi,
         color: theme::rgb(10, 132, 255),
-        category: AppCategory::Settings,
+        category: AppCategory::Radio,
         is_scrollable: true,
-        show_on_home: true,
-        parent: Screen::Settings,
+        show_on_home: false, // Pinned in Dock
+        parent: Screen::Apps,
         draw: wifi::draw,
         on_touch: touch_wifi,
     },
@@ -123,25 +92,12 @@ pub const APP_TABLE: [AppDescriptor; 9] = [
         title: "Bluetooth",
         icon: Icon::Bluetooth,
         color: theme::rgb(0, 122, 255),
-        category: AppCategory::Settings,
+        category: AppCategory::Radio,
         is_scrollable: true,
-        show_on_home: true,
-        parent: Screen::Settings,
-        draw: bluetooth::draw,
-        on_touch: touch_bluetooth,
-    },
-    AppDescriptor {
-        screen: Screen::Settings,
-        id: "settings",
-        title: "Settings",
-        icon: Icon::Control,
-        color: theme::rgb(99, 99, 102),
-        category: AppCategory::Settings,
-        is_scrollable: false,
         show_on_home: false, // Pinned in Dock
         parent: Screen::Apps,
-        draw: settings::draw,
-        on_touch: touch_settings,
+        draw: bluetooth::draw,
+        on_touch: touch_bluetooth,
     },
     AppDescriptor {
         screen: Screen::Apps,
@@ -216,8 +172,6 @@ pub fn find_by_arg(text: &str) -> Option<Screen> {
     }
     match text {
         "home" | "launcher" => Some(Screen::Apps),
-        "dash" => Some(Screen::Dashboard),
-        "ps" => Some(Screen::Tasks),
         "bt" | "ble" => Some(Screen::Bluetooth),
         "pkg" | "appstore" => Some(Screen::Store),
         _ => None,
@@ -234,6 +188,7 @@ pub fn on_touch(screen: Screen, ctx: &TouchCtx<'_>) {
     (APP_TABLE[screen.index()].on_touch)(ctx);
 }
 
+#[allow(dead_code)]
 pub fn heap_percent(stats: &Stats) -> u32 {
     if stats.total == 0 {
         0
@@ -243,6 +198,7 @@ pub fn heap_percent(stats: &Stats) -> u32 {
 }
 
 /// Format a byte count as KiB with one decimal (no allocation).
+#[allow(dead_code)]
 pub fn kib(buffer: &mut FmtBuf<24>, bytes: usize) {
     let tenths = (bytes as u64 * 10 + 512) / 1024;
     let _ = write!(buffer, "{}.{} KiB", tenths / 10, tenths % 10);

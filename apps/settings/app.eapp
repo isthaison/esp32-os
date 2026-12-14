@@ -103,12 +103,17 @@ TEXT|Boot Passcode|1|||1
 TEXT|{lock_state}|1|muted|right|1
 END
 ROW|8|0|40|0|10|card|12
+TEXT|Auto-Lock Timeout|1|||1
+TEXT|{auto_lock}|1|muted|right|1
+END
+ROW|8|0|40|0|10|card|12
 TEXT|Notifications|1|||1
 TEXT|{notif_count} ({notif_unread} new)|1|muted|right|1
 END
 INP|4-Digit Lock PIN|pin|Default 1234
 ROW|8|0|38
 BTN|Save PIN|power:pin:pin|primary|1
+BTN|Auto-Lock|power:autolock_cycle|secondary|1
 BTN|Boot Lock|power:lock_toggle|secondary|1
 BTN|Lock Now|power:lock|danger|1
 END

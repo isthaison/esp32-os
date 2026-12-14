@@ -12,8 +12,8 @@ ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#007AFF|7
 TEXT|L|1|white|center|1
 END
-TEXT|Boot Passcode Lock|1|||1
-TEXT|{lock_state}|1|muted|right|0|230
+TEXT|Lock / Auto-Lock|1|||1
+TEXT|{lock_state} / {auto_lock}|1|muted|right|0|230
 END
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#FF9500|7
@@ -27,12 +27,12 @@ COL|8|0|28|28|0|#8E8E93|7
 TEXT|U|1|white|center|1
 END
 TEXT|Uptime / Board|1|||1
-TEXT|{uptime}s · {board}|1|muted|right|0|230
+TEXT|{uptime}s - {board}|1|muted|right|0|230
 END
 ROW|8|0|40
 BTN|Lock Screen|power:lock|primary|1
+BTN|Auto-Lock|power:autolock_cycle|secondary|1
 BTN|Boot Lock|power:lock_toggle|secondary|1
-BTN|Test Alert|notify:push:Security:Test alert from Power app|secondary|1
 END
 ROW|8|0|40
 BTN|Restart ESP32-OS|power:reboot|danger|1

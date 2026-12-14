@@ -115,6 +115,10 @@ export default function SettingsApp() {
             <Text style={styles.valWide}>{lock_state}</Text>
           </View>
           <View style={styles.infoRow}>
+            <Text style={styles.title}>Auto-Lock Timeout</Text>
+            <Text style={styles.valWide}>{auto_lock}</Text>
+          </View>
+          <View style={styles.infoRow}>
             <Text style={styles.title}>Notifications</Text>
             <Text style={styles.valWide}>{notif_count} ({notif_unread} new)</Text>
           </View>
@@ -122,6 +126,9 @@ export default function SettingsApp() {
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.setPin("pin")}>
               <Text>Save PIN</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.cycleAutoLock()}>
+              <Text>Auto-Lock</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.toggleBootLock()}>
               <Text>Boot Lock</Text>

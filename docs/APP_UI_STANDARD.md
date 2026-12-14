@@ -69,7 +69,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | `net` | `{wifi}`, `{wifi_state}`, `{wifi_ssid}`, `{wifi_aps}`, `{fetch_status}`, `{fetch_body}` | `net:scan`, `net:connect:<ssid>:<pass>`, `net:disconnect`, `net:fetch:<state_key>:<url_or_var>` (also `fetch(url).then(t => setState(t))`), `net:wifi`, `net:ble`, `net:store` |
 | `notify` | `{notif_count}`, `{notif_unread}`, `{notif_latest}` | `notify:push:<title>:<body_or_var>` (also `Notifications.send()`), `notify:clear`, `notify:open` |
 | `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:repo:<host>:<port>`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
-| `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`, `{lock_state}` | `power:lock`, `power:lock_toggle`, `power:pin:<4digits>`, `power:reboot` |
+| `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`, `{lock_state}`, `{auto_lock}` | `power:lock`, `power:lock_toggle`, `power:autolock_cycle`, `power:autolock:<secs>`, `power:pin:<4digits>`, `power:reboot` |
 | `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:reap`, `sys:clear_recent` |
 
 ## Responsive Design Rules

@@ -116,6 +116,8 @@ struct UiState {
     pin_buf: [u8; 4],
     pin_len: u8,
     pin_error_until_ms: u64,
+    last_activity_ms: u64,
+    dimmed: bool,
     brightness: u8,
     anim: anim::AnimState,
 }
@@ -153,6 +155,8 @@ impl UiState {
             pin_buf: [0; 4],
             pin_len: 0,
             pin_error_until_ms: 0,
+            last_activity_ms: 0,
+            dimmed: false,
             brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
             anim: anim::AnimState::new(),
         }
@@ -203,6 +207,18 @@ pub fn set_notif_shade(open: bool) {
     });
 }
 
+/// Record user interaction (touch/key/unlock), waking the screen smoothly if auto-dimmed.
+pub fn note_activity() {
+    let now = time::millis();
+    STATE.with(|state| {
+        state.last_activity_ms = now;
+        if state.dimmed {
+            state.dimmed = false;
+            state.dirty = true;
+        }
+    });
+}
+
 /// Lock or unlock the OS Lock / PIN Login Screen with smooth curtain slide animation.
 pub fn set_locked(locked: bool) {
     let now = time::millis();
@@ -216,6 +232,9 @@ pub fn set_locked(locked: bool) {
             state.notif_shade = false;
             state.anim.set_shade_open(false, now);
             state.anim.set_notif_open(false, now);
+        } else {
+            state.last_activity_ms = now;
+            state.dimmed = false;
         }
         state.anim.set_lock_visible(locked, now, false);
         state.dirty = true;
@@ -688,6 +707,7 @@ impl GestureTracker {
             return false;
         };
         self.last_down_ms = now;
+        note_activity();
 
         let raw_x = raw_x.min(width.saturating_sub(1) as u16);
         let raw_y = raw_y.min(height.saturating_sub(1) as u16);
@@ -1055,6 +1075,40 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
 
         if tick % 5 == 0 {
             runtime::fabric::tick(now_ms);
+            // Idle auto-dim (at 50% of timeout, min 10s) and auto-lock (at 100% of timeout)
+            let timeout_s = crate::kernel::config::current().auto_lock_secs;
+            if timeout_s > 0 {
+                let timeout_ms = (timeout_s as u64) * 1000;
+                let dim_ms = (timeout_ms / 2).max(10_000).min(timeout_ms);
+                let should_lock = STATE.with(|state| {
+                    if state.last_activity_ms == 0 {
+                        state.last_activity_ms = now_ms;
+                        return false;
+                    }
+                    if state.locked {
+                        return false;
+                    }
+                    let idle = now_ms.saturating_sub(state.last_activity_ms);
+                    if idle >= timeout_ms {
+                        return true;
+                    }
+                    if idle >= dim_ms && !state.dimmed {
+                        state.dimmed = true;
+                        state.dirty = true;
+                    }
+                    false
+                });
+                if should_lock {
+                    set_locked(true);
+                }
+            } else {
+                STATE.with(|state| {
+                    if state.dimmed {
+                        state.dimmed = false;
+                        state.dirty = true;
+                    }
+                });
+            }
         }
 
         // Advance wall-clock UI animations (Control Center slide, screen transitions, toast, scroll inertia, sliders)
@@ -1066,9 +1120,14 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
         let (screen, enabled, should_draw, bright, animating, scroll_job) = STATE.with(|state| {
             let (mut anim_active, dt_ms, scroll_delta) =
                 state.anim.step(now_ms, state.toast_until_ms);
-            if state.disp_brightness != state.brightness {
+            let target_bright = if state.dimmed {
+                state.brightness.min(15)
+            } else {
+                state.brightness
+            };
+            if state.disp_brightness != target_bright {
                 state.disp_brightness =
-                    anim::approach_u8(state.disp_brightness, state.brightness, dt_ms, 28)
+                    anim::approach_u8(state.disp_brightness, target_bright, dt_ms, 28)
                         .clamp(10, 100);
                 anim_active = true;
             }
@@ -1368,6 +1427,7 @@ fn notif_shade_touch(x: i32, y: i32, width: i32, height: i32) {
 }
 
 fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
+    note_activity();
     if STATE.with(|s| s.locked) {
         lock_screen_touch(x, y, width as i32, height as i32);
         return;

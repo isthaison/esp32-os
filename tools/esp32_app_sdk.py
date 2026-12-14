@@ -818,6 +818,9 @@ def _compile_js_stmt(
     if m:
         body_arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"notify:push:{m.group(1)}:{body_arg}"
+    m = re.match(r'^NativeModules\.Power\.setAutoLock\(\s*(\d+)\s*\)$', s)
+    if m:
+        return f"power:autolock:{m.group(1)}"
     m = re.match(r'^NativeModules\.Power\.setPin\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
     if m:
         pin_arg = m.group(1) if m.group(1) is not None else m.group(2)
@@ -905,6 +908,7 @@ def _compile_js_stmt(
         "NativeModules.Power.reboot()": "power:reboot",
         "NativeModules.Power.lock()": "power:lock",
         "NativeModules.Power.toggleBootLock()": "power:lock_toggle",
+        "NativeModules.Power.cycleAutoLock()": "power:autolock_cycle",
         "Notifications.clear()": "notify:clear",
         "Notifications.open()": "notify:open",
         "NativeModules.Sys.openTasks()": "sys:tasks",

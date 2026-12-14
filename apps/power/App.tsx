@@ -20,8 +20,8 @@ export default function PowerApp() {
         </View>
         <View style={styles.row}>
           <View style={[styles.badge, styles.bgBlue]}><Text style={styles.badgeTxt}>L</Text></View>
-          <Text style={styles.label}>Boot Passcode Lock</Text>
-          <Text style={styles.val}>{lock_state}</Text>
+          <Text style={styles.label}>Lock / Auto-Lock</Text>
+          <Text style={styles.val}>{lock_state} / {auto_lock}</Text>
         </View>
         <View style={styles.row}>
           <View style={[styles.badge, styles.bgOrange]}><Text style={styles.badgeTxt}>N</Text></View>
@@ -31,20 +31,17 @@ export default function PowerApp() {
         <View style={styles.row}>
           <View style={[styles.badge, styles.bgGray]}><Text style={styles.badgeTxt}>U</Text></View>
           <Text style={styles.label}>Uptime / Board</Text>
-          <Text style={styles.val}>{uptime}s · {board}</Text>
+          <Text style={styles.val}>{uptime}s - {board}</Text>
         </View>
         <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.lock()}>
             <Text>Lock Screen</Text>
           </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.cycleAutoLock()}>
+            <Text>Auto-Lock</Text>
+          </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.toggleBootLock()}>
             <Text>Boot Lock</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            variant="secondary"
-            onPress={() => Notifications.send("Security", "Test alert from Power app")}
-          >
-            <Text>Test Alert</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.actions}>

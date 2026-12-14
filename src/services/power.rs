@@ -51,6 +51,21 @@ impl OsService for PowerService {
                 let _ = out.write_str(if cfg.lock_enabled != 0 { "Enabled" } else { "Off" });
                 true
             }
+            "auto_lock" => {
+                let secs = config::current().auto_lock_secs;
+                match secs {
+                    0 => {
+                        let _ = out.write_str("Never");
+                    }
+                    s if s % 60 == 0 => {
+                        let _ = write!(out, "{}m", s / 60);
+                    }
+                    s => {
+                        let _ = write!(out, "{}s", s);
+                    }
+                }
+                true
+            }
             "ip" => {
                 #[cfg(feature = "drv-net-c6")]
                 let ip = crate::drivers::net_c6::ip_addr();
@@ -85,6 +100,15 @@ impl OsService for PowerService {
             }
             return Some("Enter 4 digits");
         }
+        if let Some(secs_s) = cmd.strip_prefix("autolock:") {
+            if let Ok(secs) = secs_s.trim().parse::<u8>() {
+                config::set_auto_lock(secs);
+                #[cfg(feature = "has-display")]
+                crate::gui::note_activity();
+                return Some(if secs == 0 { "Auto-lock off" } else { "Auto-lock updated" });
+            }
+            return Some("Invalid seconds");
+        }
         match cmd {
             "lock" => {
                 #[cfg(feature = "has-display")]
@@ -96,6 +120,20 @@ impl OsService for PowerService {
                 let next = cfg.lock_enabled == 0;
                 config::set_lock(next, cfg.pin);
                 Some(if next { "Boot lock enabled" } else { "Boot lock off" })
+            }
+            "autolock_cycle" => {
+                let cur = config::current().auto_lock_secs;
+                let (next, msg) = match cur {
+                    0 => (30, "Auto-lock: 30s"),
+                    1..=30 => (60, "Auto-lock: 1m"),
+                    31..=60 => (120, "Auto-lock: 2m"),
+                    61..=120 => (240, "Auto-lock: 4m"),
+                    _ => (0, "Auto-lock: Never"),
+                };
+                config::set_auto_lock(next);
+                #[cfg(feature = "has-display")]
+                crate::gui::note_activity();
+                Some(msg)
             }
             "reboot" => crate::platform::reboot(),
             _ => None,

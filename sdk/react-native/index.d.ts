@@ -151,6 +151,8 @@ export declare const NativeModules: {
     reboot(): void;
     lock(): void;
     toggleBootLock(): void;
+    cycleAutoLock(): void;
+    setAutoLock(secs: number): void;
     setPin(pinOrStateKey: string): void;
   };
   Sys: {
@@ -362,6 +364,7 @@ declare global {
   const pkg_repo: string;
   const battery: string;
   const lock_state: string;
+  const auto_lock: string;
   const notif_count: string;
   const notif_unread: string;
   const notif_latest: string;

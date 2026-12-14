@@ -498,6 +498,42 @@ pub fn draw(canvas: &mut Canvas, x: i32, y: i32, icon: Icon, scale: i32, color: 
         return;
     }
     let rows = icon.bitmap();
+    if s == 2 {
+        // Smooth EPX / Scale2x anti-aliasing for 16x16 icons at 2x (rounds jagged curves on Wi-Fi, Gear, Bell!)
+        let bit = |r: i32, c: i32| -> bool {
+            if !(0..16).contains(&r) || !(0..16).contains(&c) {
+                return false;
+            }
+            (rows[r as usize] & (0x8000 >> c)) != 0
+        };
+        for r in 0..16i32 {
+            for c in 0..16i32 {
+                let px = x + c * 2;
+                let py = y + r * 2;
+                if bit(r, c) {
+                    canvas.fill_rect(px, py, 2, 2, color);
+                } else {
+                    let u = bit(r - 1, c);
+                    let d = bit(r + 1, c);
+                    let l = bit(r, c - 1);
+                    let rr = bit(r, c + 1);
+                    if u && l {
+                        canvas.fill_rect_alpha(px, py, 1, 1, color, 175);
+                    }
+                    if u && rr {
+                        canvas.fill_rect_alpha(px + 1, py, 1, 1, color, 175);
+                    }
+                    if d && l {
+                        canvas.fill_rect_alpha(px, py + 1, 1, 1, color, 175);
+                    }
+                    if d && rr {
+                        canvas.fill_rect_alpha(px + 1, py + 1, 1, 1, color, 175);
+                    }
+                }
+            }
+        }
+        return;
+    }
     for (r, &bits) in rows.iter().enumerate() {
         if bits == 0 {
             continue;

@@ -103,6 +103,12 @@ struct UiState {
     reboot_armed_until_ms: u64,
     wifi_enabled: bool,
     ble_enabled: bool,
+    /// Pending Flash NVS brightness save timestamp (`0` = no save pending; debounced 300ms).
+    bright_save_at_ms: u64,
+    /// Smooth spring-interpolated brightness for silky 60 FPS slider animation.
+    disp_brightness: u8,
+    /// Smooth spring-interpolated volume for silky 60 FPS slider animation.
+    disp_volume: u8,
     control_shade: bool,
     brightness: u8,
 }
@@ -131,6 +137,9 @@ impl UiState {
             reboot_armed_until_ms: 0,
             wifi_enabled: false,
             ble_enabled: false,
+            bright_save_at_ms: 0,
+            disp_brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
+            disp_volume: 70,
             control_shade: false,
             brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
         }
@@ -240,6 +249,7 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         state.wifi_enabled = cfg.wifi_enabled != 0;
         state.ble_enabled = cfg.ble_enabled != 0;
         state.brightness = cfg.brightness.clamp(10, 100);
+        state.disp_brightness = state.brightness;
     });
     let _ = crate::kernel::pkg::launch("launcher");
     if let Some(driver) = touch {
@@ -321,21 +331,21 @@ pub fn brightness() -> u8 {
     STATE.with(|state| state.brightness)
 }
 
-/// Set display brightness live during touch drag (no Flash NVS write until release).
+/// Set display brightness live during touch drag with 300ms time-debounced Flash NVS persistence.
 pub fn set_brightness_live(pct: u8) -> u8 {
     let clamped = pct.clamp(10, 100);
+    let save_at = time::millis().saturating_add(300);
     STATE.with(|state| {
         state.brightness = clamped;
+        state.bright_save_at_ms = save_at;
         state.dirty = true;
     });
     clamped
 }
 
-/// Set display brightness (`10..=100`%), redraw immediately, and persist to Flash NVS.
+/// Set display brightness (`10..=100`%), redraw immediately, and schedule debounced Flash NVS save.
 pub fn set_brightness(pct: u8) -> u8 {
-    let clamped = set_brightness_live(pct);
-    crate::kernel::config::set_brightness(clamped);
-    clamped
+    set_brightness_live(pct)
 }
 
 /// Enable or disable rendering (the panel keeps showing the last frame).
@@ -473,12 +483,14 @@ struct GestureTracker {
     start_y: i32,
     last_x: i32,
     last_y: i32,
+    /// EMA-filtered X coordinate for silky-smooth jitter-free slider dragging.
+    smooth_x: i32,
     triggered: bool,
     dragging_slider: bool,
     /// Locked Control Center shade slider (`0=none, 1=volume, 2=brightness`).
     locked_shade_slider: u8,
-    /// Debounce counter so a 1-2 frame GT911 drop never cancels a slider drag.
-    release_ticks: u8,
+    /// Wall-clock timestamp of last active touch sample for 45ms release debounce.
+    last_down_ms: u64,
 }
 
 impl GestureTracker {
@@ -489,10 +501,11 @@ impl GestureTracker {
             start_y: 0,
             last_x: 0,
             last_y: 0,
+            smooth_x: 0,
             triggered: false,
             dragging_slider: false,
             locked_shade_slider: 0,
-            release_ticks: 0,
+            last_down_ms: 0,
         }
     }
 
@@ -500,20 +513,20 @@ impl GestureTracker {
     /// Returns `true` if a screen change or action occurred so the GUI can redraw immediately.
     fn update(&mut self, sample: Option<(u16, u16)>, width: usize, height: usize) -> bool {
         const SWIPE_THRESHOLD: i32 = 48;
+        const SLIDER_RELEASE_DEBOUNCE_MS: u64 = 45;
         let tap_max_drift: i32 = if width >= 800 { 36 } else { 24 };
+        let now = time::millis();
 
         let Some((raw_x, raw_y)) = sample else {
             if !self.active {
                 self.triggered = false;
                 self.dragging_slider = false;
                 self.locked_shade_slider = 0;
-                self.release_ticks = 0;
                 return false;
             }
-            // While dragging a slider, tolerate up to 3 transient empty polls (~30ms)
-            // so capacitive touch jitter never cancels the drag or triggers Flash NVS mid-swipe.
-            if self.dragging_slider && self.release_ticks < 3 {
-                self.release_ticks += 1;
+            // Wall-clock 45ms release debounce while dragging a slider so capacitive jitter
+            // never drops a drag regardless of frame time.
+            if self.dragging_slider && now.saturating_sub(self.last_down_ms) < SLIDER_RELEASE_DEBOUNCE_MS {
                 return false;
             }
             if !self.triggered {
@@ -524,21 +537,16 @@ impl GestureTracker {
                     self.active = false;
                     self.dragging_slider = false;
                     self.locked_shade_slider = 0;
-                    self.release_ticks = 0;
                     return true;
                 }
-            }
-            if self.dragging_slider {
-                crate::kernel::config::set_brightness(brightness());
             }
             self.active = false;
             self.triggered = false;
             self.dragging_slider = false;
             self.locked_shade_slider = 0;
-            self.release_ticks = 0;
             return false;
         };
-        self.release_ticks = 0;
+        self.last_down_ms = now;
 
         let raw_x = raw_x.min(width.saturating_sub(1) as u16);
         let raw_y = raw_y.min(height.saturating_sub(1) as u16);
@@ -561,6 +569,7 @@ impl GestureTracker {
             self.start_y = y;
             self.last_x = x;
             self.last_y = y;
+            self.smooth_x = x;
             // Immediately latch onto a slider on touch-down so both taps and
             // drags track the finger from the very first frame.
             if STATE.with(|s| s.control_shade) {
@@ -591,6 +600,13 @@ impl GestureTracker {
         }
 
         let step_dy = y - self.last_y;
+        // Adaptive EMA low-pass filter on X: eliminates +/-2..4px capacitive jitter while staying snappy on fast swipes
+        let delta_x = (x - self.smooth_x).abs();
+        self.smooth_x = if delta_x > 24 {
+            x
+        } else {
+            (self.smooth_x * 2 + x + 1) / 3
+        };
         self.last_x = x;
         self.last_y = y;
         let shade_open = STATE.with(|s| s.control_shade);
@@ -599,10 +615,10 @@ impl GestureTracker {
             if self.dragging_slider {
                 if self.locked_shade_slider != 0 && shade_open {
                     let layout = screens::shade_geometry(width as i32, height as i32);
-                    return apply_shade_slider(self.locked_shade_slider, x, layout);
+                    return apply_shade_slider(self.locked_shade_slider, self.smooth_x, layout);
                 }
                 let (_hit, changed) =
-                    try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+                    try_drag_slider(self.start_x, self.start_y, self.smooth_x, width as i32, height as i32);
                 return changed;
             }
             // Strictly isolate modal Control Center: never scroll background app while shade is open!
@@ -771,13 +787,46 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
 
     loop {
         drain_input_events();
+        // Flush time-debounced brightness save to Flash NVS 300ms after dragging stops
+        let now_ms = time::millis();
+        let persist_bright = STATE.with(|state| {
+            if state.bright_save_at_ms != 0 && now_ms >= state.bright_save_at_ms {
+                state.bright_save_at_ms = 0;
+                Some(state.brightness)
+            } else {
+                None
+            }
+        });
+        if let Some(b) = persist_bright {
+            crate::kernel::config::set_brightness(b);
+        }
+
+        // Smooth time-stepped spring interpolation for Control Center sliders (brightness & volume)
+        #[cfg(feature = "drv-audio-es8311")]
+        let target_vol = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(70);
+        #[cfg(not(feature = "drv-audio-es8311"))]
+        let target_vol = 70u8;
+
         let (screen, enabled, should_draw, bright) = STATE.with(|state| {
+            let mut animating = false;
+            if state.disp_brightness != state.brightness {
+                let diff = state.brightness as i16 - state.disp_brightness as i16;
+                let step = if diff.abs() <= 2 { diff } else { diff / 2 };
+                state.disp_brightness = (state.disp_brightness as i16 + step).clamp(10, 100) as u8;
+                animating = true;
+            }
+            if state.disp_volume != target_vol {
+                let diff = target_vol as i16 - state.disp_volume as i16;
+                let step = if diff.abs() <= 2 { diff } else { diff / 2 };
+                state.disp_volume = (state.disp_volume as i16 + step).clamp(0, 100) as u8;
+                animating = true;
+            }
             let live_app = state.screen == Screen::AppHost && (tick % 50 == 0);
-            let draw = first_frame || state.dirty || tick == 0 || live_app;
+            let draw = first_frame || state.dirty || animating || tick == 0 || live_app;
             if draw && state.enabled {
                 state.dirty = false;
             }
-            (state.screen, state.enabled, draw, state.brightness)
+            (state.screen, state.enabled, draw, state.disp_brightness)
         });
 
         if enabled && should_draw {
@@ -865,7 +914,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         let mut copy = [0u8; screens::HISTORY];
         copy[..state.history_len].copy_from_slice(&state.history[..state.history_len]);
         #[cfg(feature = "drv-audio-es8311")]
-        let vol = crate::drivers::audio::info().map(|i| i.volume);
+        let vol = Some(state.disp_volume);
         #[cfg(not(feature = "drv-audio-es8311"))]
         let vol: Option<u8> = None;
         let t_len = if now_ms < state.toast_until_ms {
@@ -883,7 +932,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.wifi_enabled,
             state.ble_enabled,
             state.control_shade,
-            state.brightness,
+            state.disp_brightness,
         )
     });
 

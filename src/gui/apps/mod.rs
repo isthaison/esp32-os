@@ -15,6 +15,7 @@ pub mod launcher;
 pub mod maps;
 pub mod power;
 pub mod settings;
+pub mod store;
 pub mod switcher;
 pub mod tasks;
 pub mod theme_app;
@@ -38,7 +39,7 @@ pub struct AppMeta {
 }
 
 /// Central registry of all GUI screens and their navigation/scroll behavior.
-pub const APP_TABLE: [AppMeta; 18] = [
+pub const APP_TABLE: [AppMeta; 19] = [
     AppMeta { screen: Screen::Dashboard, id: "dashboard", is_scrollable: false, parent: Screen::Apps },
     AppMeta { screen: Screen::Tasks, id: "tasks", is_scrollable: true, parent: Screen::Settings },
     AppMeta { screen: Screen::Control, id: "control", is_scrollable: false, parent: Screen::Settings },
@@ -57,6 +58,7 @@ pub const APP_TABLE: [AppMeta; 18] = [
     AppMeta { screen: Screen::Apps, id: "apps", is_scrollable: true, parent: Screen::Apps },
     AppMeta { screen: Screen::Switcher, id: "switcher", is_scrollable: true, parent: Screen::Apps },
     AppMeta { screen: Screen::AppHost, id: "apphost", is_scrollable: false, parent: Screen::Apps },
+    AppMeta { screen: Screen::Store, id: "store", is_scrollable: false, parent: Screen::Apps },
 ];
 
 /// Look up metadata for `screen` from [`APP_TABLE`].
@@ -85,6 +87,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         Screen::Apps => launcher::draw(canvas, frame),
         Screen::Switcher => switcher::draw(canvas, frame),
         Screen::AppHost => app_host::draw(canvas, frame),
+        Screen::Store => store::draw(canvas, frame),
     }
 }
 

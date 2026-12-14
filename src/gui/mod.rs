@@ -52,11 +52,12 @@ pub enum Screen {
     Apps,
     Switcher,
     AppHost,
+    Store,
 }
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 18] = [
+    pub const ALL: [Screen; 19] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
@@ -75,6 +76,7 @@ impl Screen {
         Screen::Apps,
         Screen::Switcher,
         Screen::AppHost,
+        Screen::Store,
     ];
 
     /// Zero-based position in [`Screen::ALL`].
@@ -98,6 +100,7 @@ impl Screen {
             Screen::Apps => 15,
             Screen::Switcher => 16,
             Screen::AppHost => 17,
+            Screen::Store => 18,
         }
     }
 
@@ -147,6 +150,7 @@ impl Screen {
             "15" | "touch" | "touchtest" => Some(Screen::TouchTest),
             "16" | "apps" | "launcher" => Some(Screen::Apps),
             "17" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
+            "18" | "store" | "pkg" | "appstore" => Some(Screen::Store),
             _ => None,
         }
     }
@@ -1306,6 +1310,7 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         Screen::About => {}
         Screen::TouchTest => apps::touch_test::on_touch(x, y, width as i32, height as i32),
         Screen::AppHost => apps::app_host::on_touch(x, y, width as i32, height as i32),
+        Screen::Store => apps::store::on_touch(x, y, width as i32, height as i32),
     }
 }
 

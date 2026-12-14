@@ -5,11 +5,13 @@
 //! installed, listed, launched, and removed without recompiling or reflashing
 //! the OS firmware.
 
+use alloc::string::String;
 use alloc::vec;
 
 use super::config::with_flash;
 use super::storage::partition_offset;
 use super::sync::Mutex;
+use super::time;
 
 pub const MAX_PACKAGES: usize = 16;
 pub const MAX_ID_LEN: usize = 24;
@@ -198,6 +200,14 @@ pub fn count() -> usize {
     })
 }
 
+/// Check whether an app with `id` is currently installed in `/apps`.
+pub fn is_installed(id: &str) -> bool {
+    PKG.with(|st| {
+        ensure_mounted(st);
+        st.sb.entries.iter().any(|e| e.used != 0 && e.id_str() == id)
+    })
+}
+
 /// Snapshot all installed packages.
 pub fn list() -> [Option<PkgEntry>; MAX_PACKAGES] {
     PKG.with(|st| {
@@ -376,54 +386,172 @@ pub fn exec_action(action: &str) -> Option<&'static str> {
             PKG.with(|st| st.vars[1] = st.vars[1].saturating_sub(1));
             None
         }
+        "toggle0" => {
+            PKG.with(|st| st.vars[0] = if st.vars[0] == 0 { 1 } else { 0 });
+            None
+        }
+        "toggle1" => {
+            PKG.with(|st| st.vars[1] = if st.vars[1] == 0 { 1 } else { 0 });
+            None
+        }
         _ => None,
     }
 }
 
-/// Built-in demo `.app` packages for quick `pkg install-demo <name>` testing.
+/// Metadata for a built-in / catalog installable `.eapp` package.
+#[derive(Clone, Copy)]
+pub struct CatalogItem {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub desc: &'static str,
+    pub color: u16,
+    pub code: &'static [u8],
+}
+
+/// Official starter catalog shown in the GUI App Store and `pkg install-demo`.
+pub const CATALOG: [CatalogItem; 4] = [
+    CatalogItem {
+        id: "counter",
+        title: "Counter",
+        desc: "Interactive counter with progress bar",
+        color: 0x05BF,
+        code: b"H|Counter App|EspApp v1 standard package\n\
+                C|Current Value|Count: {var0} / 10\n\
+                P|Progress|0|10\n\
+                B|+1|inc0\n\
+                B|-1|dec0\n\
+                B|RESET|reset0\n\
+                B|HOME|home\n",
+    },
+    CatalogItem {
+        id: "sysmon",
+        title: "SysMon",
+        desc: "Live board, IP, uptime & heap telemetry",
+        color: 0x268B,
+        code: b"H|System Monitor|Live /proc & network status\n\
+                C|Device|{board} | IP: {ip}\n\
+                C|Runtime|Up: {uptime}s | Heap: {heap}\n\
+                B|REFRESH|toast:Refreshed\n\
+                B|HOME|home\n",
+    },
+    CatalogItem {
+        id: "piano",
+        title: "TonePad",
+        desc: "ES8311 audio synthesizer note pad",
+        color: 0xC2DD,
+        code: b"H|Tone Pad|ES8311 audio synthesizer\n\
+                C|Speaker|Tap any note to play tone\n\
+                B|C5 (523Hz)|beep:523:180\n\
+                B|E5 (659Hz)|beep:659:180\n\
+                B|G5 (784Hz)|beep:784:180\n\
+                B|A5 (880Hz)|beep:880:220\n",
+    },
+    CatalogItem {
+        id: "switches",
+        title: "Switches",
+        desc: "Standard UI toggle & state demo",
+        color: 0xFC80,
+        code: b"H|Smart Switches|Standard UI toggle demo\n\
+                C|State|Relay A={var0} | Relay B={var1}\n\
+                T|Relay A|0\n\
+                T|Relay B|1\n\
+                B|TEST BEEP|beep:880:120\n\
+                B|HOME|home\n",
+    },
+];
+
+/// Install an app from [`CATALOG`] by id.
 pub fn install_demo(name: &str) -> Result<&'static str, &'static str> {
-    match name {
-        "counter" => {
-            install(
-                "counter",
-                "Counter",
-                0x07FF,
-                b"H|Counter App|Installed EspApp package\n\
-                  C|Current Value|Count: {var0}\n\
-                  B|+1|inc0\n\
-                  B|-1|dec0\n\
-                  B|RESET|reset0\n\
-                  B|HOME|home\n",
-            )?;
-            Ok("counter")
+    for item in &CATALOG {
+        if item.id == name {
+            install(item.id, item.title, item.color, item.code)?;
+            return Ok(item.id);
         }
-        "sysmon" => {
-            install(
-                "sysmon",
-                "SysMon",
-                0x07E0,
-                b"H|System Monitor|Live /proc telemetry\n\
-                  C|Hardware|{board} | Uptime: {uptime}s\n\
-                  C|Memory|{heap}\n\
-                  B|REFRESH|toast:Refreshed\n\
-                  B|HOME|home\n",
-            )?;
-            Ok("sysmon")
+    }
+    Err("unknown app (try: counter | sysmon | piano | switches)")
+}
+
+/// Download an `.eapp` package over HTTP (using C6 or S3 TCP/IP stack) and install it into `/apps`.
+pub fn spawn_fetch(
+    id: &str,
+    title: &str,
+    host: &str,
+    port: u16,
+    path: &str,
+) -> Result<(), &'static str> {
+    if !valid_id(id) {
+        return Err("invalid app id");
+    }
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+    {
+        let ok = {
+            #[cfg(feature = "drv-net-c6")]
+            {
+                crate::drivers::net_c6::request_http_get(host, port, path)
+            }
+            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+            {
+                crate::drivers::net_s3::request_http_get(host, port, path)
+            }
+        };
+        if !ok {
+            return Err("network offline or HTTP busy");
         }
-        "piano" => {
-            install(
-                "piano",
-                "TonePad",
-                0xF81F,
-                b"H|Tone Pad|Audio synthesizer app\n\
-                  C|ES8311 Speaker|Tap any note below to play\n\
-                  B|C5 (523Hz)|beep:523:180\n\
-                  B|E5 (659Hz)|beep:659:180\n\
-                  B|G5 (784Hz)|beep:784:180\n\
-                  B|A5 (880Hz)|beep:880:220\n",
-            )?;
-            Ok("piano")
-        }
-        _ => Err("unknown demo (try: counter | sysmon | piano)"),
+        let id_s = String::from(id);
+        let title_s = String::from(title);
+        let _ = crate::kernel::executor::spawn("pkg-fetch", async move {
+            for _ in 0..300 {
+                time::sleep_ms(50).await;
+                #[cfg(feature = "drv-net-c6")]
+                let status = crate::drivers::net_c6::http_status();
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let status = crate::drivers::net_s3::http_status();
+
+                #[cfg(feature = "drv-net-c6")]
+                let done = status == crate::drivers::net_c6::HttpStatus::Done;
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let done = status == crate::drivers::net_s3::HttpStatus::Done;
+
+                #[cfg(feature = "drv-net-c6")]
+                let err = status == crate::drivers::net_c6::HttpStatus::Error;
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let err = status == crate::drivers::net_s3::HttpStatus::Error;
+
+                if done {
+                    #[cfg(feature = "drv-net-c6")]
+                    let body = crate::drivers::net_c6::take_http_body();
+                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                    let body = crate::drivers::net_s3::take_http_body();
+                    match install(&id_s, &title_s, 0x05BF, &body) {
+                        Ok(()) => {
+                            #[cfg(feature = "has-display")]
+                            crate::gui::mark_dirty();
+                            crate::kprintln!(
+                                "pkg: downloaded & installed '{}' ({} B)",
+                                id_s,
+                                body.len()
+                            );
+                        }
+                        Err(e) => crate::kprintln!("pkg: install '{}' failed: {}", id_s, e),
+                    }
+                    return;
+                }
+                if err {
+                    #[cfg(feature = "drv-net-c6")]
+                    let msg = crate::drivers::net_c6::http_error();
+                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                    let msg = crate::drivers::net_s3::http_error();
+                    crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, msg);
+                    return;
+                }
+            }
+            crate::kprintln!("pkg: fetch '{}' timed out", id_s);
+        });
+        Ok(())
+    }
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    {
+        let _ = (title, host, port, path);
+        Err("networking not enabled on this board")
     }
 }

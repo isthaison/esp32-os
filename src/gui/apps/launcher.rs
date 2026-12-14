@@ -52,7 +52,7 @@ const DOCK_APPS: [AppIconSpec; 4] = [
 ];
 
 /// Main SpringBoard app icon grid above the Dock.
-pub const GRID_COUNT: usize = 13;
+pub const GRID_COUNT: usize = 14;
 
 fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
     [
@@ -115,6 +115,12 @@ fn grid_apps() -> [AppIconSpec; GRID_COUNT] {
             icon: Icon::OsLogo,
             bg: theme::rgb(44, 44, 46), // Dark Slate
             action: AppAction::Open(Screen::About),
+        },
+        AppIconSpec {
+            label: "Store",
+            icon: Icon::OsLogo,
+            bg: theme::rgb(10, 132, 255), // App Store Blue
+            action: AppAction::Open(Screen::Store),
         },
         AppIconSpec {
             label: "Touch",

@@ -491,6 +491,38 @@ fn cmd_pkg(args: &[&str]) {
             }
             console::print_fmt(format_args!("{} installed apps\r\n", count));
         }
+        "catalog" => {
+            console::print_fmt(format_args!("{:<12} {:<12} {}\r\n", "ID", "TITLE", "DESCRIPTION"));
+            for item in &pkg::CATALOG {
+                let mark = if pkg::is_installed(item.id) { "[installed] " } else { "" };
+                console::print_fmt(format_args!(
+                    "{:<12} {:<12} {}{}\r\n",
+                    item.id, item.title, mark, item.desc
+                ));
+            }
+        }
+        "fetch" => {
+            let (Some(id), Some(title), Some(host), Some(port_s), Some(path)) = (
+                args.get(2).copied(),
+                args.get(3).copied(),
+                args.get(4).copied(),
+                args.get(5).copied(),
+                args.get(6).copied(),
+            ) else {
+                console::print_fmt(format_args!(
+                    "usage: pkg fetch <id> <title> <host> <port> <path>\r\n"
+                ));
+                return;
+            };
+            let port = port_s.parse::<u16>().unwrap_or(80);
+            match pkg::spawn_fetch(id, title, host, port, path) {
+                Ok(()) => console::print_fmt(format_args!(
+                    "pkg: fetching http://{}:{}{} -> /apps/{}...\r\n",
+                    host, port, path, id
+                )),
+                Err(e) => console::print_fmt(format_args!("pkg: fetch error: {}\r\n", e)),
+            }
+        }
         "install-demo" => {
             let Some(name) = args.get(2).copied() else {
                 console::print_fmt(format_args!("usage: pkg install-demo <counter|sysmon|piano>\r\n"));

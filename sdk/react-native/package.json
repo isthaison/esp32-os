@@ -1,0 +1,7 @@
+{
+  "name": "@esp32-os/react-native",
+  "version": "0.1.0",
+  "description": "React Native compatible UI & NativeModules SDK for ESP32-OS (compiles to .eapp)",
+  "types": "index.d.ts",
+  "license": "MIT"
+}

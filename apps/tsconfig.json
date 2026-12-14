@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "jsx": "react-jsx",
+    "strict": false,
+    "noEmit": true,
+    "moduleResolution": "bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@esp32-os/react-native": ["../sdk/react-native/index.d.ts"]
+    }
+  },
+  "include": ["./**/*.tsx", "../sdk/react-native/index.d.ts"]
+}

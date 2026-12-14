@@ -114,21 +114,41 @@ def cmd_new(args: argparse.Namespace) -> int:
         "description": args.description or f"{title} app for esp32-os",
     }
     tsx_template = (
+        'import {\n'
+        '  useState,\n'
+        '  SafeAreaView,\n'
+        '  View,\n'
+        '  Text,\n'
+        '  TouchableOpacity,\n'
+        '  Card,\n'
+        '  StyleSheet,\n'
+        '  NativeModules,\n'
+        '} from "@esp32-os/react-native";\n\n'
         f"export default function {title.replace(' ', '')}App() {{\n"
         f"  const [count, setCount] = useState(0);\n\n"
         f"  return (\n"
-        f"    <Screen title=\"{title}\" subtitle=\"Community EspApp\">\n"
-        f"      <Col gap={{8}} flex={{1}}>\n"
-        f"        <Card title=\"Status\" body=\"Count: {{count}} | Board: {{board}}\" />\n"
-        f"        <Row gap={{8}} height={{36}}>\n"
-        f"          <Button title=\"+1\" variant=\"primary\" onPress={{() => setCount(count + 1)}} />\n"
-        f"          <Button title=\"Reset\" variant=\"secondary\" onPress={{() => setCount(0)}} />\n"
-        f"          <Button title=\"Home\" variant=\"secondary\" onPress={{() => Native.home()}} />\n"
-        f"        </Row>\n"
-        f"      </Col>\n"
-        f"    </Screen>\n"
+        f'    <SafeAreaView title="{title}" subtitle="React Native for ESP32-OS">\n'
+        f"      <View style={{styles.container}}>\n"
+        f'        <Card title="Status" body="Count: {{count}} | Board: {{board}}" />\n'
+        f"        <View style={{styles.row}}>\n"
+        f'          <TouchableOpacity variant="primary" onPress={{() => setCount(count + 1)}}>\n'
+        f"            <Text>+1</Text>\n"
+        f"          </TouchableOpacity>\n"
+        f'          <TouchableOpacity variant="secondary" onPress={{() => setCount(0)}}>\n'
+        f"            <Text>Reset</Text>\n"
+        f"          </TouchableOpacity>\n"
+        f'          <TouchableOpacity variant="secondary" onPress={{() => NativeModules.System.goHome()}}>\n'
+        f"            <Text>Home</Text>\n"
+        f"          </TouchableOpacity>\n"
+        f"        </View>\n"
+        f"      </View>\n"
+        f"    </SafeAreaView>\n"
         f"  );\n"
-        f"}}\n"
+        f"}}\n\n"
+        f"const styles = StyleSheet.create({{\n"
+        f'  container: {{ flex: 1, flexDirection: "column", gap: 8 }},\n'
+        f'  row: {{ flexDirection: "row", gap: 8, height: 36 }},\n'
+        f"}});\n"
     )
     (app_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (app_dir / "App.tsx").write_text(tsx_template, encoding="utf-8")
@@ -249,14 +269,40 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     s = stmt.strip().rstrip(";")
     if not s:
         return ""
-    if s == "Native.home()":
+    if s in ("Native.home()", "NativeModules.System.goHome()"):
         return "home"
-    m = re.match(r'^Native\.toast\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(r'^(?:Native\.toast|Alert\.alert)\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"toast:{m.group(1)}"
-    m = re.match(r"^Native\.beep\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
+    m = re.match(r"^(?:Native\.beep|NativeModules\.Audio\.beep)\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"beep:{m.group(1)}:{m.group(2)}"
+    m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
+    if m:
+        return f"locale:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Fs\.remove\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"fs:rm:{m.group(1)}"
+    rn_map = {
+        "NativeModules.Camera.capture()": "cam:capture",
+        "NativeModules.Camera.cycleFilter()": "cam:filter",
+        "NativeModules.Camera.toggleZoom()": "cam:zoom",
+        "NativeModules.Camera.evUp()": "cam:ev+",
+        "NativeModules.Camera.evDown()": "cam:ev-",
+        "NativeModules.Display.toggleTheme()": "display:theme",
+        "NativeModules.Display.cycleAccent()": "display:accent",
+        "NativeModules.Display.brightnessUp()": "display:bright+",
+        "NativeModules.Display.brightnessDown()": "display:bright-",
+        "NativeModules.Locale.tzUp()": "locale:tz+",
+        "NativeModules.Locale.tzDown()": "locale:tz-",
+        "NativeModules.Locale.toggle24h()": "locale:24h",
+        "NativeModules.Net.openWifi()": "net:wifi",
+        "NativeModules.Net.openBle()": "net:ble",
+        "NativeModules.Net.openStore()": "net:store",
+        "NativeModules.Power.reboot()": "power:reboot",
+    }
+    if s in rn_map:
+        return rn_map[s]
     m = re.match(r'^Native\.([a-zA-Z0-9_]+)\.call\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"{m.group(1)}:{m.group(2)}"
@@ -279,6 +325,35 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         expr = re.sub(r"\s+", "", m.group(2))
         return f"set {var}={expr}"
     return s
+
+
+def _parse_style_obj(obj_str: str) -> dict[str, str]:
+    style: dict[str, str] = {}
+    for m in re.finditer(r'([a-zA-Z0-9_]+)\s*:\s*(?:["\']([^"\']+)["\']|(-?\d+))', obj_str):
+        style[m.group(1)] = m.group(2) if m.group(2) is not None else m.group(3)
+    return style
+
+
+def _parse_stylesheet(tsx_source: str) -> dict[str, dict[str, str]]:
+    sheets: dict[str, dict[str, str]] = {}
+    m = re.search(r"StyleSheet\.create\(\s*\{([\s\S]*?)\}\s*\)", tsx_source)
+    if not m:
+        return sheets
+    body = m.group(1)
+    for entry in re.finditer(r"([a-zA-Z0-9_]+)\s*:\s*\{([^}]*)\}", body):
+        sheets[entry.group(1)] = _parse_style_obj(entry.group(2))
+    return sheets
+
+
+def _resolve_style(prop_val: str | None, sheets: dict[str, dict[str, str]]) -> dict[str, str]:
+    if not prop_val:
+        return {}
+    pv = prop_val.strip()
+    if pv.startswith("styles."):
+        return dict(sheets.get(pv.split(".", 1)[1], {}))
+    if pv.startswith("{"):
+        return _parse_style_obj(pv)
+    return {}
 
 
 def _parse_jsx_props(prop_str: str) -> dict[str, str]:
@@ -319,16 +394,22 @@ def _parse_jsx_props(prop_str: str) -> dict[str, str]:
     return props
 
 
-def _iter_jsx_tags(jsx: str):
-    """Brace- and quote-aware JSX tag scanner (handles `() => { ... }` cleanly)."""
+def _iter_jsx_tokens(jsx: str):
+    """Yield ('tag', closing, tag, raw_props, self_close) or ('text', text)."""
     i = 0
     n = len(jsx)
     while i < n:
-        if jsx[i] != "<":
-            i += 1
-            continue
-        start = i
-        i += 1
+        lt = jsx.find("<", i)
+        if lt < 0:
+            txt = jsx[i:].strip()
+            if txt:
+                yield ("text", txt)
+            break
+        if lt > i:
+            txt = jsx[i:lt].strip()
+            if txt:
+                yield ("text", txt)
+        i = lt + 1
         if i >= n:
             break
         closing = jsx[i] == "/"
@@ -358,7 +439,7 @@ def _iter_jsx_tags(jsx: str):
                 self_close = raw_props.rstrip().endswith("/")
                 if self_close:
                     raw_props = raw_props.rstrip()[:-1]
-                yield closing, tag, raw_props, self_close
+                yield ("tag", closing, tag, raw_props, self_close)
                 i += 1
                 break
             i += 1
@@ -367,10 +448,11 @@ def _iter_jsx_tags(jsx: str):
 
 
 def compile_tsx_to_eapp(tsx_source: str) -> str:
-    """Compile a React-Native-style App.tsx component into compact ESP32-OS .eapp."""
+    """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
     out_lines: list[str] = []
     handlers: list[str] = []
     setters: dict[str, str] = {}
+    sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
 
     for m in re.finditer(
@@ -384,53 +466,108 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", tsx_source)
     jsx = ret_m.group(1) if ret_m else tsx_source
 
-    for closing, tag, raw_props, self_close in _iter_jsx_tags(jsx):
+    def compile_on_press(on_press: str) -> str:
+        nonlocal ev_idx
+        body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", on_press.strip())
+        raw_body = body_m.group(1) if body_m else on_press
+        stmts = [
+            _compile_js_stmt(st, setters)
+            for st in raw_body.split(";")
+            if st.strip()
+        ]
+        stmts = [s for s in stmts if s]
+        if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
+            return stmts[0]
+        ev_idx += 1
+        action = f"ev{ev_idx}"
+        handlers.append(f"ON|{action}|{';'.join(stmts)}")
+        return action
+
+    pending_touchable: dict[str, str] | None = None
+    in_text = False
+    text_scale = "1"
+    text_buf: list[str] = []
+
+    for tok in _iter_jsx_tokens(jsx):
+        if tok[0] == "text":
+            if in_text:
+                text_buf.append(tok[1])
+            continue
+
+        _, closing, tag, raw_props, self_close = tok
         if closing:
-            if tag in ("Col", "Row"):
+            if tag in ("Col", "Row", "View"):
                 out_lines.append("END")
+            elif tag == "Text":
+                in_text = False
+                joined = " ".join(text_buf).strip()
+                text_buf.clear()
+                if pending_touchable is not None:
+                    pending_touchable["label"] = joined or "OK"
+                elif joined:
+                    out_lines.append(f"TEXT|{joined}|{text_scale}")
+            elif tag == "TouchableOpacity" and pending_touchable is not None:
+                out_lines.append(
+                    f"BTN|{pending_touchable.get('label', 'OK')}|{pending_touchable['action']}"
+                    f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
+                )
+                pending_touchable = None
             continue
 
         p = _parse_jsx_props(raw_props)
-        if tag == "Screen":
+        st = _resolve_style(p.get("style"), sheets)
+
+        if tag in ("Screen", "SafeAreaView"):
             out_lines.append(f"H|{p.get('title', 'App')}|{p.get('subtitle', 'EspApp')}")
         elif tag == "Col":
-            out_lines.append(f"COL|{p.get('gap', '8')}|{p.get('flex', '0')}|{p.get('height', '0')}")
+            out_lines.append(f"COL|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '0'))}")
         elif tag == "Row":
-            out_lines.append(f"ROW|{p.get('gap', '8')}|{p.get('flex', '0')}|{p.get('height', '36')}")
+            out_lines.append(f"ROW|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '36'))}")
+        elif tag == "View":
+            is_row = st.get("flexDirection") == "row"
+            op = "ROW" if is_row else "COL"
+            default_h = "36" if is_row else "0"
+            out_lines.append(f"{op}|{st.get('gap', '8')}|{st.get('flex', '0')}|{st.get('height', default_h)}")
         elif tag == "Card":
-            out_lines.append(f"CARD|{p.get('title', 'Info')}|{p.get('body', '')}|{p.get('flex', '0')}")
-        elif tag == "Stat":
+            out_lines.append(f"CARD|{p.get('title', 'Info')}|{p.get('body', '')}|{p.get('flex', st.get('flex', '0'))}")
+        elif tag in ("Stat", "StatRow"):
             out_lines.append(
                 f"STAT|{p.get('label1', '')}|{p.get('value1', '')}|{p.get('label2', '')}|{p.get('value2', '')}"
             )
         elif tag == "Text":
-            out_lines.append(f"TEXT|{p.get('text', '')}|{p.get('scale', '1')}")
+            if self_close:
+                out_lines.append(f"TEXT|{p.get('text', '')}|{p.get('scale', '1')}")
+            else:
+                in_text = True
+                fs = int(st.get("fontSize", "14"))
+                text_scale = "2" if fs >= 20 else "1"
+                text_buf.clear()
         elif tag == "NativeView":
-            out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', '1')}")
+            out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', st.get('flex', '1'))}")
         elif tag == "Switch":
             out_lines.append(f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}")
-        elif tag == "Progress":
+        elif tag in ("Progress", "ProgressBar"):
             out_lines.append(f"BAR|{p.get('label', 'Progress')}|{p.get('state', '0')}|{p.get('max', '100')}")
         elif tag == "Spacer":
             out_lines.append(f"SPACER|{p.get('flex', '1')}")
         elif tag == "Button":
-            on_press = p.get("onPress", "")
-            body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", on_press.strip())
-            raw_body = body_m.group(1) if body_m else on_press
-            stmts = [
-                _compile_js_stmt(st, setters)
-                for st in raw_body.split(";")
-                if st.strip()
-            ]
-            stmts = [s for s in stmts if s]
-            if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
-                action = stmts[0]
-            else:
-                ev_idx += 1
-                action = f"ev{ev_idx}"
-                handlers.append(f"ON|{action}|{';'.join(stmts)}")
+            action = compile_on_press(p.get("onPress", ""))
             out_lines.append(f"BTN|{p.get('title', 'OK')}|{action}|{p.get('variant', 'primary')}|{p.get('flex', '1')}")
-        if self_close and tag in ("Col", "Row"):
+        elif tag == "TouchableOpacity":
+            action = compile_on_press(p.get("onPress", ""))
+            pending_touchable = {
+                "label": p.get("title", "OK"),
+                "action": action,
+                "variant": p.get("variant", "primary"),
+                "flex": p.get("flex", st.get("flex", "1")),
+            }
+            if self_close:
+                out_lines.append(
+                    f"BTN|{pending_touchable['label']}|{pending_touchable['action']}"
+                    f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
+                )
+                pending_touchable = None
+        if self_close and tag in ("Col", "Row", "View"):
             out_lines.append("END")
 
     return "\n".join(out_lines + handlers) + "\n"

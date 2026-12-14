@@ -1,27 +1,51 @@
+import {
+  useState,
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  Switch,
+  Card,
+  StatRow,
+  StyleSheet,
+  NativeModules,
+  Alert,
+} from "@esp32-os/react-native";
+
 export default function AlarmApp() {
   const [armed, setArmed] = useState(0);
   const [rings, setRings] = useState(0);
 
   return (
-    <Screen title="Alarm & Clock" subtitle="Wall Clock & Chime Alerts">
-      <Col gap={8} flex={1}>
-        <Stat label1="Clock" value1="{clock}" label2="Zone" value2="{tz} ({24h})" />
-        <Switch label="Alarm Armed" state="armed" />
+    <SafeAreaView title="Alarm & Clock" subtitle="Wall Clock & Chime Alerts">
+      <View style={styles.container}>
+        <StatRow label1="Clock" value1="{clock}" label2="Zone" value2="{tz} ({24h})" />
+        <Switch label="Alarm Armed" state="armed" value={armed} />
         <Card title="Chime Counter" body="Triggered {rings} times" />
-        <Row gap={8} height={36}>
-          <Button
-            title="Test Chime"
+        <View style={styles.row}>
+          <TouchableOpacity
             variant="primary"
             onPress={() => {
-              Native.beep(880, 180);
+              NativeModules.Audio.beep(880, 180);
               setRings(rings + 1);
-              Native.toast("Alarm chimed");
+              Alert.alert("Alarm chimed");
             }}
-          />
-          <Button title="Reset" variant="secondary" onPress={() => setRings(0)} />
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+          >
+            <Text>Test Chime</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => setRings(0)}>
+            <Text>Reset</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

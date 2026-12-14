@@ -1,0 +1,127 @@
+// @esp32-os/react-native — TypeScript declarations for ESP32-OS React Native apps.
+// Compiled by `tools/esp32_app_sdk.py build` into compact `.eapp` packages for
+// the Mini-Yoga Flexbox + Mini-Fabric + Per-App Mini-VM runtime on ESP32-P4/S3.
+
+export type ViewStyle = {
+  flex?: number;
+  flexDirection?: "row" | "column";
+  gap?: number;
+  padding?: number;
+  height?: number;
+  backgroundColor?: string;
+};
+
+export type TextStyle = {
+  fontSize?: number;
+  fontWeight?: "normal" | "bold";
+  color?: string;
+};
+
+export type ButtonVariant = "primary" | "secondary" | "danger";
+
+export type StyleProp = ViewStyle | TextStyle | (ViewStyle & TextStyle);
+
+export declare const StyleSheet: {
+  create<T extends Record<string, StyleProp>>(styles: T): T;
+};
+
+export declare function useState(initial: number): [number, (next: number) => void];
+
+export declare const Alert: {
+  alert(message: string): void;
+};
+
+export declare const NativeModules: {
+  System: {
+    goHome(): void;
+  };
+  Camera: {
+    capture(): void;
+    cycleFilter(): void;
+    toggleZoom(): void;
+    evUp(): void;
+    evDown(): void;
+  };
+  Audio: {
+    beep(freqHz: number, durationMs: number): void;
+  };
+  Display: {
+    toggleTheme(): void;
+    cycleAccent(): void;
+    brightnessUp(): void;
+    brightnessDown(): void;
+  };
+  Locale: {
+    setLang(lang: "en" | "vi" | "zh"): void;
+    tzUp(): void;
+    tzDown(): void;
+    toggle24h(): void;
+  };
+  Fs: {
+    remove(filename: string): void;
+  };
+  Net: {
+    openWifi(): void;
+    openBle(): void;
+    openStore(): void;
+  };
+  Power: {
+    reboot(): void;
+  };
+};
+
+export declare function SafeAreaView(props: {
+  title?: string;
+  subtitle?: string;
+  style?: ViewStyle;
+  children?: any;
+}): any;
+
+export declare function View(props: { style?: ViewStyle; children?: any }): any;
+export declare function Text(props: { style?: TextStyle; children?: any }): any;
+
+export declare function TouchableOpacity(props: {
+  style?: ViewStyle;
+  variant?: ButtonVariant;
+  onPress?: () => void;
+  children?: any;
+}): any;
+
+export declare function Switch(props: {
+  label: string;
+  state: string;
+  value?: number | boolean;
+  onValueChange?: (v: number) => void;
+}): any;
+
+export declare function NativeView(props: {
+  provider: "cam";
+  style?: ViewStyle;
+  flex?: number;
+}): any;
+
+export declare function Card(props: {
+  title: string;
+  body: string;
+  style?: ViewStyle;
+}): any;
+
+export declare function StatRow(props: {
+  label1: string;
+  value1: string;
+  label2: string;
+  value2: string;
+}): any;
+
+export declare function ProgressBar(props: {
+  label: string;
+  state: string;
+  max: number;
+}): any;
+
+declare global {
+  namespace JSX {
+    interface IntrinsicElements {}
+    type Element = any;
+  }
+}

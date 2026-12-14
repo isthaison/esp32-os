@@ -1,20 +1,45 @@
+import {
+  useState,
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  Card,
+  ProgressBar,
+  StyleSheet,
+  NativeModules,
+} from "@esp32-os/react-native";
+
 export default function CounterApp() {
   const [count, setCount] = useState(0);
 
   return (
-    <Screen title="Counter" subtitle="React-Native-Style EspApp">
-      <Col gap={8} flex={1}>
+    <SafeAreaView title="Counter" subtitle="React Native for ESP32-OS">
+      <View style={styles.container}>
         <Card title="Value" body="Current count: {count}" />
-        <Progress label="Goal (20)" state="count" max={20} />
-        <Row gap={8} height={36}>
-          <Button title="-1" variant="secondary" onPress={() => setCount(count - 1)} />
-          <Button title="+1" variant="primary" onPress={() => setCount(count + 1)} />
-          <Button title="Reset" variant="secondary" onPress={() => setCount(0)} />
-        </Row>
-        <Row gap={8} height={36}>
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+        <ProgressBar label="Goal (20)" state="count" max={20} />
+        <View style={styles.row}>
+          <TouchableOpacity variant="secondary" onPress={() => setCount(count - 1)}>
+            <Text>-1</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => setCount(count + 1)}>
+            <Text>+1</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => setCount(0)}>
+            <Text>Reset</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.row}>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

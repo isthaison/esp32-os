@@ -1,30 +1,59 @@
+import {
+  useState,
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  NativeView,
+  Card,
+  StyleSheet,
+  NativeModules,
+} from "@esp32-os/react-native";
+
 export default function CameraApp() {
   const [shots, setShots] = useState(0);
 
   return (
-    <Screen title="Camera" subtitle="MIPI-CSI Live Viewfinder">
-      <Col gap={8} flex={1}>
-        <NativeView provider="cam" flex={1} />
+    <SafeAreaView title="Camera" subtitle="MIPI-CSI Live Viewfinder">
+      <View style={styles.container}>
+        <NativeView provider="cam" style={styles.viewfinder} />
         <Card title="Sensor" body="{cam} | Session: {shots}" />
-        <Row gap={8} height={36}>
-          <Button
-            title="Capture"
+        <View style={styles.row}>
+          <TouchableOpacity
             variant="primary"
             onPress={() => {
-              Native.cam.capture();
-              Native.beep(1200, 40);
+              NativeModules.Camera.capture();
+              NativeModules.Audio.beep(1200, 40);
               setShots(shots + 1);
             }}
-          />
-          <Button title="Filter" variant="secondary" onPress={() => Native.cam.filter()} />
-          <Button title="Zoom" variant="secondary" onPress={() => Native.cam.zoom()} />
-        </Row>
-        <Row gap={8} height={36}>
-          <Button title="EV -" variant="secondary" onPress={() => Native.cam.ev_down()} />
-          <Button title="EV +" variant="secondary" onPress={() => Native.cam.ev_up()} />
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+          >
+            <Text>Capture</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.cycleFilter()}>
+            <Text>Filter</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.toggleZoom()}>
+            <Text>Zoom</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.row}>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.evDown()}>
+            <Text>EV -</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.evUp()}>
+            <Text>EV +</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  viewfinder: { flex: 1 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

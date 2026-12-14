@@ -22,6 +22,11 @@ export default function FilesApp() {
     navigation.navigate("viewer");
   };
 
+  const handleOpenSd = () => {
+    NativeModules.Fs.loadSd("fname", "content");
+    navigation.navigate("sdviewer");
+  };
+
   return (
     <Navigator initial="main" icon="search">
       <Screen name="main" title="Files">
@@ -89,11 +94,31 @@ export default function FilesApp() {
         <View style={styles.col}>
           <List source="sd_files" onSelect="fname" flex={1} />
           <View style={styles.actions}>
-            <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.mountSd()}>
-              <Text>Refresh SD Card</Text>
+            <TouchableOpacity variant="primary" onPress={handleOpenSd}>
+              <Text>Read File</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.mountSd()}>
+              <Text>Refresh SD</Text>
             </TouchableOpacity>
           </View>
         </View>
+      </Screen>
+
+      <Screen name="sdviewer" title="SD File">
+        <ScrollView style={styles.col}>
+          <View style={styles.previewCard}>
+            <Text style={styles.previewHdr}>/sd/{fname}</Text>
+            <Text style={styles.previewBody}>{content}</Text>
+          </View>
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.loadSd("fname", "content")}>
+              <Text>Reload SD</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
+              <Text>Back</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       </Screen>
     </Navigator>
   );

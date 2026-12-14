@@ -6,15 +6,19 @@ import {
   View,
   Text,
   TouchableOpacity,
+  TextInput,
   Slider,
   StyleSheet,
   NativeModules,
+  Notifications,
+  DateTime,
   navigation,
 } from "@esp32-os/react-native";
 
 export default function SettingsApp() {
   const [bright, setBright] = useState(80);
   const [vol, setVol] = useState(70);
+  const [pin, setPin] = useState("");
 
   return (
     <Navigator initial="main" icon="control">
@@ -38,9 +42,15 @@ export default function SettingsApp() {
             <Text style={styles.value}>{theme} {brightness}</Text>
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
+          <TouchableOpacity style={styles.row} onPress={() => navigation.navigate("security")}>
+            <View style={[styles.badge, styles.bgRed]}><Text style={styles.badgeText}>P</Text></View>
+            <Text style={styles.title}>Security &amp; Alerts</Text>
+            <Text style={styles.value}>{lock_state} · {notif_count}</Text>
+            <Text style={styles.chev}>&gt;</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.row} onPress={() => navigation.navigate("language")}>
             <View style={[styles.badge, styles.bgIndigo]}><Text style={styles.badgeText}>L</Text></View>
-            <Text style={styles.title}>Language &amp; Region</Text>
+            <Text style={styles.title}>Language &amp; Time</Text>
             <Text style={styles.value}>{clock}</Text>
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
@@ -50,8 +60,8 @@ export default function SettingsApp() {
             <Text style={styles.value}>{apps_count} apps</Text>
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => navigation.navigate("power")}>
-            <View style={[styles.badge, styles.bgGreen]}><Text style={styles.badgeText}>P</Text></View>
+          <TouchableOpacity style={styles.row} onPress={() => NativeModules.App.open("power")}>
+            <View style={[styles.badge, styles.bgGreen]}><Text style={styles.badgeText}>E</Text></View>
             <Text style={styles.title}>Battery &amp; Power</Text>
             <Text style={styles.value}>{battery}</Text>
             <Text style={styles.chev}>&gt;</Text>
@@ -62,7 +72,7 @@ export default function SettingsApp() {
             <Text style={styles.value}>{tasks}</Text>
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => navigation.navigate("about")}>
+          <TouchableOpacity style={styles.row} onPress={() => NativeModules.App.open("about")}>
             <View style={[styles.badge, styles.bgGray]}><Text style={styles.badgeText}>i</Text></View>
             <Text style={styles.title}>About</Text>
             <Text style={styles.value}>{os_ver}</Text>
@@ -98,35 +108,63 @@ export default function SettingsApp() {
         </ScrollView>
       </Screen>
 
-      <Screen name="language" title="Language & Region">
+      <Screen name="security" title="Security & Alerts">
         <ScrollView style={styles.list}>
           <View style={styles.infoRow}>
-            <Text style={styles.title}>Active</Text>
+            <Text style={styles.title}>Boot Passcode</Text>
+            <Text style={styles.valWide}>{lock_state}</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.title}>Notifications</Text>
+            <Text style={styles.valWide}>{notif_count} ({notif_unread} new)</Text>
+          </View>
+          <TextInput label="4-Digit Lock PIN" state="pin" placeholder="Default 1234" />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.setPin("pin")}>
+              <Text>Save PIN</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.toggleBootLock()}>
+              <Text>Boot Lock</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="danger" onPress={() => NativeModules.Power.lock()}>
+              <Text>Lock Now</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => Notifications.open()}>
+              <Text>Open Alerts</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => Notifications.clear()}>
+              <Text>Clear Alerts</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </Screen>
+
+      <Screen name="language" title="Language & Time">
+        <ScrollView style={styles.list}>
+          <View style={styles.infoRow}>
+            <Text style={styles.title}>Language</Text>
             <Text style={styles.valWide}>{lang}</Text>
           </View>
           <View style={styles.infoRow}>
-            <Text style={styles.title}>Clock</Text>
-            <Text style={styles.valWide}>{clock}</Text>
+            <Text style={styles.title}>Date &amp; Sync</Text>
+            <Text style={styles.valWide}>{date} · {time_synced}</Text>
           </View>
-          <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("en")}>
-            <View style={[styles.badge, styles.bgBlue]}><Text style={styles.badgeText}>EN</Text></View>
-            <Text style={styles.title}>English</Text>
-            <Text style={styles.chev}>&gt;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("vi")}>
-            <View style={[styles.badge, styles.bgRed]}><Text style={styles.badgeText}>VI</Text></View>
-            <Text style={styles.title}>Tieng Viet</Text>
-            <Text style={styles.chev}>&gt;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("zh")}>
-            <View style={[styles.badge, styles.bgOrange]}><Text style={styles.badgeText}>ZH</Text></View>
-            <Text style={styles.title}>Zhongwen</Text>
-            <Text style={styles.chev}>&gt;</Text>
-          </TouchableOpacity>
+          <View style={styles.infoRow}>
+            <Text style={styles.title}>Clock</Text>
+            <Text style={styles.valWide}>{clock} ({tz})</Text>
+          </View>
           <View style={styles.actions}>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.tzDown()}><Text>UTC -1h</Text></TouchableOpacity>
-            <TouchableOpacity variant="primary" onPress={() => NativeModules.Locale.toggle24h()}><Text>12h / 24h</Text></TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.tzUp()}><Text>UTC +1h</Text></TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.setLang("en")}><Text>English</Text></TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.setLang("vi")}><Text>Tieng Viet</Text></TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.setLang("zh")}><Text>Zhongwen</Text></TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
+            <TouchableOpacity variant="secondary" onPress={() => DateTime.tzDown()}><Text>UTC -1h</Text></TouchableOpacity>
+            <TouchableOpacity variant="primary" onPress={() => DateTime.sync()}><Text>Sync Net</Text></TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => DateTime.toggle24h()}><Text>12h / 24h</Text></TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => DateTime.tzUp()}><Text>UTC +1h</Text></TouchableOpacity>
           </View>
         </ScrollView>
       </Screen>
@@ -156,52 +194,6 @@ export default function SettingsApp() {
         </ScrollView>
       </Screen>
 
-      <Screen name="power" title="Battery & Power">
-        <ScrollView style={styles.list}>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Battery</Text>
-            <Text style={styles.valWide}>{battery}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Uptime</Text>
-            <Text style={styles.valWide}>{uptime}s</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Board</Text>
-            <Text style={styles.valWide}>{board}</Text>
-          </View>
-          <View style={styles.actions}>
-            <TouchableOpacity variant="danger" onPress={() => NativeModules.Power.reboot()}>
-              <Text>Restart ESP32-OS</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </Screen>
-
-      <Screen name="about" title="About">
-        <ScrollView style={styles.list}>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>OS Version</Text>
-            <Text style={styles.valWide}>{os_ver}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Board</Text>
-            <Text style={styles.valWide}>{board}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Wi-Fi IP</Text>
-            <Text style={styles.valWide}>{wifi}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Kernel Heap</Text>
-            <Text style={styles.valWide}>{heap}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.title}>Uptime</Text>
-            <Text style={styles.valWide}>{uptime}s</Text>
-          </View>
-        </ScrollView>
-      </Screen>
     </Navigator>
   );
 }

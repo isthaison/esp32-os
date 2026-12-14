@@ -59,8 +59,22 @@ SCR|sdcard|SD Card|
 COL|8|1|0
 L|sd_files|fname|1
 ROW|8|0|40
-BTN|Refresh SD Card|fs:mount_sd|primary|1
+BTN|Read File|ev2|primary|1
+BTN|Refresh SD|fs:mount_sd|secondary|1
+END
+END
+ENDSCR
+SCR|sdviewer|SD File|
+COL|8|1|0
+COL|6|0|92|0|14|card|16
+TEXT|/sd/{fname}|1|accent
+TEXT|{content}|1|||1
+END
+ROW|8|0|40
+BTN|Reload SD|fs:sd_load:fname:content|primary|1
+BTN|Back|nav:back|secondary|1
 END
 END
 ENDSCR
 ON|ev1|fs:load:fname:content;nav:viewer
+ON|ev2|fs:sd_load:fname:content;nav:sdviewer

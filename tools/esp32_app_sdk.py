@@ -579,6 +579,9 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"sys:app:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Fs\.loadSd\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"fs:sd_load:{m.group(1)}:{m.group(2)}"
     m = re.match(r'^NativeModules\.Fs\.(save|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"
@@ -2022,6 +2025,9 @@ export default function FetchDtApp() {
         <TouchableOpacity variant="secondary" onPress={() => Notifications.send("OS", "Hello")}>
           <Text>Notify</Text>
         </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.loadSd("fname", "content")}>
+          <Text>Read SD</Text>
+        </TouchableOpacity>
         <TouchableOpacity variant="danger" onPress={() => NativeModules.Power.lock()}>
           <Text>Lock</Text>
         </TouchableOpacity>
@@ -2041,6 +2047,7 @@ export default function FetchDtApp() {
         "BTN|Set Date|locale:set_date:2026:12:14|secondary|1",
         "BTN|Alarm {alarm_time}|locale:alarm_toggle|secondary|1",
         "BTN|Notify|notify:push:OS:Hello|secondary|1",
+        "BTN|Read SD|fs:sd_load:fname:content|secondary|1",
         "BTN|Lock|power:lock|danger|1",
     ]
     ffailed = [s for s in fetch_dt_expected if s not in fout]

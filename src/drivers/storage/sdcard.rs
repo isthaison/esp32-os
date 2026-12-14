@@ -28,6 +28,7 @@ pub struct SdFile {
     pub name_len: usize,
     pub size: u32,
     pub is_dir: bool,
+    pub first_cluster: u32,
 }
 
 impl SdFile {
@@ -37,6 +38,7 @@ impl SdFile {
             name_len: 0,
             size: 0,
             is_dir: false,
+            first_cluster: 0,
         }
     }
 
@@ -74,10 +76,30 @@ impl SdInfo {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FatGeom {
+    is_fat32: bool,
+    fat_lba: u32,
+    first_data_lba: u32,
+    sec_per_clus: u32,
+}
+
+impl FatGeom {
+    const fn empty() -> Self {
+        Self {
+            is_fat32: false,
+            fat_lba: 0,
+            first_data_lba: 0,
+            sec_per_clus: 0,
+        }
+    }
+}
+
 struct SdState {
     profile: Option<SdCardProfile>,
     info: SdInfo,
     files: [Option<SdFile>; MAX_SD_FILES],
+    geom: FatGeom,
 }
 
 impl SdState {
@@ -86,6 +108,7 @@ impl SdState {
             profile: None,
             info: SdInfo::unmounted(),
             files: [None; MAX_SD_FILES],
+            geom: FatGeom::empty(),
         }
     }
 }
@@ -291,7 +314,9 @@ fn parse_fat_root(
     sdhc: bool,
     info: &mut SdInfo,
     files: &mut [Option<SdFile>; MAX_SD_FILES],
+    geom: &mut FatGeom,
 ) {
+    *geom = FatGeom::empty();
     let mut sec = [0u8; 512];
     if spi.read_sector(0, sdhc, &mut sec).is_err() {
         return;
@@ -339,9 +364,16 @@ fn parse_fat_root(
 
     let (root_lba, is_fat32) = if fat_sz16 == 0 && fat_sz32 > 0 {
         let root_clus = u32::from_le_bytes([sec[44], sec[45], sec[46], sec[47]]);
-        let first_data = part_lba + rsvd_secs + num_fats * fat_sz32;
+        let fat_lba = part_lba + rsvd_secs;
+        let first_data = fat_lba + num_fats * fat_sz32;
         let lba = first_data + root_clus.saturating_sub(2) * sec_per_clus;
         info.fs_kind = "FAT32";
+        *geom = FatGeom {
+            is_fat32: true,
+            fat_lba,
+            first_data_lba: first_data,
+            sec_per_clus,
+        };
         // Copy FAT32 volume label at offset 71..82
         let mut llen = 11;
         while llen > 0 && sec[71 + llen - 1] == b' ' {
@@ -351,8 +383,16 @@ fn parse_fat_root(
         info.label_len = llen;
         (lba, true)
     } else if fat_sz16 > 0 && root_ent_cnt > 0 {
-        let lba = part_lba + rsvd_secs + num_fats * fat_sz16;
+        let fat_lba = part_lba + rsvd_secs;
+        let lba = fat_lba + num_fats * fat_sz16;
+        let root_secs = (root_ent_cnt * 32).div_ceil(512);
         info.fs_kind = "FAT16";
+        *geom = FatGeom {
+            is_fat32: false,
+            fat_lba,
+            first_data_lba: lba + root_secs,
+            sec_per_clus,
+        };
         let mut llen = 11;
         while llen > 0 && sec[43 + llen - 1] == b' ' {
             llen -= 1;
@@ -365,7 +405,6 @@ fn parse_fat_root(
         return;
     };
 
-    let _ = is_fat32;
     let mut count = 0usize;
     let scan_secs = sec_per_clus.min(4);
     for s_off in 0..scan_secs {
@@ -394,6 +433,13 @@ fn parse_fat_root(
             if name_len == 0 {
                 continue;
             }
+            let clus_hi = if is_fat32 {
+                u16::from_le_bytes([sec[off + 20], sec[off + 21]]) as u32
+            } else {
+                0
+            };
+            let clus_lo = u16::from_le_bytes([sec[off + 26], sec[off + 27]]) as u32;
+            let first_cluster = (clus_hi << 16) | clus_lo;
             let size = u32::from_le_bytes([
                 sec[off + 28],
                 sec[off + 29],
@@ -405,6 +451,7 @@ fn parse_fat_root(
                 name_len,
                 size,
                 is_dir: (attr & 0x10) != 0,
+                first_cluster,
             });
             count += 1;
             if count >= MAX_SD_FILES {
@@ -584,13 +631,103 @@ fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
         fs_kind: "RAW",
     };
     let mut files = [None; MAX_SD_FILES];
-    parse_fat_root(&mut spi, sdhc, &mut info, &mut files);
+    let mut geom = FatGeom::empty();
+    parse_fat_root(&mut spi, sdhc, &mut info, &mut files, &mut geom);
 
     SD.with(|st| {
         st.info = info;
         st.files = files;
+        st.geom = geom;
     });
     Ok(info)
+}
+
+fn next_fat_cluster(spi: &mut SoftSpi, sdhc: bool, geom: FatGeom, clus: u32) -> Option<u32> {
+    let mut fat_sec = [0u8; 512];
+    if geom.is_fat32 {
+        let fat_offset = clus.saturating_mul(4);
+        let lba = geom.fat_lba + fat_offset / 512;
+        let ent = (fat_offset % 512) as usize;
+        spi.read_sector(lba, sdhc, &mut fat_sec).ok()?;
+        let next = u32::from_le_bytes([fat_sec[ent], fat_sec[ent + 1], fat_sec[ent + 2], fat_sec[ent + 3]])
+            & 0x0FFF_FFFF;
+        if next >= 2 && next < 0x0FFF_FFF8 {
+            Some(next)
+        } else {
+            None
+        }
+    } else {
+        let fat_offset = clus.saturating_mul(2);
+        let lba = geom.fat_lba + fat_offset / 512;
+        let ent = (fat_offset % 512) as usize;
+        spi.read_sector(lba, sdhc, &mut fat_sec).ok()?;
+        let next = u16::from_le_bytes([fat_sec[ent], fat_sec[ent + 1]]) as u32;
+        if next >= 2 && next < 0xFFF8 {
+            Some(next)
+        } else {
+            None
+        }
+    }
+}
+
+/// Read up to `out.len()` bytes of a root-directory file from the mounted FAT16/FAT32 SD card.
+pub fn read_file(name: &str, out: &mut [u8]) -> Result<usize, &'static str> {
+    let target_name = name.trim();
+    if target_name.is_empty() {
+        return Err("Select an SD file first");
+    }
+    let (profile, info, geom, entry) = SD.with(|st| {
+        let found = st
+            .files
+            .iter()
+            .flatten()
+            .find(|f| f.name_str().eq_ignore_ascii_case(target_name))
+            .copied();
+        (st.profile, st.info, st.geom, found)
+    });
+    if !info.mounted || geom.sec_per_clus == 0 {
+        return Err("SD card not mounted");
+    }
+    let profile = profile.ok_or("No SD card slot configured")?;
+    let file = entry.ok_or("File not found on /sd")?;
+    if file.is_dir {
+        return Err("Selected item is a folder");
+    }
+    let want = out.len().min(file.size as usize);
+    if want == 0 || file.first_cluster < 2 {
+        return Ok(0);
+    }
+
+    let mut spi = SoftSpi::new(profile);
+    spi.slow = false;
+    let mut sec = [0u8; 512];
+    let mut written = 0usize;
+    let mut clus = file.first_cluster;
+
+    while written < want && clus >= 2 {
+        let base_lba = geom.first_data_lba + (clus - 2) * geom.sec_per_clus;
+        for s_off in 0..geom.sec_per_clus {
+            if written >= want {
+                break;
+            }
+            if spi.read_sector(base_lba + s_off, info.sdhc, &mut sec).is_err() {
+                spi.deselect();
+                return Err("SD read error");
+            }
+            let take = (want - written).min(512);
+            out[written..written + take].copy_from_slice(&sec[..take]);
+            written += take;
+        }
+        if written >= want {
+            break;
+        }
+        match next_fat_cluster(&mut spi, info.sdhc, geom, clus) {
+            Some(next) => clus = next,
+            None => break,
+        }
+    }
+    spi.deselect();
+    Ok(written)
 }
 
 /// Snapshot of external SD card status & capacity.

@@ -1,5 +1,6 @@
 STATE|bright=80
 STATE|vol=70
+STATE|pin=""
 ICON|control
 SCR|main|Settings|
 COL|6|1|0
@@ -27,11 +28,19 @@ TEXT|Display & Sound|1|||1
 TEXT|{theme} {brightness}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
+ROW|10|0|44|0|8|card|14|nav:security
+COL|8|0|28|28|0|#FF3B30|7
+TEXT|P|1|white|center|1
+END
+TEXT|Security & Alerts|1|||1
+TEXT|{lock_state} · {notif_count}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
 ROW|10|0|44|0|8|card|14|nav:language
 COL|8|0|28|28|0|#5856D6|7
 TEXT|L|1|white|center|1
 END
-TEXT|Language & Region|1|||1
+TEXT|Language & Time|1|||1
 TEXT|{clock}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
@@ -43,9 +52,9 @@ TEXT|Storage|1|||1
 TEXT|{apps_count} apps|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|nav:power
+ROW|10|0|44|0|8|card|14|sys:app:power
 COL|8|0|28|28|0|#34C759|7
-TEXT|P|1|white|center|1
+TEXT|E|1|white|center|1
 END
 TEXT|Battery & Power|1|||1
 TEXT|{battery}|1|muted|right|0|150
@@ -59,7 +68,7 @@ TEXT|Activity & Tasks|1|||1
 TEXT|{tasks}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|44|0|8|card|14|nav:about
+ROW|10|0|44|0|8|card|14|sys:app:about
 COL|8|0|28|28|0|#8E8E93|7
 TEXT|i|1|white|center|1
 END
@@ -87,40 +96,51 @@ BTN|Mute / Unmute|beep:mute|secondary|1
 END
 END
 ENDSCR
-SCR|language|Language & Region|
+SCR|security|Security & Alerts|
 COL|6|1|0
 ROW|8|0|40|0|10|card|12
-TEXT|Active|1|||1
+TEXT|Boot Passcode|1|||1
+TEXT|{lock_state}|1|muted|right|1
+END
+ROW|8|0|40|0|10|card|12
+TEXT|Notifications|1|||1
+TEXT|{notif_count} ({notif_unread} new)|1|muted|right|1
+END
+INP|4-Digit Lock PIN|pin|Default 1234
+ROW|8|0|38
+BTN|Save PIN|power:pin:pin|primary|1
+BTN|Boot Lock|power:lock_toggle|secondary|1
+BTN|Lock Now|power:lock|danger|1
+END
+ROW|8|0|38
+BTN|Open Alerts|notify:open|primary|1
+BTN|Clear Alerts|notify:clear|secondary|1
+END
+END
+ENDSCR
+SCR|language|Language & Time|
+COL|6|1|0
+ROW|8|0|40|0|10|card|12
+TEXT|Language|1|||1
 TEXT|{lang}|1|muted|right|1
 END
 ROW|8|0|40|0|10|card|12
+TEXT|Date & Sync|1|||1
+TEXT|{date} · {time_synced}|1|muted|right|1
+END
+ROW|8|0|40|0|10|card|12
 TEXT|Clock|1|||1
-TEXT|{clock}|1|muted|right|1
+TEXT|{clock} ({tz})|1|muted|right|1
 END
-ROW|10|0|44|0|8|card|14|locale:en
-COL|8|0|28|28|0|#007AFF|7
-TEXT|EN|1|white|center|1
-END
-TEXT|English|1|||1
-TEXT|>|1|faint|center|0|14
-END
-ROW|10|0|44|0|8|card|14|locale:vi
-COL|8|0|28|28|0|#FF3B30|7
-TEXT|VI|1|white|center|1
-END
-TEXT|Tieng Viet|1|||1
-TEXT|>|1|faint|center|0|14
-END
-ROW|10|0|44|0|8|card|14|locale:zh
-COL|8|0|28|28|0|#FF9500|7
-TEXT|ZH|1|white|center|1
-END
-TEXT|Zhongwen|1|||1
-TEXT|>|1|faint|center|0|14
+ROW|8|0|38
+BTN|English|locale:en|secondary|1
+BTN|Tieng Viet|locale:vi|secondary|1
+BTN|Zhongwen|locale:zh|secondary|1
 END
 ROW|8|0|38
 BTN|UTC -1h|locale:tz-|secondary|1
-BTN|12h / 24h|locale:24h|primary|1
+BTN|Sync Net|locale:sync|primary|1
+BTN|12h / 24h|locale:24h|secondary|1
 BTN|UTC +1h|locale:tz+|secondary|1
 END
 END
@@ -142,49 +162,6 @@ END
 ROW|8|0|38
 BTN|Open Files|sys:app:files|primary|1
 BTN|App Store|net:store|secondary|1
-END
-END
-ENDSCR
-SCR|power|Battery & Power|
-COL|6|1|0
-ROW|8|0|40|0|10|card|12
-TEXT|Battery|1|||1
-TEXT|{battery}|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Uptime|1|||1
-TEXT|{uptime}s|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Board|1|||1
-TEXT|{board}|1|muted|right|1
-END
-ROW|8|0|38
-BTN|Restart ESP32-OS|power:reboot|danger|1
-END
-END
-ENDSCR
-SCR|about|About|
-COL|6|1|0
-ROW|8|0|40|0|10|card|12
-TEXT|OS Version|1|||1
-TEXT|{os_ver}|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Board|1|||1
-TEXT|{board}|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Wi-Fi IP|1|||1
-TEXT|{wifi}|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Kernel Heap|1|||1
-TEXT|{heap}|1|muted|right|1
-END
-ROW|8|0|40|0|10|card|12
-TEXT|Uptime|1|||1
-TEXT|{uptime}s|1|muted|right|1
 END
 END
 ENDSCR

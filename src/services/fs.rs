@@ -114,6 +114,27 @@ impl OsService for FsService {
                 };
             }
         }
+        if let Some(rest) = cmd.strip_prefix("sd_load:") {
+            if let Some((file_arg, key)) = rest.split_once(':') {
+                let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+                let file = resolve_filename(file_arg, &mut fbuf);
+                if file.is_empty() {
+                    return Some("Select an SD file first");
+                }
+                let mut buf = [0u8; app_vm::MAX_STR_LEN];
+                return match crate::drivers::sdcard::read_file(file, &mut buf) {
+                    Ok(n) => {
+                        let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
+                        app_vm::set_str(key, txt);
+                        Some("Loaded from SD card")
+                    }
+                    Err(e) => {
+                        app_vm::set_str(key, "");
+                        Some(e)
+                    }
+                };
+            }
+        }
         if let Some(rest) = cmd.strip_prefix("load:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];

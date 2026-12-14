@@ -8,6 +8,15 @@ import {
   StyleSheet,
 } from "@esp32-os/react-native";
 
+function MetricRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.lbl}>{label}</Text>
+      <Text style={styles.val}>{value}</Text>
+    </View>
+  );
+}
+
 export default function SysmonApp() {
   const [tick, setTick] = useState(0);
 
@@ -18,34 +27,13 @@ export default function SysmonApp() {
   return (
     <SafeAreaView title="System Monitor" subtitle="{board}" icon="dashboard">
       <ScrollView style={styles.list}>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Board</Text>
-          <Text style={styles.val}>{board}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Kernel Heap</Text>
-          <Text style={styles.val}>{heap}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Active Tasks</Text>
-          <Text style={styles.val}>{tasks}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Wi-Fi Network</Text>
-          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Internal Flash</Text>
-          <Text style={styles.val}>{int_storage}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>External SD</Text>
-          <Text style={styles.val}>{sd_storage}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.lbl}>Uptime</Text>
-          <Text style={styles.val}>{uptime}s</Text>
-        </View>
+        <MetricRow label="Board" value="{board}" />
+        <MetricRow label="Kernel Heap" value="{heap}" />
+        <MetricRow label="Active Tasks" value="{tasks}" />
+        <MetricRow label="Wi-Fi Network" value="{wifi_ssid} ({wifi})" />
+        <MetricRow label="Internal Flash" value="{int_storage}" />
+        <MetricRow label="External SD" value="{sd_storage}" />
+        <MetricRow label="Uptime" value="{uptime}s" />
       </ScrollView>
     </SafeAreaView>
   );

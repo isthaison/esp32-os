@@ -687,6 +687,58 @@ def _resolve_style(prop_val: str | None, sheets: dict[str, dict[str, str]]) -> d
     return {}
 
 
+def _strip_ts_comments(src: str) -> str:
+    """Strip JSX `{/* ... */}`, `/* ... */`, and `// ...` comments without touching string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    quote: str | None = None
+    while i < n:
+        ch = src[i]
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        # JSX block comment `{/* ... */}`
+        if src[i : i + 3] == "{/*":
+            end = src.find("*/}", i + 3)
+            i = (end + 3) if end >= 0 else n
+            continue
+        # C-style block comment `/* ... */`
+        if src[i : i + 2] == "/*":
+            end = src.find("*/", i + 2)
+            i = (end + 2) if end >= 0 else n
+            continue
+        # Single-line comment `// ...`
+        if src[i : i + 2] == "//":
+            end = src.find("\n", i + 2)
+            i = end if end >= 0 else n
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _expand_template_literal(s: str) -> str:
+    """Convert JS template literal `` `Hello ${name}` `` into ESP32-OS template `Hello {name}`."""
+    s = s.strip()
+    if len(s) >= 2 and s[0] == "`" and s[-1] == "`":
+        inner = s[1:-1]
+        return re.sub(r"\$\{([^}]+)\}", lambda m: "{" + m.group(1).strip() + "}", inner)
+    return s
+
+
 def _parse_jsx_props(prop_str: str) -> dict[str, str]:
     props: dict[str, str] = {}
     i = 0
@@ -696,32 +748,48 @@ def _parse_jsx_props(prop_str: str) -> dict[str, str]:
             i += 1
         if i >= n:
             break
-        m = re.match(r"([a-zA-Z0-9_]+)\s*=\s*", prop_str[i:])
+        m = re.match(r"([a-zA-Z_][a-zA-Z0-9_]*)", prop_str[i:])
         if not m:
             i += 1
             continue
         key = m.group(1)
         i += m.end()
+        j = i
+        while j < n and prop_str[j].isspace():
+            j += 1
+        # Boolean shorthand prop: `<Switch disabled />` -> `{"disabled": "true"}`
+        if j >= n or prop_str[j] != "=":
+            props[key] = "true"
+            i = j
+            continue
+        i = j + 1
+        while i < n and prop_str[i].isspace():
+            i += 1
         if i >= n:
             break
         ch = prop_str[i]
         if ch in ('"', "'"):
-            end = prop_str.find(ch, i + 1)
-            if end < 0:
-                break
-            props[key] = prop_str[i + 1 : end]
-            i = end + 1
-        elif ch == "{":
-            depth = 1
             start = i + 1
             i += 1
-            while i < n and depth > 0:
-                if prop_str[i] == "{":
-                    depth += 1
-                elif prop_str[i] == "}":
-                    depth -= 1
+            while i < n:
+                if prop_str[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if prop_str[i] == ch:
+                    break
                 i += 1
-            props[key] = prop_str[start : i - 1].strip()
+            props[key] = prop_str[start:i]
+            i += 1
+        elif ch == "{":
+            blk = _extract_balanced_block(prop_str, i, "{", "}")
+            if blk:
+                val, i = blk
+                val = val.strip()
+                if val.startswith("`") and val.endswith("`"):
+                    val = _expand_template_literal(val)
+                props[key] = val
+            else:
+                break
     return props
 
 
@@ -740,13 +808,20 @@ def _iter_jsx_tokens(jsx: str):
             txt = jsx[i:lt].strip()
             if txt:
                 yield ("text", txt)
+        # Transparent JSX Fragments: `<>` and `</>`
+        if jsx[lt : lt + 2] == "<>":
+            i = lt + 2
+            continue
+        if jsx[lt : lt + 3] == "</>":
+            i = lt + 3
+            continue
         i = lt + 1
         if i >= n:
             break
         closing = jsx[i] == "/"
         if closing:
             i += 1
-        m = re.match(r"([A-Z][A-Za-z0-9]*)", jsx[i:])
+        m = re.match(r"([A-Z][A-Za-z0-9_.]*)", jsx[i:])
         if not m:
             continue
         tag = m.group(1)
@@ -757,9 +832,12 @@ def _iter_jsx_tokens(jsx: str):
         while i < n:
             ch = jsx[i]
             if quote:
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
                 if ch == quote:
                     quote = None
-            elif ch in ('"', "'"):
+            elif ch in ('"', "'", "`"):
                 quote = ch
             elif ch == "{":
                 brace_depth += 1
@@ -770,7 +848,8 @@ def _iter_jsx_tokens(jsx: str):
                 self_close = raw_props.rstrip().endswith("/")
                 if self_close:
                     raw_props = raw_props.rstrip()[:-1]
-                yield ("tag", closing, tag, raw_props, self_close)
+                if tag not in ("Fragment", "React.Fragment"):
+                    yield ("tag", closing, tag, raw_props, self_close)
                 i += 1
                 break
             i += 1
@@ -779,15 +858,28 @@ def _iter_jsx_tokens(jsx: str):
 
 
 def _extract_balanced_block(src: str, open_idx: int, open_ch: str, close_ch: str) -> tuple[str, int] | None:
+    """Extract balanced delimited block while ignoring delimiters inside string/template literals."""
     if open_idx >= len(src) or src[open_idx] != open_ch:
         return None
     depth = 1
     i = open_idx + 1
     n = len(src)
+    quote: str | None = None
     while i < n and depth > 0:
-        if src[i] == open_ch:
+        ch = src[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == open_ch:
             depth += 1
-        elif src[i] == close_ch:
+        elif ch == close_ch:
             depth -= 1
         i += 1
     if depth != 0:
@@ -881,7 +973,7 @@ def _split_top_level_jsx_and(expr: str) -> tuple[str, str] | None:
             kdepth = max(0, kdepth - 1)
         elif pdepth == 0 and bdepth == 0 and kdepth == 0 and expr[i : i + 2] == "&&":
             rhs = _unwrap_parens(expr[i + 2 :])
-            if re.match(r"^<[A-Z]", rhs):
+            if re.match(r"^<(?:[A-Z]|>)", rhs):
                 return expr[:i].strip(), rhs
             i += 2
             continue
@@ -890,23 +982,26 @@ def _split_top_level_jsx_and(expr: str) -> tuple[str, str] | None:
 
 
 def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
-    """Expand JSX `{cond && <El/>}`, `{cond ? <A/> : <B/>}`, and `{cond ? "A" : "B"}`."""
+    """Expand JSX `{cond && <El/>}`, `{cond ? <A/> : <B/>}`, `{cond ? "A" : "B"}`, and `` {`tpl ${x}`} ``."""
     out: list[str] = []
     i = 0
     n = len(jsx)
     while i < n:
         ch = jsx[i]
-        # Skip complete JSX tags verbatim so prop expressions (`onPress`, `style`) are untouched
-        if ch == "<" and i + 1 < n and (jsx[i + 1].isupper() or jsx[i + 1] == "/"):
+        # Skip complete JSX tags (including `<>`/`</>`) verbatim so prop expressions are untouched
+        if ch == "<" and i + 1 < n and (jsx[i + 1].isupper() or jsx[i + 1] in ("/", ">")):
             j = i + 1
             bdepth = 0
             quote: str | None = None
             while j < n:
                 c = jsx[j]
                 if quote:
+                    if c == "\\" and j + 1 < n:
+                        j += 2
+                        continue
                     if c == quote:
                         quote = None
-                elif c in ('"', "'"):
+                elif c in ('"', "'", "`"):
                     quote = c
                 elif c == "{":
                     bdepth += 1
@@ -924,13 +1019,17 @@ def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
             if blk:
                 inner, after = blk
                 s = inner.strip()
+                if s.startswith("`") and s.endswith("`"):
+                    out.append(_expand_template_literal(s))
+                    i = after
+                    continue
                 tern = _split_top_level_ternary(s)
                 if tern:
                     cond, t_br, f_br = tern
                     t_u = _unwrap_parens(t_br)
                     f_u = _unwrap_parens(f_br)
                     cond_n = _normalize_expr(cond, refs).replace('"', "'")
-                    if re.search(r"<[A-Z]", t_u) or re.search(r"<[A-Z]", f_u):
+                    if re.search(r"<(?:[A-Z]|>)", t_u) or re.search(r"<(?:[A-Z]|>)", f_u):
                         t_exp = _expand_jsx_conditionals(t_u, refs)
                         f_exp = _expand_jsx_conditionals(f_u, refs)
                         if f_u in ("null", "false", "undefined"):
@@ -959,8 +1058,171 @@ def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
     return "".join(out)
 
 
+HOST_COMPONENTS = {
+    "Navigator", "Screen", "SafeAreaView", "ScrollView", "View", "Col", "Row",
+    "TouchableOpacity", "Pressable", "Text", "Card", "Stat", "StatRow",
+    "NativeView", "Switch", "ProgressBar", "Slider", "TextInput", "List",
+    "AppGrid", "Dock", "RecentList", "Spacer", "Chip", "Button", "If", "Else",
+    "Fragment", "React.Fragment",
+}
+
+
+def _extract_top_level_return_jsx(body: str) -> str | None:
+    """Find the top-level `return (...)` inside a component function body (brace-depth 0)."""
+    depth = 0
+    quote: str | None = None
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and body[i : i + 6] == "return" and (i == 0 or not body[i - 1].isalnum()):
+            j = i + 6
+            while j < n and body[j].isspace():
+                j += 1
+            if j < n and body[j] == "(":
+                blk = _extract_balanced_block(body, j, "(", ")")
+                if blk:
+                    return blk[0]
+        i += 1
+    return None
+
+
+def _extract_default_component_body(src: str) -> str:
+    """Extract the body of `export default function ... { ... }` (or full source fallback)."""
+    m = re.search(r"export\s+default\s+function\s+[A-Za-z0-9_]*\s*\([^)]*\)\s*(?::\s*[^{]+)?\{", src)
+    if m:
+        blk = _extract_balanced_block(src, m.end() - 1, "{", "}")
+        if blk:
+            return blk[0]
+    return src
+
+
+def _collect_local_components(src: str) -> dict[str, tuple[list[str], str]]:
+    """Collect local helper components `function Foo({a, b}) { return (...); }` and `const Foo = ({a, b}) => (...)`."""
+    comps: dict[str, tuple[list[str], str]] = {}
+    # 1. `function Foo({ a, b }: ...) { return (...); }` (excluding `export default function`)
+    for m in re.finditer(
+        r"(?<!default\s)function\s+([A-Z][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{",
+        src,
+    ):
+        name, raw_params = m.group(1), m.group(2)
+        if name in HOST_COMPONENTS:
+            continue
+        blk = _extract_balanced_block(src, m.end() - 1, "{", "}")
+        if not blk:
+            continue
+        ret = _extract_top_level_return_jsx(blk[0])
+        if ret:
+            pm = re.search(r"\{([^}]*)\}", raw_params)
+            pnames = [p.split("=")[0].split(":")[0].strip() for p in (pm.group(1).split(",") if pm else []) if p.strip()]
+            comps[name] = (pnames, ret.strip())
+    # 2. `const Foo = ({ a, b }: ...) => (...)` or `=> { return (...); }`
+    for m in re.finditer(
+        r"const\s+([A-Z][A-Za-z0-9_]*)\s*=\s*\(([^)]*)\)\s*(?::\s*[^=]+)?=>\s*([({])",
+        src,
+    ):
+        name, raw_params, opener = m.group(1), m.group(2), m.group(3)
+        if name in HOST_COMPONENTS or name in comps:
+            continue
+        closer = ")" if opener == "(" else "}"
+        blk = _extract_balanced_block(src, m.end() - 1, opener, closer)
+        if not blk:
+            continue
+        ret = blk[0] if opener == "(" else _extract_top_level_return_jsx(blk[0])
+        if ret:
+            pm = re.search(r"\{([^}]*)\}", raw_params)
+            pnames = [p.split("=")[0].split(":")[0].strip() for p in (pm.group(1).split(",") if pm else []) if p.strip()]
+            comps[name] = (pnames, ret.strip())
+    return comps
+
+
+def _inline_local_components(jsx: str, comps: dict[str, tuple[list[str], str]]) -> str:
+    """Expand `<LocalComp prop="v" />` and `<LocalComp ...>children</LocalComp>` into their JSX bodies."""
+    if not comps:
+        return jsx
+    for _ in range(4):
+        changed = False
+        out: list[str] = []
+        i = 0
+        n = len(jsx)
+        while i < n:
+            if jsx[i] == "<" and i + 1 < n and jsx[i + 1].isupper():
+                tm = re.match(r"([A-Z][A-Za-z0-9_]*)", jsx[i + 1 :])
+                if tm and tm.group(1) in comps:
+                    name = tm.group(1)
+                    j = i + 1 + tm.end()
+                    bdepth = 0
+                    quote: str | None = None
+                    while j < n:
+                        c = jsx[j]
+                        if quote:
+                            if c == "\\" and j + 1 < n:
+                                j += 2
+                                continue
+                            if c == quote:
+                                quote = None
+                        elif c in ('"', "'", "`"):
+                            quote = c
+                        elif c == "{":
+                            bdepth += 1
+                        elif c == "}":
+                            bdepth = max(0, bdepth - 1)
+                        elif c == ">" and bdepth == 0:
+                            break
+                        j += 1
+                    if j < n:
+                        raw_props = jsx[i + 1 + tm.end() : j]
+                        self_close = raw_props.rstrip().endswith("/")
+                        if self_close:
+                            raw_props = raw_props.rstrip()[:-1]
+                        children = ""
+                        after = j + 1
+                        if not self_close:
+                            close_tag = f"</{name}>"
+                            cend = jsx.find(close_tag, after)
+                            if cend >= 0:
+                                children = jsx[after:cend]
+                                after = cend + len(close_tag)
+                        props = _parse_jsx_props(raw_props)
+                        _, template = comps[name]
+                        expanded = template
+                        for pk, pv in props.items():
+                            # Substitute `{pk}` in JSX text/attrs; wrap bare identifiers when passed via `{expr}`
+                            expanded = expanded.replace(f"{{{pk}}}", pv)
+                        expanded = expanded.replace("{children}", children)
+                        out.append(expanded)
+                        i = after
+                        changed = True
+                        continue
+            out.append(jsx[i])
+            i += 1
+        jsx = "".join(out)
+        if not changed:
+            break
+    return jsx
+
+
 def compile_tsx_to_eapp(tsx_source: str) -> str:
     """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
+    tsx_source = _strip_ts_comments(tsx_source)
+    comp_body = _extract_default_component_body(tsx_source)
+    local_comps = _collect_local_components(tsx_source)
     out_lines: list[str] = []
     handlers: list[str] = []
     setters: dict[str, str] = {}
@@ -1044,21 +1306,33 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         expr = _normalize_expr(m.group(2), refs)
         out_lines.append(f"MEMO|{var}={expr}")
 
-    # 4. useCallback(() => { ... }, [deps])
-    for m in re.finditer(r"const\s+([a-zA-Z0-9_]+)\s*=\s*useCallback\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
-        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
-        if blk:
-            named_handlers[m.group(1)] = blk[0]
-
-    # 5. Collect named arrow handlers: `const handleSnap = () => { ... };`
-    for m in re.finditer(
-        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*\{",
-        tsx_source,
-    ):
-        if m.group(1) not in named_handlers:
-            blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+    # 4. useCallback(() => { ... } | () => expr, [deps])
+    for m in re.finditer(r"const\s+([a-zA-Z0-9_]+)\s*=\s*useCallback\(\s*\(\s*\)\s*=>\s*", comp_body):
+        rest_idx = m.end()
+        if rest_idx < len(comp_body) and comp_body[rest_idx] == "{":
+            blk = _extract_balanced_block(comp_body, rest_idx, "{", "}")
             if blk:
                 named_handlers[m.group(1)] = blk[0]
+        else:
+            em = re.match(r"([^,\n]+?)\s*,\s*\[", comp_body[rest_idx:])
+            if em:
+                named_handlers[m.group(1)] = em.group(1).strip()
+
+    # 5. Collect named arrow handlers: `const handleSnap = () => { ... };` or `const fn = () => expr;`
+    for m in re.finditer(
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*",
+        comp_body,
+    ):
+        if m.group(1) not in named_handlers:
+            rest_idx = m.end()
+            if rest_idx < len(comp_body) and comp_body[rest_idx] == "{":
+                blk = _extract_balanced_block(comp_body, rest_idx, "{", "}")
+                if blk:
+                    named_handlers[m.group(1)] = blk[0]
+            else:
+                em = re.match(r"([^;\n]+)", comp_body[rest_idx:])
+                if em:
+                    named_handlers[m.group(1)] = em.group(1).strip()
 
     # 6. useInterval(() => { ... }, ms)
     for m in re.finditer(r"useInterval\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
@@ -1107,8 +1381,11 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         if stmts:
             handlers.append(f"EFFECT|{deps_tok}|{';'.join(stmts)}")
 
-    ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", tsx_source)
-    jsx = ret_m.group(1) if ret_m else tsx_source
+    jsx = _extract_top_level_return_jsx(comp_body)
+    if jsx is None:
+        ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", comp_body)
+        jsx = ret_m.group(1) if ret_m else comp_body
+    jsx = _inline_local_components(jsx, local_comps)
     for r in refs:
         jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
     jsx = _expand_jsx_conditionals(jsx, refs)
@@ -1596,11 +1873,79 @@ export default function ReducerApp() {
         print("Output:\n" + rout, file=sys.stderr)
         return 1
 
+    parser_sample = """
+import { useState, useCallback, SafeAreaView, View, Text, TouchableOpacity, StyleSheet, Alert } from "@esp32-os/react-native";
+
+// Local reusable helper component with typed destructured props
+function MetricRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.lbl}>{label}</Text>
+      <Text style={styles.val}>{value}</Text>
+    </View>
+  );
+}
+
+const CardBox = ({ children }: { children?: any }) => (
+  <View style={styles.card}>{children}</View>
+);
+
+export default function ParserApp() {
+  /* Block comment with { stray } braces */
+  const [n, setN] = useState(1);
+  const inc = useCallback(() => setN(n + 1), [n]);
+  return (
+    <SafeAreaView title="Parser" subtitle={`v${n}`} icon="gear">
+      {/* JSX comment that must not appear in output */}
+      <CardBox>
+        <MetricRow label="Board" value="{board}" />
+        {n > 0 && (
+          <>
+            <Text>{`Count: ${n}`}</Text>
+            <TouchableOpacity variant="primary" onPress={() => Alert.alert("OK {done}")}>
+              <Text>Notify</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        <TouchableOpacity variant="secondary" onPress={inc}>
+          <Text>Inc</Text>
+        </TouchableOpacity>
+      </CardBox>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { flex: 1, gap: 6 },
+  row: { flexDirection: "row", height: 40 },
+  lbl: { flex: 1 },
+  val: { color: "muted", textAlign: "right" },
+});
+"""
+    pout = compile_tsx_to_eapp(parser_sample)
+    parser_expected = [
+        "H|Parser|v{n}",
+        "TEXT|Board|1||",
+        "TEXT|{board}|1|muted|right",
+        "IF|n>0",
+        "TEXT|Count: {n}|1",
+        "BTN|Notify|toast:OK {done}|primary|1",
+        "ENDIF",
+        "BTN|Inc|ev1|secondary|1",
+        "ON|ev1|set n=n+1",
+    ]
+    pfailed = [s for s in parser_expected if s not in pout]
+    if pfailed or "JSX comment" in pout:
+        print("PARSER TEST FAILED. Missing:", pfailed, file=sys.stderr)
+        print("Output:\n" + pout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
         ("valid_cond", len(validate_eapp_text("cond", cout)) == 0),
         ("valid_reducer", len(validate_eapp_text("reducer", rout)) == 0),
+        ("valid_parser", len(validate_eapp_text("parser", pout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -1614,7 +1959,7 @@ export default function ReducerApp() {
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

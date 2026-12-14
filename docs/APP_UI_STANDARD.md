@@ -21,11 +21,13 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 - `useEffect(() => { ... }, [a, b])` (reactive dependency effect with O(1) `AtomicU32` watched-mask short-circuit) → `EFFECT|a,b|stmt;...`
 - `useInterval(() => { ... }, ms)` / `useEffect(() => { setInterval(..., ms) }, [])` (lock-free `AtomicU32` next-due scheduler) → `TIMER|<ms>|stmt;...`
 
-## Conditional JSX Rendering (`App.tsx` → `.eapp`)
+## Conditional JSX & TSX Parser Features (`App.tsx` → `.eapp`)
 
 - `{cond && <View>...</View>}` → `IF|<cond>` ... `ENDIF` (reactive subtree mount/unmount on every state change; supports `&&`, `||`, `!`, `==`/`===`, `!=`/`!==`, `<`, `<=`, `>`, `>=`, string equality, and truthiness).
 - `{cond ? <A /> : <B />}` → `IF|<cond>` ... `ELSE` ... `ENDIF` (nested up to depth 8).
 - `{cond ? "Pause" : "Start"}` → inline ternary template `{cond?Pause:Start}` inside `<Text>` or `<TouchableOpacity>`.
+- **Local Reusable Components**: `function MetricRow({ label, value }) { return (...); }` and `const CardBox = ({ children }) => (...)` are compile-time inlined with prop & `{children}` substitution (zero runtime overhead).
+- **JSX Fragments & Template Literals**: `<> ... </>` / `<Fragment>`, `` {`Count: ${n}`} ``, boolean shorthand props (`disabled`), single-expression `useCallback(() => setX(x + 1), [x])`, and quote-safe comment stripping (`//`, `/* */`, `{/* */}`).
 
 ## Standard Host Components (`App.tsx` → `.eapp`)
 

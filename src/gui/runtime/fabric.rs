@@ -1060,16 +1060,54 @@ fn draw_script(
                 state_key,
                 max_val,
             } => {
-                let val = app_vm::get_var(state_key).unwrap_or(0).clamp(0, max_val);
+                let raw_val = app_vm::get_var(state_key).unwrap_or_else(|| {
+                    let mut vbuf = FmtBuf::<24>::new();
+                    if services::resolve_var(state_key, &mut vbuf) {
+                        let s = vbuf.as_str().trim();
+                        let digits_end = s
+                            .bytes()
+                            .enumerate()
+                            .take_while(|&(i, b)| b.is_ascii_digit() || (i == 0 && b == b'-'))
+                            .count();
+                        if digits_end > 0 {
+                            return s[..digits_end].parse::<i32>().unwrap_or(0);
+                        }
+                    }
+                    0
+                });
+                let val = raw_val.clamp(0, max_val);
                 let mut pct_s = FmtBuf::<12>::new();
-                let _ = write!(pct_s, "{}/{}", val, max_val);
+                if max_val == 100 {
+                    let _ = write!(pct_s, "{}%", val);
+                } else {
+                    let _ = write!(pct_s, "{}/{}", val, max_val);
+                }
+                let bar_col = if state_key == "heap_pct" {
+                    if val >= 85 {
+                        theme::RED
+                    } else if val >= 65 {
+                        theme::AMBER
+                    } else {
+                        theme::GREEN
+                    }
+                } else if state_key == "battery" {
+                    if val <= 20 {
+                        theme::RED
+                    } else if val <= 45 {
+                        theme::AMBER
+                    } else {
+                        theme::GREEN
+                    }
+                } else {
+                    theme::accent()
+                };
                 canvas.text(x + 2, y, label, 1, theme::text_dim());
-                canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, theme::accent());
+                canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, bar_col);
                 let track_y = y + 14;
                 canvas.round_rect(x, track_y, w, 14, 7, theme::surface_hi());
                 let fill_w = (w * val / max_val).clamp(0, w);
                 if fill_w > 0 {
-                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, theme::accent());
+                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, bar_col);
                 }
             }
             NodeKind::Slider {

@@ -1,0 +1,6 @@
+H|Tone Pad|ES8311 audio synthesizer
+C|Speaker|Tap any note to play tone
+B|C5 (523Hz)|beep:523:180
+B|E5 (659Hz)|beep:659:180
+B|G5 (784Hz)|beep:784:180
+B|A5 (880Hz)|beep:880:220

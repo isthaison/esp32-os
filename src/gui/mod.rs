@@ -1284,39 +1284,21 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
             s.recent_len,
         )
     });
-    match current {
-        Screen::Dashboard => apps::dashboard::on_touch(x, y, width as i32, height as i32),
-        Screen::Tasks => apps::tasks::on_touch(x, y, width as i32, height as i32),
-        Screen::Control => apps::control::on_touch(x, y, width as i32, height as i32),
-        Screen::Wifi => apps::wifi::on_touch(x, y, width as i32, height as i32),
-        Screen::Bluetooth => apps::bluetooth::on_touch(x, y, width as i32, height as i32),
-        Screen::Theme => apps::theme_app::on_touch(x, y, width as i32, height as i32),
-        Screen::Language => apps::language::on_touch(x, y, width as i32, height as i32),
-        Screen::Maps => apps::maps::on_touch(x, y, width as i32, height as i32),
-        Screen::Camera => apps::camera::on_touch(x, y, width as i32, height as i32),
-        Screen::Power => apps::power::on_touch(x, y, width as i32, height as i32),
-        Screen::Alarm => apps::alarm::on_touch(x, y, width as i32, height as i32),
-        Screen::Settings => apps::settings::on_touch(x, y, width as i32, height as i32, settings_scroll),
-        Screen::TimeSettings => apps::time_settings::on_touch(x, y, width as i32, height as i32),
-        Screen::Apps => apps::launcher::on_touch(x, y, width as i32, height as i32, apps_scroll),
-        Screen::Switcher => apps::switcher::on_touch(
-            x,
-            y,
-            width as i32,
-            height as i32,
-            &recent_apps[..recent_len],
-            switcher_scroll,
-        ),
-        Screen::About => {}
-        Screen::TouchTest => apps::touch_test::on_touch(x, y, width as i32, height as i32),
-        Screen::AppHost => apps::app_host::on_touch(x, y, width as i32, height as i32),
-        Screen::Store => apps::store::on_touch(x, y, width as i32, height as i32),
-    }
+    apps::on_touch(
+        current,
+        x,
+        y,
+        width as i32,
+        height as i32,
+        apps_scroll,
+        settings_scroll,
+        switcher_scroll,
+        &recent_apps[..recent_len],
+    );
 }
 
 pub(self) fn in_rect(x: i32, y: i32, r: (i32, i32, i32, i32)) -> bool {
-    const PAD: i32 = 4;
-    x >= r.0 - PAD && x < r.0 + r.2 + PAD && y >= r.1 - PAD && y < r.1 + r.3 + PAD
+    components::hit_rect(x, y, r, 4)
 }
 
 pub(self) fn spawn_counter_app() {

@@ -1,0 +1,9 @@
+{
+  "id": "pomodoro",
+  "title": "Pomodoro",
+  "version": "1.0.0",
+  "author": "community",
+  "category": "productivity",
+  "color": "0xF9A6",
+  "description": "Focus session counter & chime app"
+}

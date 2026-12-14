@@ -1,0 +1,7 @@
+H|Counter App|EspApp v1 standard package
+C|Current Value|Count: {var0} / 10
+P|Progress|0|10
+B|+1|inc0
+B|-1|dec0
+B|RESET|reset0
+B|HOME|home

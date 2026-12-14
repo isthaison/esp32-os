@@ -1,0 +1,9 @@
+{
+  "id": "sysmon",
+  "title": "SysMon",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x268B",
+  "description": "Live board, IP, uptime & heap telemetry"
+}

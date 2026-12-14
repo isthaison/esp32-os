@@ -1,0 +1,8 @@
+# Pomodoro Focus App (EspApp v1)
+H|Pomodoro Focus|Community productivity app
+C|Completed Sessions|Sessions: {var0} / 4 | Uptime: {uptime}s
+P|Daily Goal|0|4
+B|+SESSION|inc0
+B|CHIME|beep:660:200
+B|RESET|reset0
+B|HOME|home

@@ -1,0 +1,5 @@
+H|System Monitor|Live /proc & network status
+C|Device|{board} | IP: {ip}
+C|Runtime|Up: {uptime}s | Heap: {heap}
+B|REFRESH|toast:Refreshed
+B|HOME|home

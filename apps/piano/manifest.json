@@ -1,0 +1,9 @@
+{
+  "id": "piano",
+  "title": "TonePad",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "media",
+  "color": "0xC2DD",
+  "description": "ES8311 audio synthesizer note pad"
+}

@@ -1,0 +1,6 @@
+H|Smart Switches|Standard UI toggle demo
+C|State|Relay A={var0} | Relay B={var1}
+T|Relay A|0
+T|Relay B|1
+B|TEST BEEP|beep:880:120
+B|HOME|home

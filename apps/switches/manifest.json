@@ -1,0 +1,9 @@
+{
+  "id": "switches",
+  "title": "Switches",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "iot",
+  "color": "0xFC80",
+  "description": "Standard UI toggle & state demo"
+}

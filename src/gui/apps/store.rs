@@ -9,7 +9,7 @@ use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyl
 use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
 use super::super::{Screen, set_screen, show_toast, theme};
 
-fn row_geometry(width: i32, height: i32) -> (i32, i32, i32) {
+fn row_geometry(height: i32) -> (i32, i32, i32) {
     let compact = height < 240;
     let start_y = top_bar_h(height) + if compact { 32 } else { 76 };
     let row_h = if compact { 30 } else { 52 };
@@ -42,7 +42,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     canvas.round_rect(width - MARGIN - bw, title_y + 3, bw, 20, 10, theme::surface_hi());
     canvas.text(width - MARGIN - bw + 9, title_y + 9, badge.as_str(), 1, theme::GREEN);
 
-    let (start_y, row_h, gap) = row_geometry(width, height);
+    let (start_y, row_h, gap) = row_geometry(height);
     let row_w = width - 2 * MARGIN;
 
     for (idx, item) in pkg::CATALOG.iter().enumerate() {
@@ -129,7 +129,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     let compact = height < 240;
     let narrow = width < 640;
-    let (start_y, row_h, gap) = row_geometry(width, height);
+    let (start_y, row_h, gap) = row_geometry(height);
     let row_w = width - 2 * MARGIN;
     let bh = if compact { 22 } else { 28 };
 

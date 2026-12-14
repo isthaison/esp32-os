@@ -1,0 +1,55 @@
+{
+  "schema": "esp32-os-repo/v1",
+  "apps": [
+    {
+      "id": "counter",
+      "title": "Counter",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0x05BF",
+      "description": "Interactive counter with progress bar",
+      "entry": "counter/app.eapp"
+    },
+    {
+      "id": "sysmon",
+      "title": "SysMon",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x268B",
+      "description": "Live board, IP, uptime & heap telemetry",
+      "entry": "sysmon/app.eapp"
+    },
+    {
+      "id": "piano",
+      "title": "TonePad",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "media",
+      "color": "0xC2DD",
+      "description": "ES8311 audio synthesizer note pad",
+      "entry": "piano/app.eapp"
+    },
+    {
+      "id": "switches",
+      "title": "Switches",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "iot",
+      "color": "0xFC80",
+      "description": "Standard UI toggle & state demo",
+      "entry": "switches/app.eapp"
+    },
+    {
+      "id": "pomodoro",
+      "title": "Pomodoro",
+      "version": "1.0.0",
+      "author": "community",
+      "category": "productivity",
+      "color": "0xF9A6",
+      "description": "Focus session counter & chime app",
+      "entry": "pomodoro/app.eapp"
+    }
+  ]
+}

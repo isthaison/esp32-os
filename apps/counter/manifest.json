@@ -1,0 +1,9 @@
+{
+  "id": "counter",
+  "title": "Counter",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "utility",
+  "color": "0x05BF",
+  "description": "Interactive counter with progress bar"
+}

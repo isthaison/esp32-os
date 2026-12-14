@@ -176,8 +176,9 @@ pub(self) fn show_toast(msg: &str) {
 pub(self) fn set_control_shade(open: bool) {
     let now = time::millis();
     STATE.with(|state| {
-        if open {
+        if open && state.notif_shade {
             state.notif_shade = false;
+            state.anim.set_notif_open(false, now);
         }
         state.control_shade = open;
         state.anim.set_shade_open(open, now);
@@ -185,7 +186,7 @@ pub(self) fn set_control_shade(open: bool) {
     });
 }
 
-/// Open or close the OS Notification Center sheet.
+/// Open or close the OS Notification Center sheet with smooth spring/ease-out animation.
 pub fn set_notif_shade(open: bool) {
     if open {
         crate::services::notify::mark_all_read();
@@ -197,11 +198,12 @@ pub fn set_notif_shade(open: bool) {
             state.anim.set_shade_open(false, now);
         }
         state.notif_shade = open;
+        state.anim.set_notif_open(open, now);
         state.dirty = true;
     });
 }
 
-/// Lock or unlock the OS Lock / PIN Login Screen.
+/// Lock or unlock the OS Lock / PIN Login Screen with smooth curtain slide animation.
 pub fn set_locked(locked: bool) {
     let now = time::millis();
     STATE.with(|state| {
@@ -213,7 +215,9 @@ pub fn set_locked(locked: bool) {
             state.control_shade = false;
             state.notif_shade = false;
             state.anim.set_shade_open(false, now);
+            state.anim.set_notif_open(false, now);
         }
+        state.anim.set_lock_visible(locked, now, false);
         state.dirty = true;
     });
 }
@@ -320,6 +324,7 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         state.brightness = cfg.brightness.clamp(10, 100);
         state.disp_brightness = state.brightness;
         state.locked = cfg.lock_enabled != 0;
+        state.anim.set_lock_visible(state.locked, 0, true);
     });
     crate::services::notify::push("ESP32-OS", "System ready - swipe top-left for alerts");
     let _ = crate::kernel::pkg::launch("launcher");
@@ -812,9 +817,11 @@ impl GestureTracker {
             return true;
         }
 
-        // Priority 1b: Left-edge iOS Back Swipe returns to Launcher Home.
+        // Priority 1b: Left-edge iOS Back Swipe pops active `<Navigator>` sub-screen first, else returns Home.
         if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 && !is_active_app("launcher") {
-            open_home();
+            if !runtime::fabric::nav_pop_if_any() {
+                open_home();
+            }
             self.triggered = true;
             return true;
         }
@@ -831,9 +838,13 @@ impl GestureTracker {
             return true;
         }
 
-        // Priority 4: Swipe down on Launcher opens Control Center.
+        // Priority 4: Split swipe down on Launcher (Left -> Notifications, Right -> Control Center).
         if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() && is_active_app("launcher") {
-            set_control_shade(true);
+            if self.start_x < (width as i32) / 2 {
+                set_notif_shade(true);
+            } else {
+                set_control_shade(true);
+            }
             self.triggered = true;
             return true;
         }
@@ -1060,6 +1071,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         pin_len,
         pin_error,
         notif_shade,
+        notif_anim,
+        lock_anim,
+        pin_shake_dx,
     ) = STATE.with(|state| {
         // Sample twice a second; the sparkline then covers ~24 seconds.
         if state.history_len == 0 || now_ms.saturating_sub(state.last_sample_ms) >= 500 {
@@ -1102,6 +1116,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.pin_len,
             now_ms < state.pin_error_until_ms,
             state.notif_shade,
+            state.anim.notif_val,
+            state.anim.lock_val,
+            state.anim.pin_shake_dx(now_ms),
         )
     });
 
@@ -1148,6 +1165,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         pin_error,
         notif_shade,
         notif_unread: crate::services::notify::unread_count().min(99) as u8,
+        notif_anim,
+        lock_anim,
+        pin_shake_dx,
     }
 }
 
@@ -1188,11 +1208,13 @@ fn lock_screen_touch(x: i32, y: i32, width: i32, height: i32) {
                     s.locked = false;
                     s.pin_len = 0;
                     s.pin_buf = [0; 4];
+                    s.anim.set_lock_visible(false, now, false);
                     return PinAction::Unlocked;
                 } else {
                     s.pin_len = 0;
                     s.pin_buf = [0; 4];
                     s.pin_error_until_ms = now + 1500;
+                    s.anim.start_pin_shake(now);
                     return PinAction::WrongPin;
                 }
             }

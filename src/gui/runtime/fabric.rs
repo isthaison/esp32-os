@@ -97,6 +97,11 @@ fn nav_pop() -> bool {
     popped
 }
 
+/// Pop the top `<Navigator>` sub-screen with `NavPop` transition if one is open.
+pub fn nav_pop_if_any() -> bool {
+    nav_pop()
+}
+
 /// Reset vertical scroll offset, navigation stack, and input focus when launching a new app.
 pub fn reset_scroll() {
     APP_SCROLL.store(0, Ordering::Relaxed);

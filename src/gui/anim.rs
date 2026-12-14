@@ -79,6 +79,20 @@ pub struct AnimState {
     pub shade_to: i32,
     pub shade_dur_ms: u32,
     pub shade_val: i32,
+    // Notification Center sheet slide (0 = fully closed, 256 = fully open)
+    pub notif_start_ms: u64,
+    pub notif_from: i32,
+    pub notif_to: i32,
+    pub notif_dur_ms: u32,
+    pub notif_val: i32,
+    // Lock Screen curtain (256 = locked/covering screen, 0 = unlocked/slid up)
+    pub lock_start_ms: u64,
+    pub lock_from: i32,
+    pub lock_to: i32,
+    pub lock_dur_ms: u32,
+    pub lock_val: i32,
+    // Wrong-PIN horizontal shake animation
+    pub pin_shake_start_ms: u64,
     // Screen / navigation transition
     pub trans_kind: TransitionKind,
     pub trans_start_ms: u64,
@@ -101,6 +115,17 @@ impl AnimState {
             shade_to: 0,
             shade_dur_ms: 210,
             shade_val: 0,
+            notif_start_ms: 0,
+            notif_from: 0,
+            notif_to: 0,
+            notif_dur_ms: 210,
+            notif_val: 0,
+            lock_start_ms: 0,
+            lock_from: 0,
+            lock_to: 0,
+            lock_dur_ms: 240,
+            lock_val: 0,
+            pin_shake_start_ms: 0,
             trans_kind: TransitionKind::None,
             trans_start_ms: 0,
             trans_dur_ms: 200,
@@ -122,6 +147,60 @@ impl AnimState {
         self.shade_to = target;
         self.shade_start_ms = now_ms;
         self.shade_dur_ms = if open { 230 } else { 170 };
+    }
+
+    /// Start opening or closing the Notification Center sheet smoothly.
+    pub fn set_notif_open(&mut self, open: bool, now_ms: u64) {
+        let target = if open { ONE } else { 0 };
+        if self.notif_to == target && self.notif_val == target {
+            return;
+        }
+        self.notif_from = self.notif_val;
+        self.notif_to = target;
+        self.notif_start_ms = now_ms;
+        self.notif_dur_ms = if open { 230 } else { 170 };
+    }
+
+    /// Animate the Lock Screen curtain in (`locked = true`) or sliding up (`locked = false`).
+    pub fn set_lock_visible(&mut self, locked: bool, now_ms: u64, instant: bool) {
+        let target = if locked { ONE } else { 0 };
+        if instant {
+            self.lock_from = target;
+            self.lock_to = target;
+            self.lock_val = target;
+            self.lock_start_ms = now_ms;
+            return;
+        }
+        if self.lock_to == target && self.lock_val == target {
+            return;
+        }
+        self.lock_from = self.lock_val;
+        self.lock_to = target;
+        self.lock_start_ms = now_ms;
+        self.lock_dur_ms = if locked { 210 } else { 240 };
+    }
+
+    /// Trigger an iOS-style damped horizontal shake for wrong PIN entry (360ms).
+    pub fn start_pin_shake(&mut self, now_ms: u64) {
+        self.pin_shake_start_ms = now_ms.max(1);
+    }
+
+    /// Current horizontal pixel offset (`-14..=+14`) for the wrong-PIN shake animation.
+    pub fn pin_shake_dx(&self, now_ms: u64) -> i32 {
+        if self.pin_shake_start_ms == 0 {
+            return 0;
+        }
+        let elapsed = now_ms.saturating_sub(self.pin_shake_start_ms);
+        if elapsed >= 360 {
+            return 0;
+        }
+        // 6 alternating half-cycles (60ms each) with smooth linear damping
+        let phase = (elapsed / 60) as i32;
+        let sub = (elapsed % 60) as i32;
+        let tri = if sub < 30 { sub } else { 60 - sub }; // 0..30..0
+        let amp = (15 - phase * 2).max(2);
+        let dir = if phase % 2 == 0 { 1 } else { -1 };
+        dir * ((amp * tri) / 30)
     }
 
     /// Trigger a screen or sub-screen navigation transition.
@@ -180,6 +259,45 @@ impl AnimState {
                 };
                 self.shade_val = lerp_i32(self.shade_from, self.shade_to, eased).clamp(0, 270);
                 active = true;
+            }
+        }
+
+        // 1b. Notification Center sheet slide
+        if self.notif_val != self.notif_to {
+            let elapsed = now_ms.saturating_sub(self.notif_start_ms) as u32;
+            if elapsed >= self.notif_dur_ms || self.notif_dur_ms == 0 {
+                self.notif_val = self.notif_to;
+            } else {
+                let raw_t = ((elapsed * ONE as u32) / self.notif_dur_ms) as i32;
+                let eased = if self.notif_to > self.notif_from {
+                    ease_out_back(raw_t)
+                } else {
+                    ease_out_cubic(raw_t)
+                };
+                self.notif_val = lerp_i32(self.notif_from, self.notif_to, eased).clamp(0, 270);
+                active = true;
+            }
+        }
+
+        // 1c. Lock Screen curtain slide
+        if self.lock_val != self.lock_to {
+            let elapsed = now_ms.saturating_sub(self.lock_start_ms) as u32;
+            if elapsed >= self.lock_dur_ms || self.lock_dur_ms == 0 {
+                self.lock_val = self.lock_to;
+            } else {
+                let raw_t = ((elapsed * ONE as u32) / self.lock_dur_ms) as i32;
+                let eased = ease_out_cubic(raw_t);
+                self.lock_val = lerp_i32(self.lock_from, self.lock_to, eased).clamp(0, ONE);
+                active = true;
+            }
+        }
+
+        // 1d. Wrong-PIN horizontal shake
+        if self.pin_shake_start_ms != 0 {
+            if now_ms.saturating_sub(self.pin_shake_start_ms) < 360 {
+                active = true;
+            } else {
+                self.pin_shake_start_ms = 0;
             }
         }
 

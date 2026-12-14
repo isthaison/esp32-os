@@ -67,6 +67,12 @@ pub struct Frame {
     pub notif_shade: bool,
     /// Number of unread OS notifications (for top-bar badge).
     pub notif_unread: u8,
+    /// Notification Center slide animation progress (`0` = hidden, `256` = open, up to `267` spring settle).
+    pub notif_anim: i32,
+    /// Lock Screen curtain progress (`0` = unlocked/hidden, `256` = fully covering screen).
+    pub lock_anim: i32,
+    /// Horizontal shake pixel offset (`-14..=+14`) when an incorrect PIN is entered.
+    pub pin_shake_dx: i32,
 }
 
 /// Draw the current screen plus the persistent chrome (top bar, footer, toast).
@@ -75,8 +81,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if (frame.now_ms / 1000) % 2 == 0 {
         let _ = crate::drivers::power::sample();
     }
-    if frame.locked {
-        draw_lock_screen(canvas, frame);
+    if frame.lock_anim >= 256 {
+        draw_lock_screen(canvas, frame, 0);
         return;
     }
     // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
@@ -86,7 +92,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
     footer(canvas, frame);
-    if frame.notif_shade {
+    if frame.notif_anim > 0 {
         draw_notif_shade(canvas, frame);
     } else if frame.shade_anim > 0 {
         draw_control_shade(canvas, frame);
@@ -102,6 +108,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             canvas.liquid_glass(tx, ty, tw, 28, 14, theme::surface(), alpha.max(60));
             canvas.text_center(canvas.width() / 2, ty + 10, msg, 1, theme::text());
         }
+    }
+    if frame.lock_anim > 0 {
+        let y_off = super::anim::lerp_i32(-canvas.height(), 0, frame.lock_anim);
+        draw_lock_screen(canvas, frame, y_off);
     }
 }
 
@@ -521,9 +531,20 @@ pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
 fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
-    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 115);
+    let k = frame.notif_anim;
+    let scrim_alpha = ((115 * k.clamp(0, 256)) >> 8) as u8;
+    if scrim_alpha > 0 {
+        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), scrim_alpha);
+    }
 
-    let layout = notif_geometry(cw, ch);
+    let base = notif_geometry(cw, ch);
+    let slide_dy = super::anim::lerp_i32(-(base.panel.1 + base.panel.3 + 20), 0, k);
+    let layout = NotifLayout {
+        panel: shift_rect(base.panel, slide_dy),
+        clear_btn: shift_rect(base.clear_btn, slide_dy),
+        lock_btn: shift_rect(base.lock_btn, slide_dy),
+        close_btn: shift_rect(base.close_btn, slide_dy),
+    };
     let (px, py, pw, ph) = layout.panel;
     let compact = ch < 240;
     canvas.liquid_glass(px, py, pw, ph, 24, theme::surface(), 234);
@@ -638,13 +659,13 @@ pub fn lock_geometry(width: i32, height: i32) -> LockLayout {
     LockLayout { keys }
 }
 
-fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
+fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
     let cw = canvas.width();
     let ch = canvas.height();
     let compact = ch < 240;
     let wide = cw >= 640 && ch >= 360;
 
-    // Rich full-screen aurora gradient backdrop (matching Home Lock Screen aesthetic)
+    // Rich full-screen aurora gradient backdrop (slides up smoothly on unlock)
     let is_light = theme::mode() == theme::ThemeMode::Light;
     let (c_top, c_mid, c_bot) = if is_light {
         (theme::rgb(52, 118, 232), theme::rgb(122, 98, 224), theme::rgb(78, 168, 224))
@@ -653,12 +674,16 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
     };
     let half = (ch / 2).max(1);
     for row in 0..ch {
+        let dy = row + y_off;
+        if dy < 0 || dy >= ch {
+            continue;
+        }
         let col = if row < half {
             Canvas::lerp_color(c_top, c_mid, ((row * 255) / half) as u8)
         } else {
             Canvas::lerp_color(c_mid, c_bot, (((row - half) * 255) / (ch - half).max(1)) as u8)
         };
-        canvas.fill_rect(0, row, cw, 1, col);
+        canvas.fill_rect(0, dy, cw, 1, col);
     }
 
     let white = theme::rgb(255, 255, 255);
@@ -681,7 +706,7 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
     }
 
     let left_cx = if wide { cw / 4 + 12 } else { cw / 2 };
-    let clk_y = if compact { 8 } else if wide { 76 } else { 28 };
+    let clk_y = (if compact { 8 } else if wide { 76 } else { 28 }) + y_off;
     canvas.text_center(left_cx, clk_y, dstr.as_str(), 1, dim_white);
     canvas.text_center(
         left_cx,
@@ -716,12 +741,12 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
         }
     }
 
-    // PIN Login Header & 4-dot indicator above keypad
+    // PIN Login Header & 4-dot indicator above keypad (with horizontal shake on wrong PIN)
     let layout = lock_geometry(cw, ch);
     let pad_x = layout.keys[0].0;
     let pad_w = layout.keys[2].0 + layout.keys[2].2 - pad_x;
-    let pad_cx = pad_x + pad_w / 2;
-    let hdr_y = layout.keys[0].1 - if compact { 24 } else { 54 };
+    let pad_cx = pad_x + pad_w / 2 + frame.pin_shake_dx;
+    let hdr_y = layout.keys[0].1 - if compact { 24 } else { 54 } + y_off;
 
     let prompt = if frame.pin_error {
         "Wrong PIN - Try Again"
@@ -749,8 +774,9 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
 
     // 3x4 Liquid Glass Keypad
     const LABELS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "DEL"];
-    for (idx, &rect) in layout.keys.iter().enumerate() {
-        let pressed = components::is_pressed(frame.press_pos, rect, 2);
+    for (idx, &raw_rect) in layout.keys.iter().enumerate() {
+        let rect = shift_rect(raw_rect, y_off);
+        let pressed = y_off == 0 && components::is_pressed(frame.press_pos, rect, 2);
         let tint = if pressed { theme::surface_hi() } else { theme::surface() };
         let rad = (rect.3 / 2).min(20);
         canvas.liquid_glass(rect.0, rect.1, rect.2, rect.3, rad, tint, if pressed { 245 } else { 215 });
@@ -771,6 +797,6 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
         } else {
             "Enter 4-digit PIN"
         };
-        canvas.text_center(pad_cx, layout.keys[11].1 + layout.keys[11].3 + 12, hint, 1, dim_white);
+        canvas.text_center(pad_x + pad_w / 2, layout.keys[11].1 + layout.keys[11].3 + 12 + y_off, hint, 1, dim_white);
     }
 }

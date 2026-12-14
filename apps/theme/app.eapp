@@ -1,7 +1,4 @@
-H|Theme & Display|Appearance & backlight brightness
-C|Theme Mode|Mode: {theme} | Brightness: {brightness}
-B|Dark/Light|sys:theme
-B|Accent|sys:accent
-B|Bright -|sys:bright-
-B|Bright +|sys:bright+
-B|Home|home
+H|Theme & Display|Appearance & Backlight
+STAT|Mode|{theme}|Brightness|{brightness}
+CHIP|Dark / Light|display:theme|Cycle Accent|display:accent
+BROW|Bright -=display:bright-=secondary|Bright +=display:bright+=primary|Home=home=secondary

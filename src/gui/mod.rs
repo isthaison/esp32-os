@@ -19,6 +19,7 @@ pub mod components;
 pub mod i18n;
 pub mod icons;
 pub mod log;
+pub mod providers;
 pub mod screens;
 pub mod theme;
 

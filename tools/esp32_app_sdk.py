@@ -29,9 +29,9 @@ INDEX_PATH = APPS_DIR / "index.json"
 MAX_ID_LEN = 24
 MAX_TITLE_LEN = 24
 MAX_CODE_SIZE = 2048
-VALID_OPCODES = {"H", "C", "P", "T", "V", "B"}
+VALID_OPCODES = {"H", "C", "CARD", "STAT", "CHIP", "BROW", "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON"}
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "sys:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "locale:", "power:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 

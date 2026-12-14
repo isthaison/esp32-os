@@ -1,4 +1,4 @@
-H|About ESP32-OS|Bare-metal Rust OS v0.1.0
-C|Hardware|Board: {board} | IP: {ip}
-C|Kernel|Heap: {heap} | Uptime: {uptime}s
-B|Home|home
+H|About ESP32-OS|Bare-Metal Rust OS v0.1.0
+STAT|Board|{board}|IP Address|{ip}
+STAT|Kernel Heap|{heap}|Uptime|{uptime}s
+BROW|Home=home=secondary

@@ -1,6 +1,4 @@
-H|Language|System UI language
-C|Active Language|{lang}
-B|English|sys:lang:en
-B|Tieng Viet|sys:lang:vi
-B|Zhongwen|sys:lang:zh
-B|Home|home
+H|Language|System UI Language
+CARD|Active Language|{lang}
+CHIP|English|locale:en|Tieng Viet|locale:vi|Zhongwen|locale:zh
+BROW|Home=home=secondary

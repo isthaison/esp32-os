@@ -1,21 +1,22 @@
-//! Sandboxed host screen for dynamically installed `.eapp` packages (`EspPkg v1`).
+//! Generic sandboxed UI runtime for dynamically installed `.eapp` packages (`EspPkg v1`).
 //!
-//! Provides standard UI widgets (`H`, `C`, `P`, `T`, `V|camera`, `B`) plus safe
-//! OS capability bridges (`cam:*`, `sys:*`, `beep:*`, `toast:*`) so Camera,
-//! Settings sub-apps, Alarm, and community apps run dynamically from Flash `/apps`
-//! without being compiled into firmware.
+//! `AppHost` is strictly a generic standard-UI layout & event container — it has
+//! ZERO app-specific or hardware-specific logic. Each `.eapp` designs its own UI
+//! using composable ESP32-OS Standard UI widgets (`H`, `C`/`CARD`, `STAT`, `CHIP`,
+//! `BROW`, `VIEW`, `P`/`BAR`, `T`/`TOG`, `B`) and its own `ON|<event>|<steps>`
+//! handlers, while hardware/OS capabilities live in independent providers under
+//! [`super::super::providers`].
 
 use core::fmt::Write;
 
-use crate::drivers::camera::{self, CameraFilter};
-use crate::kernel::{config, heap, pkg, time};
+use crate::kernel::pkg;
 
 use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
-use super::super::i18n::{self, Language};
+use super::super::providers;
 use super::super::screens::{FOOTER, MARGIN, top_bar_h};
-use super::super::theme::{self, AccentPreset, ThemeMode};
-use super::super::{Screen, brightness, mark_dirty, set_brightness, set_screen, show_toast};
+use super::super::theme;
+use super::super::{Screen, mark_dirty, set_screen, show_toast};
 
 fn format_body(raw: &str, vars: [i32; 4], out: &mut FmtBuf<96>) {
     let mut rest = raw;
@@ -32,90 +33,10 @@ fn format_body(raw: &str, vars: [i32; 4], out: &mut FmtBuf<96>) {
                     "var1" => {
                         let _ = write!(out, "{}", vars[1]);
                     }
-                    "uptime" => {
-                        let _ = write!(out, "{}", time::seconds());
-                    }
-                    "board" => {
-                        let _ = out.write_str(crate::board::BOARD.short_name);
-                    }
-                    "heap" => {
-                        let st = heap::stats();
-                        let _ = write!(out, "{} / {} B", st.used, st.total);
-                    }
-                    "clock" => {
-                        if let Some((h, m, s)) = time::wall_hms() {
-                            time::format_clock(out, h, m, Some(s));
-                        } else {
-                            let s = time::seconds();
-                            let _ = write!(out, "{:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
-                        }
-                    }
-                    "tz" => {
-                        let _ = write!(out, "UTC{:+}", time::tz_offset_hours());
-                    }
-                    "24h" => {
-                        let _ = out.write_str(if time::use_24h() { "24H" } else { "12H" });
-                    }
-                    "theme" => {
-                        let mode = match theme::mode() {
-                            ThemeMode::Dark => "Dark",
-                            ThemeMode::Light => "Light",
-                        };
-                        let _ = out.write_str(mode);
-                    }
-                    "brightness" => {
-                        let _ = write!(out, "{}%", brightness());
-                    }
-                    "lang" => {
-                        let code = match i18n::lang() {
-                            Language::En => "English (EN)",
-                            Language::Vi => "Tieng Viet (VI)",
-                            Language::Zh => "Zhongwen (ZH)",
-                        };
-                        let _ = out.write_str(code);
-                    }
-                    "battery" => {
-                        let st = crate::drivers::power::status();
-                        let _ = write!(
-                            out,
-                            "{}% ({})",
-                            st.battery_pct,
-                            if st.charging { "Charging" } else { "Battery/USB" }
-                        );
-                    }
-                    "cam" => {
-                        let info = camera::info();
-                        let f = match info.filter {
-                            CameraFilter::Normal => "Normal",
-                            CameraFilter::Mono => "Mono",
-                            CameraFilter::Warm => "Warm",
-                            CameraFilter::Cool => "Cool",
-                        };
-                        let _ = write!(
-                            out,
-                            "{} | {} | {} | EV{:+} | #{}",
-                            info.sensor_name,
-                            f,
-                            if info.zoom_2x { "2x" } else { "1x" },
-                            info.exposure,
-                            info.photos_taken
-                        );
-                    }
-                    "ip" => {
-                        #[cfg(feature = "drv-net-c6")]
-                        let ip = crate::drivers::net_c6::ip_addr();
-                        #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                        let ip = crate::drivers::net_s3::ip_addr();
-                        #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-                        let ip: Option<[u8; 4]> = None;
-                        if let Some([a, b, c, d]) = ip {
-                            let _ = write!(out, "{}.{}.{}.{}", a, b, c, d);
-                        } else {
-                            let _ = out.write_str("offline");
-                        }
-                    }
                     _ => {
-                        let _ = write!(out, "{{{}}}", tag);
+                        if !providers::resolve_var(tag, out) {
+                            let _ = write!(out, "{{{}}}", tag);
+                        }
                     }
                 }
                 rest = &after[end + 1..];
@@ -125,87 +46,6 @@ fn format_body(raw: &str, vars: [i32; 4], out: &mut FmtBuf<96>) {
         let _ = out.write_str(rest);
         break;
     }
-}
-
-fn draw_camera_viewfinder(canvas: &mut Canvas, rect: (i32, i32, i32, i32), now_ms: u64) {
-    let info = camera::info();
-    let (vx, vy, vw, vh) = rect;
-
-    #[cfg(feature = "drv-camera-p4")]
-    if info.hw_ready {
-        if let Ok(raw) = crate::drivers::cam_csi::capture_raw8() {
-            let dst_w = (vw - 4).max(1) as usize;
-            let dst_h = (vh - 4).max(1) as usize;
-            let src_w = crate::drivers::cam_csi::WIDTH as usize;
-            let src_h = crate::drivers::cam_csi::HEIGHT as usize;
-            let ev_shift = (info.exposure as i32) * 18;
-            let (x_off, y_off, span_w, span_h) = if info.zoom_2x {
-                (src_w / 4, src_h / 4, src_w / 2, src_h / 2)
-            } else {
-                (0, 0, src_w, src_h)
-            };
-            for dy in (0..dst_h).step_by(2) {
-                let sy = (y_off + (dy * span_h) / dst_h).min(src_h - 2) & !1;
-                let row0 = sy * src_w;
-                let row1 = (sy + 1) * src_w;
-                let bh = if dy + 1 < dst_h { 2 } else { 1 };
-                for dx in (0..dst_w).step_by(2) {
-                    let sx = (x_off + (dx * span_w) / dst_w).min(src_w - 2) & !1;
-                    let b0 = raw[row0 + sx] as i32;
-                    let g0 = raw[row0 + sx + 1] as i32;
-                    let g1 = raw[row1 + sx] as i32;
-                    let r0 = raw[row1 + sx + 1] as i32;
-                    let mut r = r0 + ev_shift;
-                    let mut g = ((g0 + g1) >> 1) + ev_shift;
-                    let mut b = b0 + ev_shift;
-                    match info.filter {
-                        CameraFilter::Normal => {}
-                        CameraFilter::Mono => {
-                            let l = (r + g + b) / 3;
-                            r = l;
-                            g = l;
-                            b = l;
-                        }
-                        CameraFilter::Warm => {
-                            r += 24;
-                            g += 8;
-                            b -= 12;
-                        }
-                        CameraFilter::Cool => {
-                            r -= 12;
-                            b += 24;
-                        }
-                    }
-                    let col = theme::rgb(
-                        r.clamp(0, 255) as u8,
-                        g.clamp(0, 255) as u8,
-                        b.clamp(0, 255) as u8,
-                    );
-                    let bw = if dx + 1 < dst_w { 2 } else { 1 };
-                    canvas.fill_rect(vx + 2 + dx as i32, vy + 2 + dy as i32, bw, bh, col);
-                }
-            }
-            canvas.round_rect_stroke(vx, vy, vw, vh, 10, theme::border());
-            return;
-        }
-    }
-
-    // Synthetic live viewfinder fallback for boards without CSI hardware
-    let ev_shift = (info.exposure as i32) * 18;
-    let bands = 10;
-    let band_h = (vh / bands).max(1);
-    let phase = ((now_ms / 180) % 24) as i32;
-    for b in 0..bands {
-        let r = (24 + b * 6 + ev_shift).clamp(0, 255) as u8;
-        let g = (34 + b * 8 + ev_shift).clamp(0, 255) as u8;
-        let bl = (52 + b * 10 + ev_shift).clamp(0, 255) as u8;
-        let y0 = vy + b * band_h;
-        let bh = if b == bands - 1 { vy + vh - y0 } else { band_h };
-        canvas.fill_rect(vx + 2, y0, vw - 4, bh, theme::rgb(r, g, bl));
-    }
-    let scan_y = vy + 16 + ((phase * (vh - 32).max(1)) / 24);
-    canvas.hline(vx + 10, scan_y, vw - 20, theme::accent());
-    canvas.round_rect_stroke(vx, vy, vw, vh, 10, theme::border());
 }
 
 fn button_rect(index: usize, total: usize, width: i32, y: i32) -> (i32, i32, i32, i32) {
@@ -220,6 +60,53 @@ fn button_rect(index: usize, total: usize, width: i32, y: i32) -> (i32, i32, i32
     let col = (index % cols) as i32;
     let row = (index / cols) as i32;
     (MARGIN + col * (bw + gap), y + row * 40, bw, 32)
+}
+
+fn button_block_height(btn_count: usize, width: i32) -> i32 {
+    if btn_count == 0 {
+        return 0;
+    }
+    let cols = if width >= 640 && btn_count >= 3 {
+        btn_count.min(4)
+    } else {
+        2.min(btn_count.max(1))
+    };
+    let rows = (btn_count + cols - 1) / cols;
+    (rows as i32 * 40).max(40)
+}
+
+fn inline_row_rect(index: usize, total: usize, width: i32, y: i32, h: i32) -> (i32, i32, i32, i32) {
+    let count = total.max(1) as i32;
+    let gap = 8;
+    let avail = width - 2 * MARGIN;
+    let bw = (avail - gap * (count - 1)) / count;
+    (MARGIN + index as i32 * (bw + gap), y, bw, h)
+}
+
+fn parse_btn_style(style_opt: Option<&str>, action: &str) -> ButtonStyle {
+    match style_opt {
+        Some("secondary") => ButtonStyle::Secondary,
+        Some("danger") => ButtonStyle::Danger,
+        Some("primary") => ButtonStyle::Primary,
+        _ => {
+            if action == "home" {
+                ButtonStyle::Secondary
+            } else if action == "power:reboot" {
+                ButtonStyle::Danger
+            } else {
+                ButtonStyle::Primary
+            }
+        }
+    }
+}
+
+fn view_height(height: i32, y: i32, pct_str: Option<&str>) -> i32 {
+    let avail = (height - FOOTER - y - 16).max(80);
+    if let Some(pct) = pct_str.and_then(|s| s.parse::<i32>().ok()) {
+        ((avail * pct.clamp(20, 80)) / 100).clamp(72, 320)
+    } else {
+        (avail - 100).clamp(80, 260)
+    }
 }
 
 pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
@@ -241,14 +128,14 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
         .unwrap_or("App");
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
 
-    let mut y = top_bar_h(height) + if height < 240 { 8 } else { 20 };
+    let mut y = top_bar_h(height) + if height < 240 { 6 } else { 18 };
     let mut header_drawn = false;
     let mut btn_specs: [(&str, &str); 8] = [("", ""); 8];
     let mut btn_count = 0usize;
 
     for line in script.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') || line.starts_with("ON|") {
             continue;
         }
         let mut parts = line.split('|');
@@ -257,20 +144,20 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
                 let t = parts.next().unwrap_or(fallback_title);
                 let sub = parts.next().unwrap_or("Installed EspApp");
                 components::screen_header(canvas, MARGIN, y, t, sub);
-                y += if height < 240 { 32 } else { 52 };
+                y += if height < 240 { 30 } else { 50 };
                 header_drawn = true;
             }
-            Some("C") => {
+            Some("C" | "CARD") => {
                 if !header_drawn {
                     components::screen_header(canvas, MARGIN, y, fallback_title, "EspApp");
-                    y += 52;
+                    y += 50;
                     header_drawn = true;
                 }
                 let card_title = parts.next().unwrap_or("Info");
                 let raw_body = parts.next().unwrap_or("");
                 let mut body = FmtBuf::<96>::new();
                 format_body(raw_body, vars, &mut body);
-                let ch = if height < 240 { 44 } else { 60 };
+                let ch = if height < 240 { 42 } else { 58 };
                 components::card(
                     canvas,
                     MARGIN,
@@ -284,7 +171,7 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
                 components::text(
                     canvas,
                     MARGIN + 16,
-                    y + if height < 240 { 22 } else { 30 },
+                    y + if height < 240 { 20 } else { 28 },
                     body.as_str(),
                     TextProps {
                         align: TextAlign::Left,
@@ -293,15 +180,79 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
                 );
                 y += ch + 8;
             }
-            Some("V") => {
-                let kind = parts.next().unwrap_or("camera");
-                if kind == "camera" {
-                    let vh = (height - FOOTER - y - 110).clamp(80, 280);
-                    draw_camera_viewfinder(canvas, (MARGIN, y, width - 2 * MARGIN, vh), frame.now_ms);
-                    y += vh + 10;
+            Some("STAT") => {
+                let l1 = parts.next().unwrap_or("");
+                let v1_raw = parts.next().unwrap_or("");
+                let l2 = parts.next().unwrap_or("");
+                let v2_raw = parts.next().unwrap_or("");
+                let mut v1 = FmtBuf::<96>::new();
+                let mut v2 = FmtBuf::<96>::new();
+                format_body(v1_raw, vars, &mut v1);
+                format_body(v2_raw, vars, &mut v2);
+                let gap = 10;
+                let cw = (width - 2 * MARGIN - gap) / 2;
+                let ch = if height < 240 { 40 } else { 56 };
+                components::card(canvas, MARGIN, y, cw, ch, l1, theme::accent(), false);
+                canvas.text(MARGIN + 12, y + if height < 240 { 20 } else { 30 }, v1.as_str(), 1, theme::text());
+                components::card(canvas, MARGIN + cw + gap, y, cw, ch, l2, theme::BLUE, false);
+                canvas.text(MARGIN + cw + gap + 12, y + if height < 240 { 20 } else { 30 }, v2.as_str(), 1, theme::text());
+                y += ch + 8;
+            }
+            Some("V" | "VIEW") => {
+                let kind = parts.next().unwrap_or("");
+                let vh = view_height(height, y, parts.next());
+                if providers::draw_view(kind, canvas, (MARGIN, y, width - 2 * MARGIN, vh), frame.now_ms) {
+                    y += vh + 8;
                 }
             }
-            Some("P") => {
+            Some("CHIP") => {
+                // CHIP|Label1|act1|Label2|act2...
+                let mut items: [(&str, &str); 4] = [("", ""); 4];
+                let mut count = 0usize;
+                while count < 4 {
+                    let Some(lbl) = parts.next() else { break };
+                    let act = parts.next().unwrap_or("");
+                    items[count] = (lbl, act);
+                    count += 1;
+                }
+                for (idx, (lbl, _)) in items[..count].iter().enumerate() {
+                    let rect = inline_row_rect(idx, count, width, y, 30);
+                    let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                    components::chip(canvas, rect, lbl, idx == 0, pressed);
+                }
+                y += 38;
+            }
+            Some("BROW") => {
+                // BROW|Label1:act1[:style]|Label2:act2[:style]...
+                let mut items: [(&str, &str, Option<&str>); 4] = [("", "", None); 4];
+                let mut count = 0usize;
+                while count < 4 {
+                    let Some(token) = parts.next() else { break };
+                    let mut sp = token.splitn(3, ':');
+                    let lbl = sp.next().unwrap_or("OK");
+                    let rest = sp.next().unwrap_or("");
+                    // Support actions containing ':' (e.g. "Capture=cam:capture" or "Capture|cam:capture")
+                    // Using '=' separator inside BROW: Label=action or Label=action=style
+                    let (label, action, style) = if let Some((l, r)) = token.split_once('=') {
+                        if let Some((a, s)) = r.rsplit_once('=') {
+                            (l, a, Some(s))
+                        } else {
+                            (l, r, None)
+                        }
+                    } else {
+                        (lbl, rest, sp.next())
+                    };
+                    items[count] = (label, action, style);
+                    count += 1;
+                }
+                for (idx, (lbl, act, sty)) in items[..count].iter().enumerate() {
+                    let rect = inline_row_rect(idx, count, width, y, 34);
+                    let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                    components::button(canvas, rect, lbl, parse_btn_style(*sty, act), pressed);
+                }
+                y += 42;
+            }
+            Some("P" | "BAR") => {
                 let label = parts.next().unwrap_or("Progress");
                 let var_idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(3);
                 let max_val = parts.next().and_then(|s| s.parse::<i32>().ok()).unwrap_or(100).max(1);
@@ -316,7 +267,7 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
                 }
                 y += 32;
             }
-            Some("T") => {
+            Some("T" | "TOG") => {
                 let label = parts.next().unwrap_or("Switch");
                 let var_idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(3);
                 let on = vars[var_idx] != 0;
@@ -346,162 +297,66 @@ pub fn draw(canvas: &mut Canvas, frame: &super::super::screens::Frame) {
 
     if !header_drawn {
         components::screen_header(canvas, MARGIN, y, fallback_title, "EspApp");
-        y += 52;
+        y += 50;
     }
 
-    let rows = if btn_count == 0 {
-        0
-    } else {
-        let cols = if width >= 640 && btn_count >= 3 {
-            btn_count.min(4)
-        } else {
-            2.min(btn_count.max(1))
-        };
-        (btn_count + cols - 1) / cols
-    };
-    let btn_block_h = (rows as i32 * 40).max(40);
-    let btn_y = y.min(height - FOOTER - btn_block_h - 4);
-    for (idx, (label, action)) in btn_specs[..btn_count].iter().enumerate() {
-        let rect = button_rect(idx, btn_count, width, btn_y);
-        let style = if *action == "home" {
-            ButtonStyle::Secondary
-        } else if *action == "sys:reboot" {
-            ButtonStyle::Danger
-        } else {
-            ButtonStyle::Primary
-        };
-        components::button(
-            canvas,
-            rect,
-            label,
-            style,
-            components::is_pressed(frame.press_pos, rect, 4),
-        );
+    if btn_count > 0 {
+        let btn_y = y.min(height - FOOTER - button_block_height(btn_count, width) - 4);
+        for (idx, (label, action)) in btn_specs[..btn_count].iter().enumerate() {
+            let rect = button_rect(idx, btn_count, width, btn_y);
+            components::button(
+                canvas,
+                rect,
+                label,
+                parse_btn_style(None, action),
+                components::is_pressed(frame.press_pos, rect, 4),
+            );
+        }
     }
 }
 
-fn dispatch_action(action: &str) {
-    if action == "home" {
+fn exec_single_step(step: &str) {
+    let step = step.trim();
+    if step.is_empty() {
+        return;
+    }
+    if step == "home" {
         set_screen(Screen::Apps);
         return;
     }
-    if let Some(msg) = action.strip_prefix("toast:") {
+    if let Some(msg) = step.strip_prefix("toast:") {
         show_toast(msg);
         return;
     }
-    if let Some(spec) = action.strip_prefix("beep:") {
-        #[cfg(feature = "drv-audio-es8311")]
-        {
-            let mut p = spec.split(':');
-            let freq = p.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(880);
-            let ms = p.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(180);
-            let _ = crate::drivers::audio::play_tone(freq, ms);
+    if let Some(toast) = providers::dispatch_action(step) {
+        if let Some(msg) = toast {
+            show_toast(msg);
         }
-        #[cfg(not(feature = "drv-audio-es8311"))]
-        let _ = spec;
         return;
     }
-    match action {
-        "cam:capture" => {
-            let n = camera::capture_photo();
-            let mut msg = FmtBuf::<28>::new();
-            let _ = write!(msg, "Captured photo #{}", n);
-            show_toast(msg.as_str());
-        }
-        "cam:filter" => {
-            let _ = camera::cycle_filter();
-            show_toast("Camera filter cycled");
-        }
-        "cam:zoom" => {
-            let z = camera::toggle_zoom();
-            show_toast(if z { "Zoom 2x" } else { "Zoom 1x" });
-        }
-        "cam:ev+" => {
-            let _ = camera::adjust_exposure(1);
-            show_toast("Exposure +");
-        }
-        "cam:ev-" => {
-            let _ = camera::adjust_exposure(-1);
-            show_toast("Exposure -");
-        }
-        "sys:theme" => {
-            let next = match theme::mode() {
-                ThemeMode::Dark => ThemeMode::Light,
-                ThemeMode::Light => ThemeMode::Dark,
-            };
-            theme::set_mode(next);
-            let cfg = config::current();
-            config::set_theme(if matches!(next, ThemeMode::Dark) { 0 } else { 1 }, cfg.accent);
-            show_toast("Theme updated");
-        }
-        "sys:accent" => {
-            let next = match theme::accent_preset() {
-                AccentPreset::Teal => AccentPreset::Blue,
-                AccentPreset::Blue => AccentPreset::Violet,
-                AccentPreset::Violet => AccentPreset::Green,
-                AccentPreset::Green => AccentPreset::Amber,
-                AccentPreset::Amber => AccentPreset::Teal,
-            };
-            theme::set_accent(next);
-            let cfg = config::current();
-            config::set_theme(cfg.theme_mode, next as u8);
-            show_toast("Accent updated");
-        }
-        "sys:bright+" => {
-            let b = set_brightness(brightness().saturating_add(15));
-            let mut msg = FmtBuf::<24>::new();
-            let _ = write!(msg, "Brightness {}%", b);
-            show_toast(msg.as_str());
-        }
-        "sys:bright-" => {
-            let b = set_brightness(brightness().saturating_sub(15));
-            let mut msg = FmtBuf::<24>::new();
-            let _ = write!(msg, "Brightness {}%", b);
-            show_toast(msg.as_str());
-        }
-        "sys:lang:en" => {
-            i18n::set_lang(Language::En);
-            config::set_lang(0);
-            show_toast("Language: English");
-        }
-        "sys:lang:vi" => {
-            i18n::set_lang(Language::Vi);
-            config::set_lang(1);
-            show_toast("Language: Tieng Viet");
-        }
-        "sys:lang:zh" => {
-            i18n::set_lang(Language::Zh);
-            config::set_lang(2);
-            show_toast("Language: Zhongwen");
-        }
-        "sys:tz+" => {
-            let tz = (time::tz_offset_hours() + 1).clamp(-12, 14);
-            time::set_tz_offset_hours(tz);
-            config::set_clock_prefs(tz, time::use_24h());
-            show_toast("Timezone +1h");
-        }
-        "sys:tz-" => {
-            let tz = (time::tz_offset_hours() - 1).clamp(-12, 14);
-            time::set_tz_offset_hours(tz);
-            config::set_clock_prefs(tz, time::use_24h());
-            show_toast("Timezone -1h");
-        }
-        "sys:24h" => {
-            let next = !time::use_24h();
-            time::set_use_24h(next);
-            config::set_clock_prefs(time::tz_offset_hours(), next);
-            show_toast(if next { "24-hour clock" } else { "12-hour clock" });
-        }
-        "sys:reboot" => {
-            show_toast("Rebooting...");
-            crate::platform::reboot();
-        }
-        _ => {
-            if let Some(msg) = pkg::exec_action(action) {
-                show_toast(msg);
+    if let Some(msg) = pkg::exec_action(step) {
+        show_toast(msg);
+    }
+}
+
+/// Dispatch an action: first check per-app `ON|<name>|<step1>;<step2>`
+/// handlers defined inside the `.eapp` itself, otherwise execute directly.
+fn dispatch_action(script: &str, action: &str) {
+    for line in script.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("ON|") {
+            if let Some((ev, body)) = rest.split_once('|') {
+                if ev == action {
+                    for step in body.split(';') {
+                        exec_single_step(step);
+                    }
+                    mark_dirty();
+                    return;
+                }
             }
         }
     }
+    exec_single_step(action);
     mark_dirty();
 }
 
@@ -512,41 +367,82 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     };
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
 
-    let mut cur_y = top_bar_h(height) + if height < 240 { 8 } else { 20 };
+    let mut cur_y = top_bar_h(height) + if height < 240 { 6 } else { 18 };
     let mut header_drawn = false;
     let mut actions: [&str; 8] = [""; 8];
     let mut btn_count = 0usize;
 
     for line in script.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') || line.starts_with("ON|") {
             continue;
         }
         let mut parts = line.split('|');
         match parts.next() {
             Some("H") => {
-                cur_y += if height < 240 { 32 } else { 52 };
+                cur_y += if height < 240 { 30 } else { 50 };
                 header_drawn = true;
             }
-            Some("C") => {
+            Some("C" | "CARD") => {
                 if !header_drawn {
-                    cur_y += 52;
+                    cur_y += 50;
                     header_drawn = true;
                 }
-                let ch = if height < 240 { 44 } else { 60 };
+                let ch = if height < 240 { 42 } else { 58 };
                 cur_y += ch + 8;
             }
-            Some("V") => {
-                let kind = parts.next().unwrap_or("camera");
-                if kind == "camera" {
-                    let vh = (height - FOOTER - cur_y - 110).clamp(80, 280);
-                    cur_y += vh + 10;
-                }
+            Some("STAT") => {
+                let ch = if height < 240 { 40 } else { 56 };
+                cur_y += ch + 8;
             }
-            Some("P") => {
+            Some("V" | "VIEW") => {
+                let _kind = parts.next();
+                let vh = view_height(height, cur_y, parts.next());
+                cur_y += vh + 8;
+            }
+            Some("CHIP") => {
+                let mut acts: [&str; 4] = [""; 4];
+                let mut count = 0usize;
+                while count < 4 {
+                    let Some(_lbl) = parts.next() else { break };
+                    acts[count] = parts.next().unwrap_or("");
+                    count += 1;
+                }
+                for (idx, act) in acts[..count].iter().enumerate() {
+                    let rect = inline_row_rect(idx, count, width, cur_y, 30);
+                    if components::hit_rect(x, y, rect, 4) {
+                        dispatch_action(script, act);
+                        return;
+                    }
+                }
+                cur_y += 38;
+            }
+            Some("BROW") => {
+                let mut acts: [&str; 4] = [""; 4];
+                let mut count = 0usize;
+                while count < 4 {
+                    let Some(token) = parts.next() else { break };
+                    let action = if let Some((_, r)) = token.split_once('=') {
+                        if let Some((a, _)) = r.rsplit_once('=') { a } else { r }
+                    } else {
+                        token.split(':').nth(1).unwrap_or("")
+                    };
+                    acts[count] = action;
+                    count += 1;
+                }
+                for (idx, act) in acts[..count].iter().enumerate() {
+                    let rect = inline_row_rect(idx, count, width, cur_y, 34);
+                    if components::hit_rect(x, y, rect, 4) {
+                        dispatch_action(script, act);
+                        return;
+                    }
+                }
+                cur_y += 42;
+            }
+            Some("P" | "BAR") => {
                 cur_y += 32;
             }
-            Some("T") => {
+            Some("T" | "TOG") => {
                 let _label = parts.next();
                 let var_idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(3);
                 let row_w = width - 2 * MARGIN;
@@ -570,26 +466,17 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         }
     }
     if !header_drawn {
-        cur_y += 52;
+        cur_y += 50;
     }
 
-    let rows = if btn_count == 0 {
-        0
-    } else {
-        let cols = if width >= 640 && btn_count >= 3 {
-            btn_count.min(4)
-        } else {
-            2.min(btn_count.max(1))
-        };
-        (btn_count + cols - 1) / cols
-    };
-    let btn_block_h = (rows as i32 * 40).max(40);
-    let btn_y = cur_y.min(height - FOOTER - btn_block_h - 4);
-    for (idx, action) in actions[..btn_count].iter().enumerate() {
-        let rect = button_rect(idx, btn_count, width, btn_y);
-        if components::hit_rect(x, y, rect, 4) {
-            dispatch_action(action);
-            return;
+    if btn_count > 0 {
+        let btn_y = cur_y.min(height - FOOTER - button_block_height(btn_count, width) - 4);
+        for (idx, action) in actions[..btn_count].iter().enumerate() {
+            let rect = button_rect(idx, btn_count, width, btn_y);
+            if components::hit_rect(x, y, rect, 4) {
+                dispatch_action(script, action);
+                return;
+            }
         }
     }
 }

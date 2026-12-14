@@ -37,7 +37,7 @@ impl OsService for PkgService {
             "pkg_installed" => {
                 let list = pkg::list();
                 let mut shown = 0usize;
-                for entry in list.iter().flatten() {
+                for entry in list.iter() {
                     if shown >= 6 {
                         let _ = out.write_str(", ...");
                         break;
@@ -59,7 +59,7 @@ impl OsService for PkgService {
                     let _ = out.write_str(status);
                 } else {
                     let _ = write!(out, "{}: ", count);
-                    for (i, item) in remote[..count.min(6)].iter().flatten().enumerate() {
+                    for (i, item) in remote.iter().take(6).enumerate() {
                         if i > 0 {
                             let _ = out.write_str(", ");
                         }

@@ -1329,6 +1329,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         )
     });
 
+    #[allow(unused_mut)]
     let mut wifi_enabled_val = wifi_enabled;
     #[cfg(feature = "drv-wifi-s3")]
     {
@@ -1575,6 +1576,7 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
     if STATE.with(|s| s.control_shade) {
         let layout = screens::shade_geometry(width, height);
         if components::slider_hit(start_x, start_y, layout.vol_slider) {
+            #[allow(unused_mut)]
             let mut changed = false;
             #[cfg(feature = "drv-audio-es8311")]
             {

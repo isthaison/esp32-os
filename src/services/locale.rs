@@ -65,14 +65,6 @@ pub fn alarm_snooze(mins: u8) {
     crate::gui::mark_dirty();
 }
 
-fn persist_rtc_if_ready() {
-    if crate::drivers::rtc_pcf85063::is_ready() {
-        if let Some(dt) = time::utc_datetime() {
-            let _ = crate::drivers::rtc_pcf85063::write_datetime(dt);
-        }
-    }
-}
-
 /// Set daily alarm hour/minute and armed state (persisted to Flash NVS).
 pub fn alarm_set(hour: u8, min: u8, enabled: bool) {
     config::set_alarm(enabled, hour % 24, min % 60);
@@ -340,7 +332,7 @@ impl OsService for LocaleService {
                 if let (Ok(h), Ok(m)) = (hs.trim().parse::<u8>(), ms.trim().parse::<u8>()) {
                     let s = sp.next().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
                     time::set_wall_hms(h % 24, m % 60, s % 60);
-                    persist_rtc_if_ready();
+                    crate::drivers::rtc_pcf85063::sync_from_wall();
                     return Some("Time updated");
                 }
             }
@@ -356,7 +348,7 @@ impl OsService for LocaleService {
                 ) {
                     let (h, min, s) = time::wall_hms().unwrap_or((12, 0, 0));
                     time::set_utc_datetime(y.clamp(2000, 2099), m.clamp(1, 12), d.clamp(1, 31), h, min, s);
-                    persist_rtc_if_ready();
+                    crate::drivers::rtc_pcf85063::sync_from_wall();
                     return Some("Date updated");
                 }
             }
@@ -410,12 +402,12 @@ impl OsService for LocaleService {
             }
             "day+" => {
                 time::shift_days(1);
-                persist_rtc_if_ready();
+                crate::drivers::rtc_pcf85063::sync_from_wall();
                 Some("Date +1 day")
             }
             "day-" => {
                 time::shift_days(-1);
-                persist_rtc_if_ready();
+                crate::drivers::rtc_pcf85063::sync_from_wall();
                 Some("Date -1 day")
             }
             "alarm_toggle" => {

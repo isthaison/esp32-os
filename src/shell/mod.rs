@@ -422,7 +422,7 @@ fn cmd_ls(args: &[&str]) {
     if resolved == "/apps" {
         let entries = crate::kernel::pkg::list();
         let mut count = 0usize;
-        for entry in entries.iter().flatten() {
+        for entry in entries.iter() {
             count += 1;
             console::print_fmt(format_args!(
                 "{:<16} {:<16} {:>4} B\r\n",
@@ -535,7 +535,7 @@ fn cmd_pkg(args: &[&str]) {
             let entries = pkg::list();
             let mut count = 0usize;
             console::print_fmt(format_args!("{:<16} {:<16} {:>6}\r\n", "ID", "TITLE", "SIZE"));
-            for e in entries.iter().flatten() {
+            for e in entries.iter() {
                 count += 1;
                 console::print_fmt(format_args!(
                     "{:<16} {:<16} {:>5}B\r\n",
@@ -574,7 +574,7 @@ fn cmd_pkg(args: &[&str]) {
                 return;
             }
             console::print_fmt(format_args!("{:<12} {:<12} {}\r\n", "ID", "TITLE", "DESCRIPTION"));
-            for item in remote.iter().flatten() {
+            for item in remote.iter() {
                 let mark = if pkg::is_installed(item.id_str()) { "[installed] " } else { "" };
                 console::print_fmt(format_args!(
                     "{:<12} {:<12} {}{}\r\n",

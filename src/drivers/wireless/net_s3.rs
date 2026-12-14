@@ -568,6 +568,7 @@ fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
             } else {
                 crate::kernel::time::set_utc_hms(hh, mm, ss);
             }
+            crate::drivers::rtc_pcf85063::sync_from_wall();
             if first_sync {
                 let tz = crate::kernel::time::tz_offset_hours();
                 if let Some(dt) = crate::kernel::time::wall_datetime() {

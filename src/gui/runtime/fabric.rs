@@ -1698,14 +1698,15 @@ fn app_grid_metrics(rect: (i32, i32, i32, i32)) -> (usize, i32, i32, i32) {
     (cols, icon_s, cell_w, cell_h)
 }
 
-fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_LEN], usize, u16, Icon); 24], usize) {
-    let mut out = [([0u8; pkg::MAX_ID_LEN], 0usize, [0u8; pkg::MAX_TITLE_LEN], 0usize, 0x043Fu16, Icon::Tasks); 24];
-    let mut count = 0usize;
+type HomeAppEntry = ([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_LEN], usize, u16, Icon);
+
+fn collect_home_apps() -> (alloc::vec::Vec<HomeAppEntry>, usize) {
+    let mut out = alloc::vec::Vec::new();
     let pkgs = pkg::list();
 
     // 1. Add built-in iOS System Apps (always present on Home Screen)
     for sys in pkg::SYSTEM_APPS {
-        if !sys.show_on_home || count >= out.len() {
+        if !sys.show_on_home || out.len() >= pkg::MAX_PACKAGES {
             continue;
         }
         let mut id_b = [0u8; pkg::MAX_ID_LEN];
@@ -1714,17 +1715,18 @@ fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_L
         let mut t_b = [0u8; pkg::MAX_TITLE_LEN];
         let tlen = sys.title.len().min(pkg::MAX_TITLE_LEN);
         t_b[..tlen].copy_from_slice(&sys.title.as_bytes()[..tlen]);
-        out[count] = (id_b, ilen, t_b, tlen, sys.color, icon_from_hint(Some(sys.icon)));
-        count += 1;
+        out.push((id_b, ilen, t_b, tlen, sys.color, icon_from_hint(Some(sys.icon))));
     }
 
     // 2. Append installed Flash /apps (skipping any ID already shown from SYSTEM_APPS)
-    for entry in pkgs.iter().flatten() {
-        if count >= out.len() {
+    for entry in pkgs.iter() {
+        if out.len() >= pkg::MAX_PACKAGES {
             break;
         }
         let eid = entry.id_str();
-        let dup = (0..count).any(|i| core::str::from_utf8(&out[i].0[..out[i].1]).ok() == Some(eid));
+        let dup = out
+            .iter()
+            .any(|it| core::str::from_utf8(&it.0[..it.1]).ok() == Some(eid));
         if dup || eid == "launcher" {
             continue;
         }
@@ -1732,25 +1734,27 @@ fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_L
             "pomodoro" | "alarm" | "time" => Some("bell"),
             "theme" | "dimmer" => Some("brightness"),
             "about" => Some("oslogo"),
-            "mixer" | "piano" => Some("volume"),
+            "mixer" | "piano" | "voice" | "metronome" => Some("volume"),
             "notes" => Some("note"),
             "calc" => Some("calc"),
-            "switches" => Some("control"),
-            "sysmon" => Some("dashboard"),
+            "switches" | "hwlab" => Some("control"),
+            "sysmon" | "diag" => Some("dashboard"),
             "power" => Some("power"),
             "language" => Some("globe"),
+            "weather" => Some("wifi"),
+            "sensorlog" => Some("tasks"),
             _ => None,
         };
-        out[count] = (
+        out.push((
             entry.id,
             entry.id_len as usize,
             entry.title,
             entry.title_len as usize,
             entry.color,
             icon_from_hint(pkg::icon_hint(eid).or(fallback_hint)),
-        );
-        count += 1;
+        ));
     }
+    let count = out.len();
     (out, count)
 }
 
@@ -1970,7 +1974,7 @@ fn list_item_count(source: &str) -> usize {
             { 0 }
         }
         "pkg_remote" => pkg::remote_catalog().1,
-        "pkg_installed" => pkg::list().iter().flatten().count(),
+        "pkg_installed" => pkg::list().len(),
         "fs_files" => crate::kernel::storage::list().iter().flatten().count(),
         "sd_files" => {
             if crate::drivers::sdcard::info().mounted {
@@ -2094,7 +2098,7 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, status, 1, theme::text_dim());
                 return;
             }
-            for (i, item) in remote[..count].iter().flatten().enumerate() {
+            for (i, item) in remote.iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
                 if ry < vy || ry + row_h > vy + vh {
                     continue;
@@ -2117,7 +2121,7 @@ fn draw_dynamic_list(
         "pkg_installed" => {
             let list = pkg::list();
             let mut drawn = 0usize;
-            for entry in list.iter().flatten() {
+            for entry in list.iter() {
                 let ry = vy + (drawn as i32) * metrics.row_step - scroll;
                 drawn += 1;
                 if ry < vy || ry + row_h > vy + vh {
@@ -2447,33 +2451,31 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
             }
         }
         "pkg_remote" => {
-            let (remote, count, _) = pkg::remote_catalog();
-            if idx < count {
-                if let Some(item) = remote[idx] {
-                    let id = item.id_str();
-                    if x >= vx + item_w - 84 {
-                        if pkg::is_installed(id) {
-                            if let Some(msg) = services::sys::open_rn_app(id) {
-                                show_toast(msg);
-                            }
-                        } else {
-                            match pkg::spawn_install_remote(id) {
-                                Ok(()) => show_toast("Downloading app..."),
-                                Err(e) => show_toast(e),
-                            }
+            let (remote, _, _) = pkg::remote_catalog();
+            if let Some(item) = remote.get(idx) {
+                let id = item.id_str();
+                if x >= vx + item_w - 84 {
+                    if pkg::is_installed(id) {
+                        if let Some(msg) = services::sys::open_rn_app(id) {
+                            show_toast(msg);
                         }
-                        mark_dirty();
-                    } else if !target_key.is_empty() {
-                        app_vm::set_str(target_key, id);
-                        show_toast("Selected app");
-                        mark_dirty();
+                    } else {
+                        match pkg::spawn_install_remote(id) {
+                            Ok(()) => show_toast("Downloading app..."),
+                            Err(e) => show_toast(e),
+                        }
                     }
+                    mark_dirty();
+                } else if !target_key.is_empty() {
+                    app_vm::set_str(target_key, id);
+                    show_toast("Selected app");
+                    mark_dirty();
                 }
             }
         }
         "pkg_installed" => {
             let list = pkg::list();
-            if let Some(entry) = list.iter().flatten().nth(idx) {
+            if let Some(entry) = list.get(idx) {
                 if !target_key.is_empty() {
                     app_vm::set_str(target_key, entry.id_str());
                     show_toast("Selected app");

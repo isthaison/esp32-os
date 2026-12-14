@@ -11,10 +11,11 @@ use alloc::vec;
 use super::config::with_flash;
 use super::storage::partition_offset;
 use super::sync::Mutex;
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
 use super::time;
 
-pub const MAX_PACKAGES: usize = 16;
-pub const MAX_REMOTE_CATALOG: usize = 16;
+pub const MAX_PACKAGES: usize = 48;
+pub const MAX_REMOTE_CATALOG: usize = 48;
 pub const MAX_ID_LEN: usize = 24;
 pub const MAX_TITLE_LEN: usize = 24;
 pub const MAX_DESC_LEN: usize = 48;
@@ -23,7 +24,8 @@ pub const MAX_CODE_SIZE: usize = 3968;
 const APP_PARTITION_DELTA: u32 = 0x0002_0000;
 const SECTOR_SIZE: u32 = 4096;
 const MAGIC: u32 = 0x4550_4B47; // "EPKG"
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
+const V1_MAX_PACKAGES: usize = 16;
 
 const fn base_offset() -> u32 {
     partition_offset() + APP_PARTITION_DELTA
@@ -128,6 +130,29 @@ struct PkgSuperblock {
     entries: [PkgEntry; MAX_PACKAGES],
 }
 
+#[repr(C, align(4))]
+#[derive(Clone, Copy)]
+struct PkgSuperblockV1 {
+    magic: u32,
+    version: u16,
+    _pad: u16,
+    checksum: u32,
+    _reserved: u32,
+    entries: [PkgEntry; V1_MAX_PACKAGES],
+}
+
+fn fnv1a_sb(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811C_9DC5;
+    for (i, &b) in bytes.iter().enumerate() {
+        if (8..12).contains(&i) {
+            continue;
+        }
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
 impl PkgSuperblock {
     const fn empty() -> Self {
         Self {
@@ -147,15 +172,7 @@ impl PkgSuperblock {
                 core::mem::size_of::<Self>(),
             )
         };
-        let mut h: u32 = 0x811C_9DC5;
-        for (i, &b) in bytes.iter().enumerate() {
-            if (8..12).contains(&i) {
-                continue;
-            }
-            h ^= b as u32;
-            h = h.wrapping_mul(0x0100_0193);
-        }
-        h
+        fnv1a_sb(bytes)
     }
 }
 
@@ -217,8 +234,7 @@ struct PkgState {
     recent_count: usize,
     vars: [i32; 4],
     repo: RepoConfig,
-    remote: [Option<RemoteApp>; MAX_REMOTE_CATALOG],
-    remote_count: usize,
+    remote: alloc::vec::Vec<RemoteApp>,
     sync_msg: &'static str,
 }
 
@@ -290,14 +306,36 @@ impl PkgState {
             recent_count: 0,
             vars: [0; 4],
             repo: RepoConfig::default_repo(),
-            remote: [None; MAX_REMOTE_CATALOG],
-            remote_count: 0,
+            remote: alloc::vec::Vec::new(),
             sync_msg: "Tap REFRESH or run 'pkg update'",
         }
     }
 }
 
 static PKG: Mutex<PkgState> = Mutex::new(PkgState::new());
+
+fn preload_entries(st: &mut PkgState) {
+    // Preload all installed app scripts into RAM before MIPI-DSI starts
+    // so launching apps at runtime never touches SPI Flash.
+    let mut aligned = [0u32; MAX_CODE_SIZE / 4];
+    for (idx, e) in st.sb.entries.iter().enumerate() {
+        if e.used != 0 {
+            let len = (e.code_len as usize).min(MAX_CODE_SIZE);
+            let words = (len + 3) / 4;
+            let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
+            let bytes = unsafe {
+                core::slice::from_raw_parts_mut(
+                    aligned.as_mut_ptr() as *mut u8,
+                    words.max(1) * 4,
+                )
+            };
+            let read_ok = with_flash(|flash| flash.read(addr, bytes).is_ok());
+            if read_ok && fnv1a(&bytes[..len]) == e.checksum {
+                st.code_cache[idx] = bytes[..len].to_vec();
+            }
+        }
+    }
+}
 
 fn ensure_mounted(st: &mut PkgState) {
     if st.mounted {
@@ -309,26 +347,18 @@ fn ensure_mounted(st: &mut PkgState) {
         let sb = unsafe { core::ptr::read_unaligned(raw.as_ptr() as *const PkgSuperblock) };
         if sb.magic == MAGIC && sb.version == VERSION && sb.checksum == sb.compute_checksum() {
             st.sb = sb;
-            // Preload all installed app scripts into RAM before MIPI-DSI starts
-            // so launching apps at runtime never touches SPI Flash.
-            let mut aligned = [0u32; MAX_CODE_SIZE / 4];
-            for (idx, e) in st.sb.entries.iter().enumerate() {
-                if e.used != 0 {
-                    let len = (e.code_len as usize).min(MAX_CODE_SIZE);
-                    let words = (len + 3) / 4;
-                    let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
-                    let bytes = unsafe {
-                        core::slice::from_raw_parts_mut(
-                            aligned.as_mut_ptr() as *mut u8,
-                            words.max(1) * 4,
-                        )
-                    };
-                    let read_ok = with_flash(|flash| flash.read(addr, bytes).is_ok());
-                    if read_ok && fnv1a(&bytes[..len]) == e.checksum {
-                        st.code_cache[idx] = bytes[..len].to_vec();
-                    }
-                }
-            }
+            preload_entries(st);
+            st.mounted = true;
+            return;
+        }
+        // Seamlessly migrate legacy v1 (16-slot) superblock without data loss.
+        let v1_len = core::mem::size_of::<PkgSuperblockV1>();
+        let sb1 = unsafe { core::ptr::read_unaligned(raw.as_ptr() as *const PkgSuperblockV1) };
+        if sb1.magic == MAGIC && sb1.version == 1 && sb1.checksum == fnv1a_sb(&raw[..v1_len]) {
+            let mut upgraded = PkgSuperblock::empty();
+            upgraded.entries[..V1_MAX_PACKAGES].copy_from_slice(&sb1.entries);
+            st.sb = upgraded;
+            preload_entries(st);
             st.mounted = true;
             return;
         }
@@ -416,13 +446,13 @@ pub fn is_installed(id: &str) -> bool {
 }
 
 /// Snapshot all installed packages from Flash `/apps`.
-pub fn list() -> [Option<PkgEntry>; MAX_PACKAGES] {
+pub fn list() -> alloc::vec::Vec<PkgEntry> {
     PKG.with(|st| {
         ensure_mounted(st);
-        let mut out = [None; MAX_PACKAGES];
-        for (i, e) in st.sb.entries.iter().enumerate() {
+        let mut out = alloc::vec::Vec::new();
+        for e in st.sb.entries.iter() {
             if e.used != 0 {
-                out[i] = Some(*e);
+                out.push(*e);
             }
         }
         out
@@ -450,8 +480,8 @@ pub fn repo_info() -> (String, u16, String) {
 }
 
 /// Return the dynamically synced remote catalog and status line.
-pub fn remote_catalog() -> ([Option<RemoteApp>; MAX_REMOTE_CATALOG], usize, &'static str) {
-    PKG.with(|st| (st.remote, st.remote_count, st.sync_msg))
+pub fn remote_catalog() -> (alloc::vec::Vec<RemoteApp>, usize, &'static str) {
+    PKG.with(|st| (st.remote.clone(), st.remote.len(), st.sync_msg))
 }
 
 /// Install or update an `.app` package in Flash `/apps`.
@@ -479,7 +509,7 @@ pub fn install(id: &str, title: &str, color: u16, code: &[u8]) -> Result<(), &'s
                 free_idx = Some(idx);
             }
         }
-        let idx = slot_idx.or(free_idx).ok_or("app storage full (max 16)")?;
+        let idx = slot_idx.or(free_idx).ok_or("app storage full (max 48)")?;
         let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
         let words = (code.len() + 3) / 4;
         let mut aligned = vec![0xFFFF_FFFFu32; words];
@@ -742,10 +772,9 @@ fn parse_index_json(body: &[u8]) -> usize {
     let Ok(text) = core::str::from_utf8(body) else {
         return 0;
     };
-    let mut parsed = [None; MAX_REMOTE_CATALOG];
-    let mut count = 0usize;
+    let mut parsed = alloc::vec::Vec::new();
     let mut rest = text;
-    while count < MAX_REMOTE_CATALOG {
+    while parsed.len() < MAX_REMOTE_CATALOG {
         let Some(open) = rest.find('{') else { break };
         let after = &rest[open + 1..];
         let Some(close) = after.find('}') else { break };
@@ -774,15 +803,14 @@ fn parse_index_json(body: &[u8]) -> usize {
                 if let Some(col) = json_str_field(obj, "color") {
                     item.color = parse_hex_color(col);
                 }
-                parsed[count] = Some(item);
-                count += 1;
+                parsed.push(item);
             }
         }
         rest = &after[close + 1..];
     }
+    let count = parsed.len();
     PKG.with(|st| {
         st.remote = parsed;
-        st.remote_count = count;
         st.sync_msg = if count > 0 {
             "Catalog synced from repo"
         } else {
@@ -870,7 +898,6 @@ pub fn spawn_install_remote(id: &str) -> Result<(), &'static str> {
     let found = PKG.with(|st| {
         st.remote
             .iter()
-            .flatten()
             .find(|r| r.id_str() == id)
             .copied()
     });

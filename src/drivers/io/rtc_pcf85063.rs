@@ -79,3 +79,12 @@ pub fn write_datetime(dt: DateTime) -> Result<(), &'static str> {
     ];
     i2c_bus::write(addr, &payload).map_err(|_| "RTC I2C write failed")
 }
+
+/// If a PCF85063 RTC is present and kernel wall time is synced, persist UTC time to it.
+pub fn sync_from_wall() {
+    if is_ready() {
+        if let Some(dt) = crate::kernel::time::utc_datetime() {
+            let _ = write_datetime(dt);
+        }
+    }
+}

@@ -38,14 +38,14 @@ export default function StoreApp() {
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Pkg.sync()}>
               <Text>Sync</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Pkg.install("appid")}>
+              <Text>Install</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("installed")}>
-              <Text>Installed ({apps_count})</Text>
+              <Text>Apps ({apps_count})</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("sd")}>
               <Text>SD</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("repo")}>
-              <Text>Server</Text>
             </TouchableOpacity>
           </View>
         </View>

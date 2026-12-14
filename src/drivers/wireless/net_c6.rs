@@ -428,8 +428,8 @@ fn step_http(
                 let mut tmp = [0u8; 512];
                 match sock.recv_slice(&mut tmp) {
                     Ok(n) if n > 0 => {
-                        if rx_buf.len() < 16384 {
-                            let take = n.min(16384 - rx_buf.len());
+                        if rx_buf.len() < 32768 {
+                            let take = n.min(32768 - rx_buf.len());
                             rx_buf.extend_from_slice(&tmp[..take]);
                         }
                     }
@@ -523,6 +523,7 @@ fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
         }
         if let (Some(y), Some(m), Some(d), Some((hh, mm, ss))) = (year, month, day, hms) {
             time::set_utc_datetime(y, m, d, hh, mm, ss);
+            crate::drivers::rtc_pcf85063::sync_from_wall();
         }
         break;
     }

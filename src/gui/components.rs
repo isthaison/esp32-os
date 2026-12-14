@@ -415,9 +415,25 @@ pub fn slider(
     let span = max.saturating_sub(min).max(1);
     let clamped = value.clamp(min, max) - min;
 
+    if h >= 40 {
+        // Chunky iOS 18 Control Center glass pill slider (easy 1-finger drag target)
+        let rad = (h / 2).clamp(14, 22);
+        canvas.round_rect(x, y, w, h, rad, p.surface_hi);
+        let fill_w = (clamped.saturating_mul(w as u32) / span) as i32;
+        let fill_w = fill_w.clamp(rad * 2, w);
+        canvas.round_rect(x, y, fill_w, h, rad, accent);
+        // Subtle vertical white grip pill near the leading edge of the fill
+        let grip_x = (x + fill_w - 14).max(x + rad);
+        canvas.round_rect(grip_x, y + (h - 18) / 2, 4, 18, 2, theme::rgb(255, 255, 255));
+        if active {
+            canvas.round_rect_stroke(x, y, w, h, rad, p.text);
+        }
+        return;
+    }
+
     let track_h = 6;
     let track_y = y + (h - track_h) / 2;
-    let knob_d = 22.min(h.max(16));
+    let knob_d = 24.min(h.max(18));
     let usable = (w - knob_d).max(1) as u32;
     let knob_x = x + (clamped.saturating_mul(usable) / span) as i32;
     let knob_y = y + (h - knob_d) / 2;
@@ -447,7 +463,7 @@ pub fn slider_value(x: i32, rect: (i32, i32, i32, i32), min: u32, max: u32) -> u
 /// Hit-test a slider rect with generous touch margin without overlapping neighbors.
 pub fn slider_hit(x: i32, y: i32, rect: (i32, i32, i32, i32)) -> bool {
     const PAD_X: i32 = 16;
-    const PAD_Y: i32 = 12;
+    const PAD_Y: i32 = 6;
     x >= rect.0 - PAD_X
         && x < rect.0 + rect.2 + PAD_X
         && y >= rect.1 - PAD_Y

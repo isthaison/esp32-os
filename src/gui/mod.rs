@@ -321,13 +321,19 @@ pub fn brightness() -> u8 {
     STATE.with(|state| state.brightness)
 }
 
-/// Set display brightness (`10..=100`%) and redraw immediately.
-pub fn set_brightness(pct: u8) -> u8 {
+/// Set display brightness live during touch drag (no Flash NVS write until release).
+pub fn set_brightness_live(pct: u8) -> u8 {
     let clamped = pct.clamp(10, 100);
     STATE.with(|state| {
         state.brightness = clamped;
         state.dirty = true;
     });
+    clamped
+}
+
+/// Set display brightness (`10..=100`%), redraw immediately, and persist to Flash NVS.
+pub fn set_brightness(pct: u8) -> u8 {
+    let clamped = set_brightness_live(pct);
     crate::kernel::config::set_brightness(clamped);
     clamped
 }
@@ -505,6 +511,9 @@ impl GestureTracker {
                     self.dragging_slider = false;
                     return true;
                 }
+            }
+            if self.dragging_slider {
+                crate::kernel::config::set_brightness(brightness());
             }
             self.active = false;
             self.triggered = false;
@@ -939,7 +948,7 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
             let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
             let changed = brightness() != val;
             if changed {
-                set_brightness(val);
+                set_brightness_live(val);
             }
             return (true, changed);
         }

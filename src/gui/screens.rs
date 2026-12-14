@@ -239,25 +239,25 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
         };
     }
 
-    let pw = (width - 2 * MARGIN).min(420);
+    let pw = (width - 2 * MARGIN).min(500);
     let px = (width - pw) / 2;
     let py = top_bar_h(height) + 12;
-    let ph = (height - py - FOOTER - 14).min(300);
+    let ph = (height - py - FOOTER - 14).min(368);
     let orb = 56;
-    let gap = (pw - 28 - orb * 4) / 3;
-    let oy = py + 44;
-    let s1_y = oy + orb + 26;
-    let s2_y = s1_y + 42;
-    let close_w = 120;
+    let gap = (pw - 32 - orb * 4) / 3;
+    let oy = py + 48;
+    let s1_y = oy + orb + 30;
+    let s2_y = s1_y + 66;
+    let close_w = 132;
     ShadeLayout {
         panel: (px, py, pw, ph),
-        wifi: (px + 14, oy, orb, orb),
-        ble: (px + 14 + orb + gap, oy, orb, orb),
-        beep: (px + 14 + 2 * (orb + gap), oy, orb, orb),
-        settings: (px + 14 + 3 * (orb + gap), oy, orb, orb),
-        vol_slider: (px + 14, s1_y, pw - 28, 32),
-        bright_slider: (px + 14, s2_y, pw - 28, 32),
-        close: (px + (pw - close_w) / 2, py + ph - 40, close_w, 28),
+        wifi: (px + 16, oy, orb, orb),
+        ble: (px + 16 + orb + gap, oy, orb, orb),
+        beep: (px + 16 + 2 * (orb + gap), oy, orb, orb),
+        settings: (px + 16 + 3 * (orb + gap), oy, orb, orb),
+        vol_slider: (px + 16, s1_y, pw - 32, 48),
+        bright_slider: (px + 16, s2_y, pw - 32, 48),
+        close: (px + (pw - close_w) / 2, py + ph - 44, close_w, 32),
     }
 }
 
@@ -350,7 +350,7 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         components::is_pressed(frame.press_pos, layout.settings, 4),
     );
 
-    // Authentic iOS 18 thick pill sliders with inline icons
+    // Authentic iOS 18 chunky 48px pill sliders with inline icons & percentage readout
     components::slider(
         canvas,
         layout.vol_slider,
@@ -358,15 +358,24 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         0,
         100,
         theme::BLUE,
-        components::is_pressed(frame.press_pos, layout.vol_slider, 10),
+        components::is_pressed(frame.press_pos, layout.vol_slider, 6),
     );
     icons::draw(
         canvas,
-        layout.vol_slider.0 + 10,
+        layout.vol_slider.0 + 14,
         layout.vol_slider.1 + (layout.vol_slider.3 - 16) / 2,
         Icon::Volume,
         1,
         theme::rgb(255, 255, 255),
+    );
+    let mut v_lbl = FmtBuf::<16>::new();
+    let _ = write!(v_lbl, "{}%", vol);
+    canvas.text_right(
+        layout.vol_slider.0 + layout.vol_slider.2 - 14,
+        layout.vol_slider.1 + (layout.vol_slider.3 - 8) / 2,
+        v_lbl.as_str(),
+        1,
+        theme::text(),
     );
 
     components::slider(
@@ -376,15 +385,24 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         10,
         100,
         theme::AMBER,
-        components::is_pressed(frame.press_pos, layout.bright_slider, 10),
+        components::is_pressed(frame.press_pos, layout.bright_slider, 6),
     );
     icons::draw(
         canvas,
-        layout.bright_slider.0 + 10,
+        layout.bright_slider.0 + 14,
         layout.bright_slider.1 + (layout.bright_slider.3 - 16) / 2,
         Icon::Brightness,
         1,
         theme::rgb(255, 255, 255),
+    );
+    let mut b_lbl = FmtBuf::<16>::new();
+    let _ = write!(b_lbl, "{}%", frame.brightness);
+    canvas.text_right(
+        layout.bright_slider.0 + layout.bright_slider.2 - 14,
+        layout.bright_slider.1 + (layout.bright_slider.3 - 8) / 2,
+        b_lbl.as_str(),
+        1,
+        theme::text(),
     );
 
     components::button(

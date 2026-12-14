@@ -20,10 +20,12 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
    - Serves **both** React Native `NativeModules` (`fabric.rs`) and Serial Shell (`svc`, `svc call <ns> <cmd>`, `svc get <tag>`).
    - Registered services: `net`, `ble`, `pkg`, `cam`, `beep`, `display`, `fs`, `locale`, `power`, `sys`.
 
-3. **100% React Native Fabric UI (`src/gui/runtime/`)**
+3. **100% React Native Fabric UI (`src/gui/runtime/`) & Liquid Glass Design System (`docs/UI_DESIGN_SYSTEM.md`)**
    - `Screen::AppHost` is the **only** UI screen in `src/gui/apps/mod.rs` (`APP_TABLE`); zero legacy Rust app screens remain.
+   - **Authoritative UI Design Spec**: Follow `docs/UI_DESIGN_SYSTEM.md` (based on Apple WWDC 2025 Session 356 — *Liquid Glass*): 2-layer separation (Content Layer vs. Liquid Glass Control Layer, no Glass-on-Glass), Capsule/Concentric/Fixed geometry, pure React Native `style` + `StyleSheet.create` (no redundant custom components), ≥ 44 px touch targets, zero Flash I/O during live touch drags (`set_brightness_live()`).
+   - **Multi-Screen Navigation**: Apps with sub-views use `<Navigator initial="main" icon="...">` + `<Screen name="..." title="...">` + `navigation.navigate("name")` / `navigation.goBack()` (`SCR|...|ENDSCR`, `NAV_STACK` depth 6, automatic `< Back` vs `< Home` pinned iOS Navigation Bar).
    - All screens — including `launcher`, `switcher`, `wifi`, `bluetooth`, `store`, `control`, `files`, `settings`, `camera`, `tasks`, `sysmon`, and user apps (24 apps total in `apps/index.json`) — are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
-   - Core Fabric primitives: `<Screen icon="...">` (`ICON|<name>`), `<AppGrid />` (`G|apps`), `<RecentList />` (`G|recent`), `<List source="..." onSelect="..." />` (`L|<src>|<key>`, supporting `wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`), `<NativeView provider="cam" />` (`VIEW|cam`), `<TextInput />` (auto-pops up an on-screen touch QWERTY keyboard overlay), `<Slider />`, `<Switch />`, and dynamic `{var}` interpolation in `<Text>`, `<Card>`, `<StatRow>`, and `<TouchableOpacity>` labels.
+   - Core Fabric primitives: `<Navigator>`, `<Screen>`, `<SafeAreaView>`, `<ScrollView>`, `<View>`, `<TouchableOpacity>`, `<Text>` (with full `style` support: `flexDirection`, `flex`, `width`, `height`, `padding`, `gap`, `backgroundColor`, `borderRadius`, `color`, `textAlign`, `fontSize`), `<AppGrid />`, `<Dock />`, `<RecentList />`, `<List source="..." onSelect="..." />` (`wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`, `sd_files`, `tasks`, `services`), `<NativeView provider="cam" />`, `<TextInput />` (auto-pops up touch QWERTY keyboard), `<Slider />`, `<Switch />`.
 
 ## 2. Adding a New App or OS Capability
 

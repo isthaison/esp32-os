@@ -616,7 +616,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 let min_val = parse_i32_prop(parts.next(), 0).max(0) as u32;
                 let max_val = parse_i32_prop(parts.next(), 100).max(min_val as i32 + 1) as u32;
                 let on_change = parts.next().unwrap_or("");
-                let h = if compact { 34 } else { 42 };
+                let h = if compact { 38 } else { 56 };
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
                     tree.kinds[id] = NodeKind::Slider {
                         label,
@@ -785,9 +785,13 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
                 if prev != val as i32 {
                     app_vm::set_var(state_key, val as i32);
                     if !on_change.is_empty() {
-                        let mut cmd = FmtBuf::<48>::new();
-                        let _ = write!(cmd, "{}:{}", on_change, val);
-                        let _ = services::dispatch(cmd.as_str());
+                        if on_change == "display:bright" {
+                            super::super::set_brightness_live(val as u8);
+                        } else {
+                            let mut cmd = FmtBuf::<48>::new();
+                            let _ = write!(cmd, "{}:{}", on_change, val);
+                            let _ = services::dispatch(cmd.as_str());
+                        }
                     }
                     mark_dirty();
                     return (true, true);

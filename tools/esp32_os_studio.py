@@ -431,6 +431,19 @@ class Esp32OsStudio:
         for c in ["help", "mem", "tasks", "config", "notify list", "lock", "dmesg", "ui status"]:
             tk.Button(quick, text=c, command=lambda cmd=c: self.send_shell_cmd(cmd), bg="#1e293b", fg="#94a2b4", relief="flat", padx=7).pack(side="left", padx=2)
 
+        hw_quick = tk.Frame(parent, bg="#111822")
+        hw_quick.pack(fill="x", padx=12, pady=(0, 6))
+        for label, cmd in [
+            ("board", "board"),
+            ("services", "services"),
+            ("gpio list", "gpio list"),
+            ("i2c scan", "i2c scan"),
+            ("alarm status", "alarm status"),
+            ("alarm test", "alarm test"),
+            ("speak 5AM", "audio say Chao buoi sang 5 gio sang roi"),
+        ]:
+            tk.Button(hw_quick, text=label, command=lambda c=cmd: self.send_shell_cmd(c), bg="#0f293a", fg="#7dd3fc", relief="flat", padx=7).pack(side="left", padx=2)
+
     def _build_mcp_tab(self, parent):
         top = tk.Frame(parent, bg="#111822")
         top.pack(fill="x", padx=12, pady=(10, 6))

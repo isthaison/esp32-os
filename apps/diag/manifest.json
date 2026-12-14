@@ -1,0 +1,9 @@
+{
+  "id": "diag",
+  "title": "Diagnostics",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x0699",
+  "description": "Board hardware self-test across Audio, LED, GPIO, I2C, Wi-Fi & Storage"
+}

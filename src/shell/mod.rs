@@ -1587,7 +1587,7 @@ fn cmd_config(args: &[&str]) {
     let c = crate::kernel::config::current();
     let ssid = if c.wifi_ssid_len > 0 { c.ssid_str() } else { "<none>" };
     console::print_fmt(format_args!(
-        "config: wifi={} auto={} ssid='{}' | ble={} disc={} | theme={} accent={} bri={}%\r\n",
+        "config: wifi={} auto={} ssid='{}' | ble={} disc={} | theme={} accent={} bri={}% | lock={} autolock={}s dnd={}\r\n",
         c.wifi_enabled != 0,
         c.wifi_auto != 0,
         ssid,
@@ -1595,7 +1595,10 @@ fn cmd_config(args: &[&str]) {
         c.ble_discoverable != 0,
         c.theme_mode,
         c.accent,
-        c.brightness
+        c.brightness,
+        c.lock_enabled != 0,
+        c.auto_lock_secs,
+        c.dnd_enabled != 0
     ));
 }
 

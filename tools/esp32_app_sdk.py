@@ -416,6 +416,43 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _try_studio_mcp_reload(app_id: str, launch: bool, port: str | None) -> tuple[bool, str] | None:
+    """If ESP32-OS PC Studio is running on 127.0.0.1:8765, hot-reload via its HTTP MCP bridge."""
+    import urllib.request
+
+    payload = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "reload_app",
+                "arguments": {
+                    "app": app_id,
+                    "build": False,
+                    "launch": launch,
+                    **({"port": port} if port and port != "auto" else {}),
+                },
+            },
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "http://127.0.0.1:8765/mcp",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        result = data.get("result", {})
+        texts = [c.get("text", "") for c in result.get("content", []) if c.get("type") == "text"]
+        is_err = bool(result.get("isError")) or "error" in data
+        return (not is_err), ("\n".join(texts) or json.dumps(data))
+    except Exception:
+        return None
+
+
 def _push_app_to_board(app_dir: Path, port: str, baud: int, run_after: bool) -> int:
     tsx_path = app_dir / "App.tsx"
     if tsx_path.is_file():
@@ -428,40 +465,69 @@ def _push_app_to_board(app_dir: Path, port: str, baud: int, run_after: bool) -> 
             print(f"FAIL: {e}", file=sys.stderr)
         return 1
 
+    # 1. Prefer ESP32-OS PC Studio's embedded HTTP MCP bridge when running (shares open serial port).
+    studio_res = _try_studio_mcp_reload(app_dir.name, run_after, None if port == "auto" else port)
+    if studio_res is not None:
+        ok, msg = studio_res
+        print(msg)
+        return 0 if ok else 1
+
+    # 2. Fallback to direct chunked USB serial protocol (`pkg push-begin` / `push-chunk` / `push-commit`).
     try:
         import serial  # type: ignore
     except ImportError:
-        print("Error: pyserial is required for `push`/`watch` (pip install pyserial)", file=sys.stderr)
+        print("Error: pyserial is required for `push`/`reload`/`watch` (pip install pyserial)", file=sys.stderr)
         return 1
 
     manifest = json.loads((app_dir / "manifest.json").read_text(encoding="utf-8"))
-    lines = [
-        ln.strip()
-        for ln in (app_dir / "app.eapp").read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.strip().startswith("#")
-    ]
-    script_escaped = "\\n".join(lines)
-    title_token = str(manifest["title"]).replace(" ", "_")
-    color_token = str(manifest.get("color", "0x05BF"))
-    wire = f"pkg install {manifest['id']} {title_token} {color_token} {script_escaped}\r\n"
+    payload = (app_dir / "app.eapp").read_bytes()
+    pkg_id = str(manifest["id"])[:24]
+    title = str(manifest.get("title", pkg_id))[:24]
+    color = str(manifest.get("color", "0x05BF"))
 
+    def send_expect(s, cmd: str, expect: str, timeout_s: float = 3.0) -> str:
+        s.reset_input_buffer()
+        s.write((cmd + "\r\n").encode("utf-8"))
+        buf = ""
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            chunk = s.read(256)
+            if chunk:
+                buf += chunk.decode("utf-8", errors="replace")
+                if expect in buf:
+                    break
+            else:
+                time.sleep(0.01)
+        return buf.strip()
+
+    t0 = time.time()
     s = serial.Serial()
     s.port = port
     s.baudrate = baud
-    s.timeout = 0.1
+    s.timeout = 0.05
     s.dtr = False
     s.rts = False
     s.open()
     try:
-        s.reset_input_buffer()
-        s.write(wire.encode("utf-8"))
-        time.sleep(0.6)
-        out = s.read_all().decode("utf-8", errors="replace").strip()
-        print(out or "(no response)")
-        if run_after:
-            s.write(f"pkg run {manifest['id']}\r\n".encode("utf-8"))
-            time.sleep(0.4)
-            print(s.read_all().decode("utf-8", errors="replace").strip())
+        resp = send_expect(s, f"pkg push-begin {pkg_id} {color} {title}", "pkg: push-begin")
+        if "OK" not in resp:
+            print(f"FAIL (push-begin): {resp or '(no response)'}", file=sys.stderr)
+            return 1
+        chunks = 0
+        for off in range(0, len(payload), 90):
+            hx = payload[off : off + 90].hex()
+            cresp = send_expect(s, f"pkg push-chunk {hx}", "pkg: chunk OK")
+            if "chunk OK" not in cresp:
+                print(f"FAIL (chunk {chunks}): {cresp or '(no response)'}", file=sys.stderr)
+                return 1
+            chunks += 1
+        commit_cmd = "pkg push-commit" if run_after else "pkg push-commit no-run"
+        final_resp = send_expect(s, commit_cmd, "pkg: reloaded", timeout_s=4.0)
+        if "pkg: reloaded" not in final_resp:
+            print(f"FAIL (commit): {final_resp or '(no response)'}", file=sys.stderr)
+            return 1
+        elapsed_ms = int((time.time() - t0) * 1000)
+        print(f"RELOADED: '{pkg_id}' ({len(payload)} B, {chunks} chunks) in {elapsed_ms} ms")
     finally:
         s.close()
     return 0
@@ -469,6 +535,10 @@ def _push_app_to_board(app_dir: Path, port: str, baud: int, run_after: bool) -> 
 
 def cmd_push(args: argparse.Namespace) -> int:
     return _push_app_to_board(APPS_DIR / args.id, args.port, args.baud, args.run)
+
+
+def cmd_reload(args: argparse.Namespace) -> int:
+    return _push_app_to_board(APPS_DIR / args.id, args.port, args.baud, not args.no_run)
 
 
 def cmd_watch(args: argparse.Namespace) -> int:
@@ -3693,16 +3763,23 @@ def main() -> int:
     p_serve.add_argument("--port", type=int, default=8088)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_push = sub.add_parser("push", help="Build & install a local app to a connected board via serial")
+    p_push = sub.add_parser("push", help="Build & hot-reload a local app to a connected board via Studio MCP or USB serial")
     p_push.add_argument("id", help="App id under apps/<id>")
-    p_push.add_argument("--port", default="/dev/ttyUSB0")
+    p_push.add_argument("--port", default="auto")
     p_push.add_argument("--baud", type=int, default=115200)
     p_push.add_argument("--run", action="store_true", help="Launch app immediately after install")
     p_push.set_defaults(func=cmd_push)
 
-    p_watch = sub.add_parser("watch", help="Fast Refresh: watch App.tsx and auto-push to board")
+    p_reload = sub.add_parser("reload", help="Build, validate & hot-reload an app immediately on the connected board")
+    p_reload.add_argument("id", help="App id under apps/<id>")
+    p_reload.add_argument("--port", default="auto")
+    p_reload.add_argument("--baud", type=int, default=115200)
+    p_reload.add_argument("--no-run", action="store_true", help="Upload without launching immediately")
+    p_reload.set_defaults(func=cmd_reload)
+
+    p_watch = sub.add_parser("watch", help="Fast Refresh: watch App.tsx and auto-reload on board via Studio MCP or USB serial")
     p_watch.add_argument("id", help="App id under apps/<id>")
-    p_watch.add_argument("--port", default="/dev/ttyUSB0")
+    p_watch.add_argument("--port", default="auto")
     p_watch.add_argument("--baud", type=int, default=115200)
     p_watch.set_defaults(func=cmd_watch)
 

@@ -5,7 +5,6 @@
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use crate::board::BOARD;
 use crate::kernel::executor::TaskInfo;
 use crate::kernel::heap::Stats;
 

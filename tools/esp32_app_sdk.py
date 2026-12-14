@@ -292,25 +292,31 @@ def cmd_new(args: argparse.Namespace) -> int:
         "color": args.color,
         "description": args.description or f"{title} app for esp32-os",
     }
+    fn_name = "".join(ch for ch in title.title() if ch.isalnum()) or "Custom"
+    if fn_name[0].isdigit():
+        fn_name = "App" + fn_name
     tsx_template = (
         'import {\n'
         '  useState,\n'
         '  SafeAreaView,\n'
+        '  ScrollView,\n'
         '  View,\n'
         '  Text,\n'
         '  TouchableOpacity,\n'
-        '  Card,\n'
         '  StyleSheet,\n'
         '  NativeModules,\n'
         '} from "@esp32-os/react-native";\n\n'
-        f"export default function {title.replace(' ', '')}App() {{\n"
+        f"export default function {fn_name}App() {{\n"
         f"  const [count, setCount] = useState(0);\n\n"
         f"  return (\n"
-        f'    <SafeAreaView title="{title}" subtitle="React Native for ESP32-OS">\n'
-        f"      <View style={{styles.container}}>\n"
-        f'        <Card title="Status" body="Count: {{count}} | Board: {{board}}" />\n'
-        f"        <View style={{styles.row}}>\n"
-        f'          <TouchableOpacity variant="primary" onPress={{() => setCount(count + 1)}}>\n'
+        f'    <SafeAreaView title="{title}" subtitle="{{board}}" icon="control">\n'
+        f"      <ScrollView style={{styles.col}}>\n"
+        f"        <View style={{styles.hero}}>\n"
+        f'          <Text style={{styles.heroSub}}>{{os_ver}} - {{clock}}</Text>\n'
+        f"          <Text style={{styles.heroNum}}>{{count}}</Text>\n"
+        f"        </View>\n"
+        f"        <View style={{styles.actions}}>\n"
+        f'          <TouchableOpacity variant="primary" onPress={{() => setCount((c) => c + 1)}}>\n'
         f"            <Text>+1</Text>\n"
         f"          </TouchableOpacity>\n"
         f'          <TouchableOpacity variant="secondary" onPress={{() => setCount(0)}}>\n'
@@ -320,19 +326,23 @@ def cmd_new(args: argparse.Namespace) -> int:
         f"            <Text>Home</Text>\n"
         f"          </TouchableOpacity>\n"
         f"        </View>\n"
-        f"      </View>\n"
+        f"      </ScrollView>\n"
         f"    </SafeAreaView>\n"
         f"  );\n"
         f"}}\n\n"
         f"const styles = StyleSheet.create({{\n"
-        f'  container: {{ flex: 1, flexDirection: "column", gap: 8 }},\n'
-        f'  row: {{ flexDirection: "row", gap: 8, height: 36 }},\n'
+        f'  col: {{ flex: 1, gap: 10 }},\n'
+        f'  hero: {{ height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 20 }},\n'
+        f'  heroSub: {{ color: "muted", textAlign: "center" }},\n'
+        f'  heroNum: {{ fontSize: 26, textAlign: "center", flex: 1, color: "accent" }},\n'
+        f'  actions: {{ flexDirection: "row", gap: 8, height: 42 }},\n'
         f"}});\n"
     )
     (app_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (app_dir / "App.tsx").write_text(tsx_template, encoding="utf-8")
     (app_dir / "app.eapp").write_text(compile_tsx_to_eapp(tsx_template), encoding="utf-8")
-    print(f"Created React-style community app in {app_dir} (App.tsx + app.eapp)")
+    print(f"Created Liquid Glass React Native app in {app_dir} (App.tsx + app.eapp)")
+    print(f"Hot-reload to board: python3 tools/esp32_app_sdk.py reload {app_id}  (or watch {app_id})")
     print(f"Next: python3 tools/esp32_app_sdk.py build {app_id}")
     return 0
 

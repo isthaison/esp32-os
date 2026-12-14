@@ -10,7 +10,7 @@ import {
 
 export default function SysMonApp() {
   return (
-    <SafeAreaView title="SysMon" subtitle="Live Hardware & Storage Telemetry">
+    <SafeAreaView title="SysMon" subtitle="Live Hardware & Storage Telemetry" icon="dashboard">
       <View style={styles.container}>
         <StatRow label1="Board" value1="{board}" label2="Uptime" value2="{uptime}s" />
         <StatRow label1="Heap" value1="{heap}" label2="Wi-Fi IP" value2="{wifi}" />

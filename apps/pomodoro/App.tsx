@@ -15,7 +15,7 @@ export default function PomodoroApp() {
   const [sessions, setSessions] = useState(0);
 
   return (
-    <SafeAreaView title="Pomodoro" subtitle="Focus Session Tracker">
+    <SafeAreaView title="Pomodoro" subtitle="Focus Session Tracker" icon="bell">
       <View style={styles.container}>
         <Card title="Focus Progress" body="Completed sessions: {sessions} / 8" />
         <ProgressBar label="Daily Target (8)" state="sessions" max={8} />

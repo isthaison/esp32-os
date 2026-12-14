@@ -1,5 +1,6 @@
 STATE|bright=50
 STATE|vol=70
+ICON|volume
 H|Smart Mixer|Backlight & ES8311 Audio
 COL|8|1|0
 STAT|Brightness|{brightness}|Volume|{volume}

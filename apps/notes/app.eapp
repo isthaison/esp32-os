@@ -1,4 +1,5 @@
 STATE|note="Hello ESP32-OS!"
+ICON|search
 H|Notes|Persistent Flash /home/note.txt
 COL|8|1|0
 INP|Quick Note|note|Tap & type via kbd/BLE...

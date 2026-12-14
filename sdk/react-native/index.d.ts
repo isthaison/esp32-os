@@ -73,9 +73,26 @@ export declare const NativeModules: {
   };
 };
 
+export type IconName =
+  | "camera"
+  | "volume"
+  | "bell"
+  | "brightness"
+  | "globe"
+  | "power"
+  | "control"
+  | "map"
+  | "search"
+  | "oslogo"
+  | "dashboard"
+  | "wifi"
+  | "bluetooth"
+  | "tasks";
+
 export declare function SafeAreaView(props: {
   title?: string;
   subtitle?: string;
+  icon?: IconName;
   style?: ViewStyle;
   children?: any;
 }): any;

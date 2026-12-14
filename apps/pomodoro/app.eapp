@@ -1,4 +1,5 @@
 STATE|sessions=0
+ICON|bell
 H|Pomodoro|Focus Session Tracker
 COL|8|1|0
 CARD|Focus Progress|Completed sessions: {sessions} / 8|0

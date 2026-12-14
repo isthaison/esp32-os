@@ -1,5 +1,6 @@
 STATE|relayA=0
 STATE|relayB=0
+ICON|control
 H|Switches|IoT Relay & State Panel
 COL|8|1|0
 STAT|Relay A|{relayA}|Relay B|{relayB}

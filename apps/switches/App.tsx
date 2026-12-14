@@ -16,7 +16,7 @@ export default function SwitchesApp() {
   const [relayB, setRelayB] = useState(0);
 
   return (
-    <SafeAreaView title="Switches" subtitle="IoT Relay & State Panel">
+    <SafeAreaView title="Switches" subtitle="IoT Relay & State Panel" icon="control">
       <View style={styles.container}>
         <StatRow label1="Relay A" value1="{relayA}" label2="Relay B" value2="{relayB}" />
         <Switch label="Living Room Light (Relay A)" state="relayA" value={relayA} />

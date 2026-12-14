@@ -14,7 +14,7 @@ export default function CameraApp() {
   const [shots, setShots] = useState(0);
 
   return (
-    <SafeAreaView title="Camera" subtitle="MIPI-CSI Live Viewfinder">
+    <SafeAreaView title="Camera" subtitle="MIPI-CSI Live Viewfinder" icon="camera">
       <View style={styles.container}>
         <NativeView provider="cam" style={styles.viewfinder} />
         <Card title="Sensor" body="{cam} | Session: {shots}" />

@@ -10,7 +10,7 @@ import {
 
 export default function TimeApp() {
   return (
-    <SafeAreaView title="Date & Time" subtitle="Timezone & Clock Format">
+    <SafeAreaView title="Date & Time" subtitle="Timezone & Clock Format" icon="bell">
       <View style={styles.container}>
         <StatRow label1="Current Clock" value1="{clock}" label2="Zone / Format" value2="{tz} ({24h})" />
         <View style={styles.row}>

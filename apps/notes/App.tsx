@@ -14,7 +14,7 @@ export default function NotesApp() {
   const [note, setNote] = useState("Hello ESP32-OS!");
 
   return (
-    <SafeAreaView title="Notes" subtitle="Persistent Flash /home/note.txt">
+    <SafeAreaView title="Notes" subtitle="Persistent Flash /home/note.txt" icon="search">
       <View style={styles.container}>
         <TextInput label="Quick Note" state="note" placeholder="Tap & type via kbd/BLE..." />
         <Card title="Preview" body="{note}" />

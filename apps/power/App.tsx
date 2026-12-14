@@ -11,7 +11,7 @@ import {
 
 export default function PowerApp() {
   return (
-    <SafeAreaView title="Battery & Power" subtitle="Power Telemetry & Reboot">
+    <SafeAreaView title="Battery & Power" subtitle="Power Telemetry & Reboot" icon="power">
       <View style={styles.container}>
         <StatRow label1="Battery" value1="{battery}" label2="Uptime" value2="{uptime}s" />
         <Card title="Hardware" body="Board: {board} | Free Flash: {fs_free}" />

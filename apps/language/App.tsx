@@ -10,7 +10,7 @@ import {
 
 export default function LanguageApp() {
   return (
-    <SafeAreaView title="Language" subtitle="System UI Language">
+    <SafeAreaView title="Language" subtitle="System UI Language" icon="globe">
       <View style={styles.container}>
         <Card title="Active Language" body="{lang}" />
         <View style={styles.row}>

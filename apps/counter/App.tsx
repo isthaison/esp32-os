@@ -14,7 +14,7 @@ export default function CounterApp() {
   const [count, setCount] = useState(0);
 
   return (
-    <SafeAreaView title="Counter" subtitle="React Native for ESP32-OS">
+    <SafeAreaView title="Counter" subtitle="React Native for ESP32-OS" icon="tasks">
       <View style={styles.container}>
         <Card title="Value" body="Current count: {count}" />
         <ProgressBar label="Goal (20)" state="count" max={20} />

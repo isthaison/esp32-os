@@ -10,7 +10,7 @@ import {
 
 export default function ThemeApp() {
   return (
-    <SafeAreaView title="Theme & Display" subtitle="Appearance & Backlight">
+    <SafeAreaView title="Theme & Display" subtitle="Appearance & Backlight" icon="brightness">
       <View style={styles.container}>
         <StatRow label1="Mode" value1="{theme}" label2="Brightness" value2="{brightness}" />
         <View style={styles.row}>

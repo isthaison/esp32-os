@@ -1,4 +1,5 @@
 STATE|count=0
+ICON|tasks
 H|Counter|React Native for ESP32-OS
 COL|8|1|0
 CARD|Value|Current count: {count}|0

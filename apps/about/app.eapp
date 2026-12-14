@@ -1,3 +1,4 @@
+ICON|oslogo
 H|About ESP32-OS|Bare-Metal Rust OS v0.1.0
 COL|8|1|0
 STAT|Board|{board}|Wi-Fi IP|{wifi}

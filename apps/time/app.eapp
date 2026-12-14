@@ -1,3 +1,4 @@
+ICON|bell
 H|Date & Time|Timezone & Clock Format
 COL|8|1|0
 STAT|Current Clock|{clock}|Zone / Format|{tz} ({24h})

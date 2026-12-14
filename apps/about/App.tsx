@@ -10,7 +10,7 @@ import {
 
 export default function AboutApp() {
   return (
-    <SafeAreaView title="About ESP32-OS" subtitle="Bare-Metal Rust OS v0.1.0">
+    <SafeAreaView title="About ESP32-OS" subtitle="Bare-Metal Rust OS v0.1.0" icon="oslogo">
       <View style={styles.container}>
         <StatRow label1="Board" value1="{board}" label2="Wi-Fi IP" value2="{wifi}" />
         <StatRow label1="Kernel Heap" value1="{heap}" label2="Uptime" value2="{uptime}s" />

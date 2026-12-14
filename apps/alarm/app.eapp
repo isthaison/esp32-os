@@ -1,5 +1,6 @@
 STATE|armed=0
 STATE|rings=0
+ICON|bell
 H|Alarm & Clock|Wall Clock & Chime Alerts
 COL|8|1|0
 STAT|Clock|{clock}|Zone|{tz} ({24h})

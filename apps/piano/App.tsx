@@ -13,7 +13,7 @@ export default function PianoApp() {
   const [notes, setNotes] = useState(0);
 
   return (
-    <SafeAreaView title="TonePad" subtitle="ES8311 Audio Synthesizer">
+    <SafeAreaView title="TonePad" subtitle="ES8311 Audio Synthesizer" icon="volume">
       <View style={styles.container}>
         <Card title="Synth Status" body="Notes played: {notes}" />
         <View style={styles.keysRow}>

@@ -139,37 +139,22 @@ fn draw_squircle_icon(
     }
 }
 
+/// Resolve icon purely from the app's own `ICON|<name>` declaration (zero hardcoded app IDs).
 fn pkg_icon(id: &str) -> Icon {
-    if let Some(hint) = crate::kernel::pkg::icon_hint(id) {
-        match hint {
-            "camera" => return Icon::Camera,
-            "volume" | "audio" | "music" => return Icon::Volume,
-            "bell" | "alarm" | "clock" => return Icon::Bell,
-            "brightness" | "theme" => return Icon::Brightness,
-            "globe" | "language" => return Icon::Globe,
-            "power" | "battery" => return Icon::Power,
-            "control" | "switches" => return Icon::Control,
-            "map" | "maps" => return Icon::Map,
-            "search" | "notes" => return Icon::Search,
-            "oslogo" | "about" => return Icon::OsLogo,
-            "dashboard" | "sysmon" => return Icon::Dashboard,
-            "wifi" => return Icon::Wifi,
-            "bluetooth" => return Icon::Bluetooth,
-            _ => {}
-        }
-    }
-    match id {
-        "camera" => Icon::Camera,
-        "dimmer" | "piano" => Icon::Volume,
-        "alarm" | "time" | "pomodoro" => Icon::Bell,
-        "theme" => Icon::Brightness,
-        "language" => Icon::Globe,
-        "power" => Icon::Power,
-        "switches" => Icon::Control,
-        "about" => Icon::OsLogo,
-        "sysmon" => Icon::Dashboard,
-        "notes" => Icon::Search,
-        "maps" => Icon::Map,
+    match crate::kernel::pkg::icon_hint(id) {
+        Some("camera") => Icon::Camera,
+        Some("volume") => Icon::Volume,
+        Some("bell") => Icon::Bell,
+        Some("brightness") => Icon::Brightness,
+        Some("globe") => Icon::Globe,
+        Some("power") => Icon::Power,
+        Some("control") => Icon::Control,
+        Some("map") => Icon::Map,
+        Some("search") => Icon::Search,
+        Some("oslogo") => Icon::OsLogo,
+        Some("dashboard") => Icon::Dashboard,
+        Some("wifi") => Icon::Wifi,
+        Some("bluetooth") => Icon::Bluetooth,
         _ => Icon::Tasks,
     }
 }

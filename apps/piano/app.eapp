@@ -1,4 +1,5 @@
 STATE|notes=0
+ICON|volume
 H|TonePad|ES8311 Audio Synthesizer
 COL|8|1|0
 CARD|Synth Status|Notes played: {notes}|0

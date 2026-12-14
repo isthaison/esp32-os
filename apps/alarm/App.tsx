@@ -17,7 +17,7 @@ export default function AlarmApp() {
   const [rings, setRings] = useState(0);
 
   return (
-    <SafeAreaView title="Alarm & Clock" subtitle="Wall Clock & Chime Alerts">
+    <SafeAreaView title="Alarm & Clock" subtitle="Wall Clock & Chime Alerts" icon="bell">
       <View style={styles.container}>
         <StatRow label1="Clock" value1="{clock}" label2="Zone" value2="{tz} ({24h})" />
         <Switch label="Alarm Armed" state="armed" value={armed} />

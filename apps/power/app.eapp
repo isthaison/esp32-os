@@ -1,3 +1,4 @@
+ICON|power
 H|Battery & Power|Power Telemetry & Reboot
 COL|8|1|0
 STAT|Battery|{battery}|Uptime|{uptime}s

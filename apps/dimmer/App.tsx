@@ -16,7 +16,7 @@ export default function DimmerApp() {
   const [vol, setVol] = useState(70);
 
   return (
-    <SafeAreaView title="Smart Mixer" subtitle="Backlight & ES8311 Audio">
+    <SafeAreaView title="Smart Mixer" subtitle="Backlight & ES8311 Audio" icon="volume">
       <View style={styles.container}>
         <StatRow label1="Brightness" value1="{brightness}" label2="Volume" value2="{volume}" />
         <Slider label="Backlight %" state="bright" min={10} max={100} onValueChange="display:bright" />

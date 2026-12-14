@@ -32,7 +32,7 @@ MAX_CODE_SIZE = 2048
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON",
-    "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP",
+    "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:")
@@ -552,6 +552,8 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         st = _resolve_style(p.get("style"), sheets)
 
         if tag in ("Screen", "SafeAreaView"):
+            if p.get("icon"):
+                out_lines.append(f"ICON|{p['icon']}")
             out_lines.append(f"H|{p.get('title', 'App')}|{p.get('subtitle', 'EspApp')}")
         elif tag == "Col":
             out_lines.append(f"COL|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '0'))}")

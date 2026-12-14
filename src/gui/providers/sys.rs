@@ -38,6 +38,14 @@ impl AppProvider for SysProvider {
     }
 
     fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(app_id) = cmd.strip_prefix("app:") {
+            if crate::kernel::pkg::launch(app_id).is_ok() {
+                set_screen(Screen::AppHost);
+                return None;
+            }
+            set_screen(Screen::Store);
+            return Some("Install app from Store");
+        }
         match cmd {
             "tasks" => {
                 set_screen(Screen::Tasks);
@@ -45,6 +53,10 @@ impl AppProvider for SysProvider {
             }
             "dashboard" => {
                 set_screen(Screen::Dashboard);
+                None
+            }
+            "settings" => {
+                set_screen(Screen::Settings);
                 None
             }
             "spawn" => {

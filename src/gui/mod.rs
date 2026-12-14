@@ -36,7 +36,6 @@ pub(super) const MAX_APP_COUNTERS: usize = 8;
 pub enum Screen {
     Dashboard,
     Tasks,
-    Control,
     Wifi,
     Bluetooth,
     Settings,
@@ -48,10 +47,9 @@ pub enum Screen {
 
 impl Screen {
     /// All built-in Core OS screens, in cycle order.
-    pub const ALL: [Screen; 10] = [
+    pub const ALL: [Screen; 9] = [
         Screen::Dashboard,
         Screen::Tasks,
-        Screen::Control,
         Screen::Wifi,
         Screen::Bluetooth,
         Screen::Settings,
@@ -66,14 +64,13 @@ impl Screen {
         match self {
             Screen::Dashboard => 0,
             Screen::Tasks => 1,
-            Screen::Control => 2,
-            Screen::Wifi => 3,
-            Screen::Bluetooth => 4,
-            Screen::Settings => 5,
-            Screen::Apps => 6,
-            Screen::Switcher => 7,
-            Screen::AppHost => 8,
-            Screen::Store => 9,
+            Screen::Wifi => 2,
+            Screen::Bluetooth => 3,
+            Screen::Settings => 4,
+            Screen::Apps => 5,
+            Screen::Switcher => 6,
+            Screen::AppHost => 7,
+            Screen::Store => 8,
         }
     }
 
@@ -1347,30 +1344,6 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
         return (false, false);
     }
 
-    if STATE.with(|s| s.screen == Screen::Control) {
-        let layout = apps::control::geometry(width, height);
-        if components::slider_hit(start_x, start_y, layout.vol_slider) {
-            let mut changed = false;
-            #[cfg(feature = "drv-audio-es8311")]
-            {
-                let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
-                if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
-                    let _ = crate::drivers::audio::set_volume(val);
-                    changed = true;
-                }
-            }
-            return (true, changed);
-        }
-        if components::slider_hit(start_x, start_y, layout.bright_slider) {
-            let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
-            let changed = brightness() != val;
-            if changed {
-                set_brightness(val);
-            }
-            return (true, changed);
-        }
-    }
-
     if STATE.with(|s| s.screen == Screen::AppHost) {
         return runtime::fabric::try_drag_slider(start_x, start_y, cur_x, width, height);
     }
@@ -1427,7 +1400,7 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
     } else if in_rect(x, y, layout.settings) {
         STATE.with(|s| {
             s.control_shade = false;
-            s.screen = Screen::Control;
+            s.screen = Screen::Settings;
         });
     }
 }

@@ -23,7 +23,7 @@ const ITEMS: [(&str, Icon, SettingsTarget); ITEM_COUNT] = [
     ("Bluetooth", Icon::Bluetooth, SettingsTarget::Core(Screen::Bluetooth)),
     ("Battery & Power", Icon::Power, SettingsTarget::Pkg("power")),
     ("Date & Time", Icon::Bell, SettingsTarget::Pkg("time")),
-    ("Display & Audio", Icon::Control, SettingsTarget::Core(Screen::Control)),
+    ("Display & Audio", Icon::Control, SettingsTarget::Pkg("dimmer")),
     ("Theme & Colors", Icon::Brightness, SettingsTarget::Pkg("theme")),
     ("Language", Icon::Globe, SettingsTarget::Pkg("language")),
     ("System & Tasks", Icon::Tasks, SettingsTarget::Core(Screen::Tasks)),

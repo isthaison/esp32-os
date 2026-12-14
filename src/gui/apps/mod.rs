@@ -8,7 +8,6 @@
 
 pub mod app_host;
 pub mod bluetooth;
-pub mod control;
 pub mod dashboard;
 pub mod launcher;
 pub mod settings;
@@ -69,7 +68,6 @@ pub struct AppDescriptor {
 
 fn touch_dashboard(c: &TouchCtx<'_>) { dashboard::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_tasks(c: &TouchCtx<'_>) { tasks::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_control(c: &TouchCtx<'_>) { control::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_wifi(c: &TouchCtx<'_>) { wifi::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_bluetooth(c: &TouchCtx<'_>) { bluetooth::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_settings(c: &TouchCtx<'_>) { settings::on_touch(c.x, c.y, c.width, c.height, c.settings_scroll); }
@@ -79,7 +77,7 @@ fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.he
 fn touch_store(c: &TouchCtx<'_>) { store::on_touch(c.x, c.y, c.width, c.height); }
 
 /// Central data-driven registry of Core OS screens (ordered by `Screen::index()`).
-pub const APP_TABLE: [AppDescriptor; 10] = [
+pub const APP_TABLE: [AppDescriptor; 9] = [
     AppDescriptor {
         screen: Screen::Dashboard,
         id: "dashboard",
@@ -105,19 +103,6 @@ pub const APP_TABLE: [AppDescriptor; 10] = [
         parent: Screen::Settings,
         draw: tasks::draw,
         on_touch: touch_tasks,
-    },
-    AppDescriptor {
-        screen: Screen::Control,
-        id: "control",
-        title: "Audio",
-        icon: Icon::Volume,
-        color: theme::rgb(255, 55, 95),
-        category: AppCategory::Settings,
-        is_scrollable: false,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Settings,
-        draw: control::draw,
-        on_touch: touch_control,
     },
     AppDescriptor {
         screen: Screen::Wifi,
@@ -205,7 +190,7 @@ pub const APP_TABLE: [AppDescriptor; 10] = [
         color: theme::rgb(10, 132, 255),
         category: AppCategory::Store,
         is_scrollable: false,
-        show_on_home: true, // Core App Store always on Home
+        show_on_home: false, // Pinned in Dock
         parent: Screen::Apps,
         draw: store::draw,
         on_touch: touch_store,
@@ -233,7 +218,6 @@ pub fn find_by_arg(text: &str) -> Option<Screen> {
         "home" | "launcher" => Some(Screen::Apps),
         "dash" => Some(Screen::Dashboard),
         "ps" => Some(Screen::Tasks),
-        "ctrl" => Some(Screen::Control),
         "bt" | "ble" => Some(Screen::Bluetooth),
         "pkg" | "appstore" => Some(Screen::Store),
         _ => None,

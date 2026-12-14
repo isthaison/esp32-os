@@ -113,7 +113,11 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     } else if super::super::in_rect(x, y, l.memory) || super::super::in_rect(x, y, l.scheduler) {
         set_screen(Screen::Tasks);
     } else if super::super::in_rect(x, y, l.devices) {
-        set_screen(Screen::Control);
+        if crate::kernel::pkg::launch("dimmer").is_ok() {
+            set_screen(Screen::AppHost);
+        } else {
+            set_screen(Screen::Settings);
+        }
     } else if let Some(c) = l.console {
         if super::super::in_rect(x, y, c) {
             if crate::kernel::pkg::launch("about").is_ok() {

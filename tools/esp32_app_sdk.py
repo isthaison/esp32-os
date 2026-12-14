@@ -311,6 +311,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
+    m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"sys:app:{m.group(1)}"
     m = re.match(r'^NativeModules\.Fs\.(save|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"
@@ -336,6 +339,7 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Power.reboot()": "power:reboot",
         "NativeModules.Sys.openTasks()": "sys:tasks",
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
+        "NativeModules.Sys.openSettings()": "sys:settings",
         "NativeModules.Sys.spawnCounter()": "sys:spawn",
     }
     if s in rn_map:

@@ -1,0 +1,24 @@
+ICON|control
+H|Settings|React Native Control Hub
+COL|8|1|0
+STAT|Wi-Fi|{wifi}|Theme / Bright|{theme} {brightness}
+ROW|8|0|36
+BTN|Wi-Fi|net:wifi|primary|1
+BTN|Bluetooth|net:ble|primary|1
+BTN|Audio/Bright|sys:app:dimmer|secondary|1
+END
+ROW|8|0|36
+BTN|Theme|sys:app:theme|secondary|1
+BTN|Language|sys:app:language|secondary|1
+BTN|Date & Time|sys:app:time|secondary|1
+END
+ROW|8|0|36
+BTN|Power|sys:app:power|secondary|1
+BTN|Tasks|sys:app:tasks|secondary|1
+BTN|About|sys:app:about|secondary|1
+END
+ROW|8|0|36
+BTN|App Store|net:store|primary|1
+BTN|Home|home|secondary|1
+END
+END

@@ -160,6 +160,16 @@
       "color": "0x5AEB",
       "description": "Live scheduler tasks, services & heap monitor",
       "entry": "tasks/app.eapp"
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0x632C",
+      "description": "React Native modular Settings hub launching OS & app modules",
+      "entry": "settings/app.eapp"
     }
   ]
 }

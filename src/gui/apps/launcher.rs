@@ -11,7 +11,7 @@ use super::super::{Screen, set_screen};
 const DOCK_SCREENS: [Screen; 4] = [
     Screen::Dashboard,
     Screen::Tasks,
-    Screen::Control,
+    Screen::Store,
     Screen::Settings,
 ];
 

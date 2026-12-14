@@ -75,7 +75,11 @@ export declare const NativeModules: {
   Sys: {
     openTasks(): void;
     openDashboard(): void;
+    openSettings(): void;
     spawnCounter(): void;
+  };
+  App: {
+    open(appId: string): void;
   };
 };
 

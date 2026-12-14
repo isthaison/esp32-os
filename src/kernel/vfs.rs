@@ -8,12 +8,12 @@
 use core::fmt::Write;
 
 use crate::board::{BOARD, ConsoleKind};
-use crate::kernel::{NAME, VERSION, config, dmesg, executor, heap, input, service, time};
+use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, service, time};
 
 const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/"];
-const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services"];
+const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services", "events"];
 const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
-const DEV_ENTRIES: &[&str] = &["console", "input", "fb0"];
+const DEV_ENTRIES: &[&str] = &["console", "input", "fb0", "flash0"];
 const VAR_ENTRIES: &[&str] = &["log/"];
 const VAR_LOG_ENTRIES: &[&str] = &["dmesg"];
 
@@ -83,6 +83,44 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
                     entry.state.as_str(),
                     entry.detail
                 );
+            }
+            Ok(())
+        }
+        "/proc/events" | "proc/events" => {
+            let (ring, head, total) = events::snapshot();
+            let _ = writeln!(out, "total_events={}", total);
+            for i in 0..events::EVENT_HISTORY {
+                if let Some(rec) = ring[(head + i) % events::EVENT_HISTORY] {
+                    match rec.event {
+                        events::KernelEvent::ServiceState { name, state } => {
+                            let _ = writeln!(
+                                out,
+                                "[{:>6}.{:03}] service {} -> {}",
+                                rec.uptime_ms / 1000,
+                                rec.uptime_ms % 1000,
+                                name,
+                                state
+                            );
+                        }
+                        events::KernelEvent::ConfigSaved => {
+                            let _ = writeln!(
+                                out,
+                                "[{:>6}.{:03}] config saved to flash",
+                                rec.uptime_ms / 1000,
+                                rec.uptime_ms % 1000
+                            );
+                        }
+                        events::KernelEvent::WifiConnected => {
+                            let _ = writeln!(out, "[{:>6}.{:03}] wifi connected", rec.uptime_ms / 1000, rec.uptime_ms % 1000);
+                        }
+                        events::KernelEvent::WifiDisconnected => {
+                            let _ = writeln!(out, "[{:>6}.{:03}] wifi disconnected", rec.uptime_ms / 1000, rec.uptime_ms % 1000);
+                        }
+                        events::KernelEvent::TimeSynced => {
+                            let _ = writeln!(out, "[{:>6}.{:03}] time synced", rec.uptime_ms / 1000, rec.uptime_ms % 1000);
+                        }
+                    }
+                }
             }
             Ok(())
         }
@@ -159,6 +197,14 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
                 }
                 let _ = writeln!(out, "none");
             }
+            Ok(())
+        }
+        "/dev/flash0" | "dev/flash0" => {
+            let _ = writeln!(
+                out,
+                "size={}MiB config_offset=0x0000E000 storage_partition=0x00610000",
+                BOARD.flash_mb
+            );
             Ok(())
         }
         _ => Err("no such file"),

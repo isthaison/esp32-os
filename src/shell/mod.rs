@@ -173,6 +173,7 @@ fn execute(line: &str) {
         "ls" => cmd_ls(args),
         "cat" => cmd_cat(args),
         "dmesg" => cmd_cat(&["cat", "/var/log/dmesg"]),
+        "uname" => cmd_uname(args),
         "board" => cmd_board(),
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
@@ -219,6 +220,7 @@ fn cmd_help() {
          \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev, /var)\r\n\
          \x20 cat <path>        read VFS file (e.g. /etc/os-release, /etc/config)\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
+         \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
          \x20 mem | heap        heap usage\r\n\
          \x20 uptime            time since boot\r\n\
@@ -324,6 +326,23 @@ fn cmd_cat(args: &[&str]) {
     let mut out = CrlfConsole;
     if let Err(err) = crate::kernel::vfs::read_file(path, &mut out) {
         console::print_fmt(format_args!("cat: {}: {}\r\n", path, err));
+    }
+}
+
+fn cmd_uname(args: &[&str]) {
+    let flag = args.get(1).copied().unwrap_or("-s");
+    match flag {
+        "-a" => console::print_fmt(format_args!(
+            "{} {} {} {} bare-metal no_std\r\n",
+            crate::kernel::NAME,
+            crate::board::BOARD.short_name,
+            VERSION,
+            crate::board::BOARD.chip
+        )),
+        "-r" => console::print_fmt(format_args!("{}\r\n", VERSION)),
+        "-m" => console::print_fmt(format_args!("{}\r\n", crate::board::BOARD.chip)),
+        "-n" => console::print_fmt(format_args!("{}\r\n", crate::board::BOARD.short_name)),
+        _ => console::print_fmt(format_args!("{}\r\n", crate::kernel::NAME)),
     }
 }
 

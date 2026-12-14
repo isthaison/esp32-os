@@ -78,6 +78,10 @@ static SERVICES: Mutex<ServiceTable> = Mutex::new(ServiceTable::new());
 /// Register or update a service in the global kernel registry.
 pub fn register(name: &'static str, kind: &'static str, state: ServiceState, detail: &'static str) {
     SERVICES.with(|t| t.upsert(name, kind, state, detail));
+    super::events::publish(super::events::KernelEvent::ServiceState {
+        name,
+        state: state.as_str(),
+    });
 }
 
 /// Return a snapshot of all registered services.

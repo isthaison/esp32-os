@@ -18,6 +18,14 @@ use crate::gui;
 
 /// Bring up all peripherals declared by an ESP32-P4 [`Board`] manifest.
 pub fn bring_up(board: &Board, flush_console: fn()) {
+    let _cfg = crate::kernel::config::load();
+    crate::kernel::service::register(
+        "storage",
+        "block",
+        crate::kernel::service::ServiceState::Running,
+        "NVS Flash 0xE000",
+    );
+
     // 1. Shared I2C0 bus (touch, audio codec, camera sensor, optional RTC).
     let (sda, scl) = match board.touch {
         Some(t) => (t.sda, t.scl),

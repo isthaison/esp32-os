@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod dmesg;
+pub mod events;
 pub mod executor;
 pub mod heap;
 pub mod input;

@@ -4,7 +4,7 @@ use crate::kernel::sync::Mutex;
 
 const MAGIC: u32 = 0x4553_5033; // "ESP3"
 const VERSION: u16 = 2;
-#[cfg(feature = "chip-esp32s3")]
+#[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
 const FLASH_OFFSET: u32 = 0x0000_E000;
 
 #[repr(C, align(4))]
@@ -107,7 +107,7 @@ impl OsConfig {
 }
 
 static CONFIG: Mutex<OsConfig> = Mutex::new(OsConfig::default_cfg());
-#[cfg(feature = "chip-esp32s3")]
+#[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
 static FLASH_DEV: Mutex<Option<esp_storage::FlashStorage<'static>>> = Mutex::new(None);
 
 pub fn current() -> OsConfig {
@@ -115,7 +115,7 @@ pub fn current() -> OsConfig {
 }
 
 pub fn load() -> OsConfig {
-    #[cfg(feature = "chip-esp32s3")]
+    #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
     {
         use esp_hal::peripherals::FLASH;
         use esp_storage::FlashStorage;
@@ -165,7 +165,7 @@ fn save_inner(cfg: &mut OsConfig) {
     cfg.magic = MAGIC;
     cfg.version = VERSION;
     cfg.checksum = cfg.compute_checksum();
-    #[cfg(feature = "chip-esp32s3")]
+    #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
     {
         let raw = unsafe {
             core::slice::from_raw_parts(
@@ -181,6 +181,7 @@ fn save_inner(cfg: &mut OsConfig) {
             }
         });
     }
+    crate::kernel::events::publish(crate::kernel::events::KernelEvent::ConfigSaved);
 }
 
 pub fn set_wifi_credentials(ssid: &str, pass: &str) {

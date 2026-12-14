@@ -1,23 +1,45 @@
 STATE|notes=0
 ICON|volume
-H|TonePad|ES8311 Audio Synthesizer
-COL|8|1|0
-CARD|Synth Status|Notes played: {notes}|0
-ROW|8|0|44
-BTN|C5|ev1|primary|1
-BTN|D5|ev2|primary|1
-BTN|E5|ev3|primary|1
-BTN|G5|ev4|primary|1
+H|TonePad|ES8311 Synth
+COL|10|1|0
+ROW|8|0|42|0|10|card|14|
+TEXT|Notes Played|1|||1|0
+TEXT|{notes}|1|accent|right|0|80
 END
-ROW|8|0|36
-BTN|A5|ev5|secondary|1
-BTN|C6|ev6|secondary|1
-BTN|Home|home|secondary|1
+ROW|10|1|36
+COL|8|1|0|0|12|#FF3B30|18|ev1
+TEXT|C5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#FF9500|18|ev2
+TEXT|D5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#FFCC00|18|ev3
+TEXT|E5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#34C759|18|ev4
+TEXT|F5|2|white|center|1|0
 END
 END
-ON|ev1|beep:523:160;set notes=notes+1
-ON|ev2|beep:587:160;set notes=notes+1
-ON|ev3|beep:659:160;set notes=notes+1
-ON|ev4|beep:784:160;set notes=notes+1
-ON|ev5|beep:880:180;set notes=notes+1
-ON|ev6|beep:1046:200;set notes=notes+1
+ROW|10|1|36
+COL|8|1|0|0|12|#30B0C7|18|ev5
+TEXT|G5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#007AFF|18|ev6
+TEXT|A5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#5856D6|18|ev7
+TEXT|B5|2|white|center|1|0
+END
+COL|8|1|0|0|12|#AF52DE|18|ev8
+TEXT|C6|2|white|center|1|0
+END
+END
+END
+ON|ev1|beep:523:180;set notes=notes+1
+ON|ev2|beep:587:180;set notes=notes+1
+ON|ev3|beep:659:180;set notes=notes+1
+ON|ev4|beep:698:180;set notes=notes+1
+ON|ev5|beep:784:180;set notes=notes+1
+ON|ev6|beep:880:180;set notes=notes+1
+ON|ev7|beep:988:180;set notes=notes+1
+ON|ev8|beep:1046:220;set notes=notes+1

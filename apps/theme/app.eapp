@@ -1,14 +1,24 @@
 ICON|brightness
-H|Theme & Display|Appearance & Backlight
+H|Appearance|{theme}
 COL|8|1|0
-STAT|Mode|{theme}|Brightness|{brightness}
-ROW|8|0|36
-BTN|Dark / Light|display:theme|primary|1
-BTN|Accent Color|display:accent|secondary|1
+ROW|8|0|42|0|10|card|12|
+TEXT|Current Mode|1|||1|0
+TEXT|{theme}|1|muted|right|0|160
 END
-ROW|8|0|36
-BTN|Bright -|display:bright-|secondary|1
-BTN|Bright +|display:bright+|primary|1
-BTN|Home|home|secondary|1
+ROW|8|0|42|0|10|card|12|
+TEXT|Backlight|1|||1|0
+TEXT|{brightness}|1|muted|right|0|160
+END
+ROW|10|0|84
+COL|8|1|0|0|14|#E5E5EA|18|display:theme
+TEXT|Light / Dark|2|black|center|1|0
+END
+COL|8|1|0|0|14|#007AFF|18|display:accent
+TEXT|Cycle Accent|2|white|center|1|0
+END
+END
+ROW|8|0|40
+BTN|Dimmer -|display:bright-|secondary|1
+BTN|Brighter +|display:bright+|primary|1
 END
 END

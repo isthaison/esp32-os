@@ -400,7 +400,7 @@ pub fn progress_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, pct: u8
     }
 }
 
-/// Interactive flat horizontal slider with track, filled bar and thumb knob.
+/// Interactive iOS 18 horizontal slider with thin rounded track, active fill, and white circular knob.
 pub fn slider(
     canvas: &mut Canvas,
     rect: (i32, i32, i32, i32),
@@ -415,38 +415,23 @@ pub fn slider(
     let span = max.saturating_sub(min).max(1);
     let clamped = value.clamp(min, max) - min;
 
-    if h >= 28 {
-        // Authentic iOS 18 Control Center thick rounded pill slider
-        let rad = (h / 2).clamp(10, 18);
-        canvas.round_rect(x, y, w, h, rad, p.surface_hi);
-        let fill_w = ((clamped as i64 * w as i64 / span as i64) as i32).clamp(rad * 2, w);
-        canvas.round_rect(x, y, fill_w, h, rad, accent);
-        if active {
-            canvas.round_rect_stroke(x, y, w, h, rad, p.text);
-        }
-        return;
-    }
-
-    let track_h = 8;
+    let track_h = 6;
     let track_y = y + (h - track_h) / 2;
-    let knob_d = 18.min(h.max(14));
-    let usable = (w - knob_d).max(1);
-    let knob_x = x + (clamped as i64 * usable as i64 / span as i64) as i32;
+    let knob_d = 22.min(h.max(16));
+    let usable = (w - knob_d).max(1) as u32;
+    let knob_x = x + (clamped.saturating_mul(usable) / span) as i32;
     let knob_y = y + (h - knob_d) / 2;
 
     canvas.round_rect(x, track_y, w, track_h, track_h / 2, p.surface_hi);
     let fill_w = (knob_x - x + knob_d / 2).clamp(track_h, w);
     canvas.round_rect(x, track_y, fill_w, track_h, track_h / 2, accent);
 
+    // Soft iOS drop shadow under thumb knob
+    canvas.round_rect_alpha(knob_x, knob_y + 2, knob_d, knob_d, knob_d / 2, theme::rgb(0, 0, 0), 55);
     canvas.round_rect(knob_x, knob_y, knob_d, knob_d, knob_d / 2, theme::rgb(255, 255, 255));
-    canvas.round_rect_stroke(
-        knob_x,
-        knob_y,
-        knob_d,
-        knob_d,
-        knob_d / 2,
-        if active { p.text } else { accent },
-    );
+    if active {
+        canvas.round_rect_stroke(knob_x, knob_y, knob_d, knob_d, knob_d / 2, accent);
+    }
 }
 
 /// Map a touch X coordinate inside `rect` to `[min, max]`.

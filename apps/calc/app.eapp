@@ -1,28 +1,95 @@
 STATE|acc=0
 STATE|step=1
 ICON|control
-H|Calculator|React Native Flexbox Keypad
+H|Calculator|iOS Keypad
 COL|8|1|0
-CARD|Result|Value: {acc}  (Step: {step})|0
-ROW|8|0|42
-BTN|Step 1|ev1|secondary|1
-BTN|Step 5|ev2|secondary|1
-BTN|Step 10|ev3|secondary|1
+COL|4|0|78|0|12|card|16|
+TEXT|Step: {step}|1|muted|right|0|0
+TEXT|{acc}|2||right|1|0
 END
-ROW|8|0|42
-BTN|+ Step|ev4|primary|1
-BTN|- Step|ev5|secondary|1
-BTN|x2|ev6|primary|1
+ROW|8|1|36
+COL|8|1|0|0|8|#A5A5A5|18|ev1
+TEXT|AC|2|black|center|1|0
 END
-ROW|8|0|36
-BTN|Clear|ev7|danger|1
-BTN|Home|home|secondary|1
+COL|8|1|0|0|8|#A5A5A5|18|ev2
+TEXT|+/-|2|black|center|1|0
+END
+COL|8|1|0|0|8|#A5A5A5|18|ev3
+TEXT|/2|2|black|center|1|0
+END
+COL|8|1|0|0|8|#FF9500|18|ev4
+TEXT|x2|2|white|center|1|0
 END
 END
-ON|ev1|set step=1
-ON|ev2|set step=5
-ON|ev3|set step=10
-ON|ev4|set acc=acc+step;if acc>=100 then toast:Reached 100+
-ON|ev5|set acc=acc-step
-ON|ev6|set acc=acc*2
-ON|ev7|set acc=0;set step=1;toast:Cleared
+ROW|8|1|36
+COL|8|1|0|0|8|#333333|18|ev5
+TEXT|7|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev6
+TEXT|8|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev7
+TEXT|9|2|white|center|1|0
+END
+COL|8|1|0|0|8|#FF9500|18|ev8
+TEXT|- {step}|2|white|center|1|0
+END
+END
+ROW|8|1|36
+COL|8|1|0|0|8|#333333|18|ev9
+TEXT|4|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev10
+TEXT|5|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev11
+TEXT|6|2|white|center|1|0
+END
+COL|8|1|0|0|8|#FF9500|18|ev12
+TEXT|+ {step}|2|white|center|1|0
+END
+END
+ROW|8|1|36
+COL|8|1|0|0|8|#333333|18|ev13
+TEXT|1|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev14
+TEXT|2|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev15
+TEXT|3|2|white|center|1|0
+END
+COL|8|1|0|0|8|#FF9500|18|ev16
+TEXT|Step x10|2|white|center|1|0
+END
+END
+ROW|8|1|36
+COL|8|2|0|0|8|#333333|18|ev17
+TEXT|0|2|white|center|1|0
+END
+COL|8|1|0|0|8|#333333|18|ev18
+TEXT|Step 1|2|white|center|1|0
+END
+COL|8|1|0|0|8|#FF9500|18|toast:Result = {acc}
+TEXT|=|2|white|center|1|0
+END
+END
+END
+ON|ev1|set acc=0;set step=1;toast:Cleared
+ON|ev2|set acc=0-acc
+ON|ev3|set acc=acc/2
+ON|ev4|set acc=acc*2
+ON|ev5|set acc=acc*10+7
+ON|ev6|set acc=acc*10+8
+ON|ev7|set acc=acc*10+9
+ON|ev8|set acc=acc-step
+ON|ev9|set acc=acc*10+4
+ON|ev10|set acc=acc*10+5
+ON|ev11|set acc=acc*10+6
+ON|ev12|set acc=acc+step
+ON|ev13|set acc=acc*10+1
+ON|ev14|set acc=acc*10+2
+ON|ev15|set acc=acc*10+3
+ON|ev16|set step=step*10
+ON|ev17|set acc=acc*10
+ON|ev18|set step=1

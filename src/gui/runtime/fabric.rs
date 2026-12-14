@@ -1142,10 +1142,9 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
 }
 
 fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
-    let top = top_bar_h(height);
-    let usable_h = (height - top - FOOTER).max(1);
+    let usable_h = height.max(1);
     let is_light = theme::mode() == theme::ThemeMode::Light;
-    // Smooth per-pixel-row iOS 18 wallpaper gradient (zero blocky horizontal bands)
+    // Smooth edge-to-edge per-pixel-row iOS 18 wallpaper gradient
     let (c_top, c_mid, c_bot) = if is_light {
         (
             theme::rgb(112, 168, 250), // Crisp iOS 18 sky sapphire
@@ -1168,7 +1167,7 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
             let t = (((row - half) * 255) / (usable_h - half).max(1)) as u8;
             Canvas::lerp_color(c_mid, c_bot, t)
         };
-        canvas.fill_rect(0, top + row, width, 1, col);
+        canvas.fill_rect(0, row, width, 1, col);
     }
 }
 
@@ -1622,7 +1621,7 @@ fn draw_dynamic_list(
             let sd = crate::drivers::sdcard::info();
             if !sd.mounted {
                 canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
-                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No SD Card — tap Refresh SD", 1, theme::text_dim());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No SD Card - tap Refresh SD", 1, theme::text_dim());
                 return;
             }
             let (files, count) = crate::drivers::sdcard::list();

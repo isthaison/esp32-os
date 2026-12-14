@@ -1,15 +1,21 @@
-STATE|bright=50
+STATE|bright=80
 STATE|vol=70
-ICON|volume
-H|Smart Mixer|Backlight & ES8311 Audio
+ICON|brightness
+H|Display & Sound|{theme} {brightness}
 COL|8|1|0
-STAT|Brightness|{brightness}|Volume|{volume}
-SLD|Backlight %|bright|10|100|display:bright
-SLD|Speaker %|vol|0|100|beep:vol
-ROW|8|0|36
+ROW|8|0|42|0|10|card|12|
+TEXT|Appearance|1|||1|0
+TEXT|{theme}|1|muted|right|0|180
+END
+ROW|8|0|38
+BTN|Toggle Light / Dark|display:theme|primary|1
+BTN|Cycle Accent Color|display:accent|secondary|1
+END
+SLD|Brightness %|bright|10|100|display:bright
+SLD|Speaker Volume %|vol|0|100|beep:vol
+ROW|8|0|38
 BTN|Test Beep|ev1|primary|1
-BTN|Dark / Light|display:theme|secondary|1
-BTN|Home|home|secondary|1
+BTN|Mute / Unmute|beep:mute|secondary|1
 END
 END
 ON|ev1|beep:880:160;toast:Audio test

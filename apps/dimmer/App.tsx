@@ -1,10 +1,10 @@
 import {
   useState,
   SafeAreaView,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
-  StatRow,
   Slider,
   StyleSheet,
   NativeModules,
@@ -12,16 +12,27 @@ import {
 } from "@esp32-os/react-native";
 
 export default function DimmerApp() {
-  const [bright, setBright] = useState(50);
+  const [bright, setBright] = useState(80);
   const [vol, setVol] = useState(70);
 
   return (
-    <SafeAreaView title="Smart Mixer" subtitle="Backlight & ES8311 Audio" icon="volume">
-      <View style={styles.container}>
-        <StatRow label1="Brightness" value1="{brightness}" label2="Volume" value2="{volume}" />
-        <Slider label="Backlight %" state="bright" min={10} max={100} onValueChange="display:bright" />
-        <Slider label="Speaker %" state="vol" min={0} max={100} onValueChange="beep:vol" />
+    <SafeAreaView title="Display & Sound" subtitle="{theme} {brightness}" icon="brightness">
+      <ScrollView style={styles.list}>
         <View style={styles.row}>
+          <Text style={styles.label}>Appearance</Text>
+          <Text style={styles.val}>{theme}</Text>
+        </View>
+        <View style={styles.actions}>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Display.toggleTheme()}>
+            <Text>Toggle Light / Dark</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Display.cycleAccent()}>
+            <Text>Cycle Accent Color</Text>
+          </TouchableOpacity>
+        </View>
+        <Slider label="Brightness %" state="bright" min={10} max={100} onValueChange="display:bright" />
+        <Slider label="Speaker Volume %" state="vol" min={0} max={100} onValueChange="beep:vol" />
+        <View style={styles.actions}>
           <TouchableOpacity
             variant="primary"
             onPress={() => {
@@ -31,19 +42,19 @@ export default function DimmerApp() {
           >
             <Text>Test Beep</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Display.toggleTheme()}>
-            <Text>Dark / Light</Text>
-          </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}>
+            <Text>Mute / Unmute</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  list: { flex: 1, gap: 8 },
+  row: { flexDirection: "row", height: 42, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 12 },
+  label: { flex: 1 },
+  val: { color: "muted", textAlign: "right", width: 180 },
+  actions: { flexDirection: "row", gap: 8, height: 38 },
 });

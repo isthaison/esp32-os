@@ -98,11 +98,19 @@ pub fn splash(canvas: &mut Canvas) {
     }
 }
 
+fn is_home_screen() -> bool {
+    let (buf, len) = crate::kernel::pkg::active_id();
+    core::str::from_utf8(&buf[..len]).ok() == Some("launcher")
+}
+
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
     let bar_h = top_bar_h(height);
-    canvas.fill_rect(0, 0, width, bar_h, theme::chrome());
+    let on_home = is_home_screen();
+    if !on_home {
+        canvas.fill_rect(0, 0, width, bar_h, theme::chrome());
+    }
 
     // Left: iPhone-style live clock (HH:MM or hh:MM AM/PM)
     let mut clock = FmtBuf::<16>::new();
@@ -115,7 +123,8 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     };
     let clk_scale = if width >= 420 && bar_h >= 30 { 2 } else { 1 };
     let clk_y = (bar_h - 8 * clk_scale) / 2;
-    canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, theme::text());
+    let clk_col = if on_home { theme::rgb(255, 255, 255) } else { theme::text() };
+    canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, clk_col);
 
     // Right: Wi-Fi, Bluetooth, and iOS Battery Icon synced with drivers::power
     #[cfg(feature = "chip-esp32p4")]
@@ -184,14 +193,17 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
 fn footer(canvas: &mut Canvas, _frame: &Frame) {
     let width = canvas.width();
     let y = canvas.height() - FOOTER;
-    canvas.fill_rect(0, y, width, FOOTER, theme::bg());
+    let on_home = is_home_screen();
+    if !on_home {
+        canvas.fill_rect(0, y, width, FOOTER, theme::bg());
+    }
 
     // Minimal iPhone Home Indicator pill centered at bottom
     let pill_w = (width / 3).clamp(108, 160);
-    let pill_col = if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(60, 60, 67)
+    let pill_col = if on_home || theme::mode() == theme::ThemeMode::Dark {
+        theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(235, 235, 245)
+        theme::rgb(60, 60, 67)
     };
     canvas.round_rect((width - pill_w) / 2, y + 10, pill_w, 5, 2, pill_col);
 }

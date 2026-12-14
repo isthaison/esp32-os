@@ -35,6 +35,12 @@ impl AppProvider for DisplayProvider {
     }
 
     fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(pct_str) = cmd.strip_prefix("bright:") {
+            if let Ok(pct) = pct_str.parse::<u8>() {
+                let _ = set_brightness(pct);
+            }
+            return None;
+        }
         match cmd {
             "theme" => {
                 let next = match theme::mode() {

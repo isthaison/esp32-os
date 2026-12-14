@@ -32,7 +32,7 @@ MAX_CODE_SIZE = 2048
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON",
-    "COL", "ROW", "END", "SPACER", "STATE",
+    "COL", "ROW", "END", "SPACER", "STATE", "SLD",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:")
@@ -579,6 +579,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}")
         elif tag in ("Progress", "ProgressBar"):
             out_lines.append(f"BAR|{p.get('label', 'Progress')}|{p.get('state', '0')}|{p.get('max', '100')}")
+        elif tag == "Slider":
+            out_lines.append(
+                f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{p.get('onValueChange', '')}"
+            )
         elif tag == "Spacer":
             out_lines.append(f"SPACER|{p.get('flex', '1')}")
         elif tag == "Button":

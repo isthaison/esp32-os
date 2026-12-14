@@ -119,6 +119,14 @@ export declare function ProgressBar(props: {
   max: number;
 }): any;
 
+export declare function Slider(props: {
+  label: string;
+  state: string;
+  min?: number;
+  max?: number;
+  onValueChange?: string;
+}): any;
+
 declare global {
   namespace JSX {
     interface IntrinsicElements {}

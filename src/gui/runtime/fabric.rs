@@ -30,6 +30,7 @@ enum NodeKind<'a> {
     Chip { label: &'a str, action: &'a str, active: bool },
     Toggle { label: &'a str, state_key: &'a str },
     Progress { label: &'a str, state_key: &'a str, max_val: i32 },
+    Slider { label: &'a str, state_key: &'a str, min_val: u32, max_val: u32, on_change: &'a str },
     Spacer,
 }
 
@@ -312,6 +313,25 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     tree.layout.add_child(parent, id);
                 }
             }
+            Some("SLD") => {
+                // SLD|label|state_key|min|max|[on_change_prefix]
+                let label = parts.next().unwrap_or("Slider");
+                let state_key = state_key_from_token(parts.next().unwrap_or("0"));
+                let min_val = parse_i32_prop(parts.next(), 0).max(0) as u32;
+                let max_val = parse_i32_prop(parts.next(), 100).max(min_val as i32 + 1) as u32;
+                let on_change = parts.next().unwrap_or("");
+                let h = if compact { 34 } else { 42 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Slider {
+                        label,
+                        state_key,
+                        min_val,
+                        max_val,
+                        on_change,
+                    };
+                    tree.layout.add_child(parent, id);
+                }
+            }
             Some("SPACER") => {
                 let flex = parse_i32_prop(parts.next(), 1).max(1);
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
@@ -473,6 +493,22 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     canvas.round_rect(x, track_y, fill_w, 12, 6, theme::accent());
                 }
             }
+            NodeKind::Slider {
+                label,
+                state_key,
+                min_val,
+                max_val,
+                ..
+            } => {
+                let val = (app_vm::get_var(state_key).unwrap_or(min_val as i32).max(0) as u32)
+                    .clamp(min_val, max_val);
+                let mut hdr = FmtBuf::<40>::new();
+                let _ = write!(hdr, "{}: {}", label, val);
+                canvas.text(x, y, hdr.as_str(), 1, theme::text());
+                let track_rect = (x, y + 14, w, (h - 14).max(18));
+                let active = components::is_pressed(frame.press_pos, track_rect, 6);
+                components::slider(canvas, track_rect, val, min_val, max_val, theme::accent(), active);
+            }
         }
     }
 }
@@ -538,6 +574,26 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             NodeKind::Toggle { state_key, .. } => {
                 let cur = app_vm::get_var(state_key).unwrap_or(0);
                 app_vm::set_var(state_key, if cur == 0 { 1 } else { 0 });
+                mark_dirty();
+                return;
+            }
+            NodeKind::Slider {
+                state_key,
+                min_val,
+                max_val,
+                on_change,
+                ..
+            } => {
+                let track_rect = (rect.0, rect.1 + 14, rect.2, (rect.3 - 14).max(18));
+                let val = components::slider_value(x, track_rect, min_val, max_val);
+                app_vm::set_var(state_key, val as i32);
+                if !on_change.is_empty() {
+                    let mut cmd = FmtBuf::<48>::new();
+                    let _ = write!(cmd, "{}:{}", on_change, val);
+                    if let Some(Some(toast)) = providers::dispatch_action(cmd.as_str()) {
+                        show_toast(toast);
+                    }
+                }
                 mark_dirty();
                 return;
             }

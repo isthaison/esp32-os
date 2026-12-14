@@ -1,0 +1,14 @@
+STATE|bright=50
+STATE|vol=70
+H|Smart Mixer|Backlight & ES8311 Audio
+COL|8|1|0
+STAT|Brightness|{brightness}|Volume|{volume}
+SLD|Backlight %|bright|10|100|display:bright
+SLD|Speaker %|vol|0|100|beep:vol
+ROW|8|0|36
+BTN|Test Beep|ev1|primary|1
+BTN|Dark / Light|display:theme|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|beep:880:160;toast:Audio test

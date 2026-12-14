@@ -120,6 +120,16 @@
       "color": "0xF9A6",
       "description": "Focus session counter & chime app",
       "entry": "pomodoro/app.eapp"
+    },
+    {
+      "id": "dimmer",
+      "title": "Smart Mixer",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "media",
+      "color": "0xF8B2",
+      "description": "Interactive backlight & ES8311 volume sliders",
+      "entry": "dimmer/app.eapp"
     }
   ]
 }

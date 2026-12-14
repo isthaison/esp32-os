@@ -34,6 +34,11 @@ COL|8|1|0|0|12|#AF52DE|18|ev8
 TEXT|C6|2|white|center|1
 END
 END
+ROW|8|0|38
+BTN|Play Scale|ev9|primary|1
+BTN|C-Maj Arp|ev10|secondary|1
+BTN|Reset|ev11|secondary|1
+END
 END
 ON|ev1|beep:523:180;set notes=notes+1
 ON|ev2|beep:587:180;set notes=notes+1
@@ -43,3 +48,6 @@ ON|ev5|beep:784:180;set notes=notes+1
 ON|ev6|beep:880:180;set notes=notes+1
 ON|ev7|beep:988:180;set notes=notes+1
 ON|ev8|beep:1046:220;set notes=notes+1
+ON|ev9|beep:523:90;beep:587:90;beep:659:90;beep:698:90;beep:784:90;beep:880:90;beep:988:90;beep:1046:90;set notes=notes+8
+ON|ev10|beep:523:120;beep:659:120;beep:784:120;beep:1046:120;set notes=notes+4
+ON|ev11|set notes=0

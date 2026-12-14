@@ -25,6 +25,23 @@ export default function PianoApp() {
     ],
   ];
 
+  function playScale() {
+    octaveRows.flatMap((r) => r).forEach(({ freq }) => {
+      NativeModules.Audio.beep(freq, 90);
+    });
+    setNotes(notes + 8);
+  }
+
+  function playChord() {
+    octaveRows
+      .flatMap((r) => r)
+      .filter(({ note }) => note === "C5" || note === "E5" || note === "G5" || note === "C6")
+      .forEach(({ freq }) => {
+        NativeModules.Audio.beep(freq, 120);
+      });
+    setNotes(notes + 4);
+  }
+
   return (
     <SafeAreaView title="TonePad" subtitle="ES8311 Synth" icon="volume">
       <View style={styles.container}>
@@ -48,6 +65,17 @@ export default function PianoApp() {
             ))}
           </View>
         ))}
+        <View style={styles.actions}>
+          <TouchableOpacity variant="primary" onPress={playScale}>
+            <Text>Play Scale</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={playChord}>
+            <Text>C-Maj Arp</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => setNotes(0)}>
+            <Text>Reset</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -61,6 +89,7 @@ const styles = StyleSheet.create({
   padsRow: { flexDirection: "row", gap: 10, flex: 1 },
   pad: { flex: 1, borderRadius: 18, padding: 12 },
   padTxt: { color: "white", textAlign: "center", flex: 1, fontSize: 22 },
+  actions: { flexDirection: "row", gap: 8, height: 38 },
   p1: { backgroundColor: "#FF3B30" },
   p2: { backgroundColor: "#FF9500" },
   p3: { backgroundColor: "#FFCC00" },

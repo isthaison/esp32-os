@@ -573,11 +573,15 @@ def _split_js_stmts(raw_body: str) -> list[str]:
     tail = "".join(cur).strip()
     if tail:
         raw_stmts.append(tail)
-    # Merge multiline `do { ... }\nwhile (cond)` into a single statement
+    # Merge multiline `do { ... }\nwhile (cond)`, `if (...) { ... }\nelse ...`, and `.method(...)` chains
     merged: list[str] = []
     for st in raw_stmts:
         if merged and re.match(r"^do\s*\{[\s\S]*\}$", merged[-1]) and re.match(r"^while\s*\(", st):
             merged[-1] = merged[-1] + " " + st
+        elif merged and re.match(r"^if\s*\(", merged[-1]) and re.match(r"^else\b", st):
+            merged[-1] = merged[-1] + " " + st
+        elif merged and st.startswith("."):
+            merged[-1] = merged[-1] + st
         else:
             merged.append(st)
     return merged
@@ -885,15 +889,153 @@ def _compile_js_stmt(
     }
     if s in rn_map:
         return rn_map[s]
-    # Support `if (cond) { stmt1; stmt2; }` -> `if cond then s1;if cond then s2`
-    m = re.match(r"^if\s*\(([^)]+)\)\s*\{([\s\S]*?)\}$", s)
-    if not m:
-        m = re.match(r"^if\s*\(([^)]+)\)\s*([^{}]+)$", s)
-    if m:
-        cond = _normalize_expr(m.group(1), refs)
-        subs = compile_sub_block(m.group(2))
-        if subs:
-            return ";".join(f"if {cond} then {sub}" for sub in subs)
+    # Support `switch (expr) { case v1: ...; break; default: ...; }`
+    sw_m = re.match(r"^switch\s*\(", s)
+    if sw_m:
+        eblk = _extract_balanced_block(s, sw_m.end() - 1, "(", ")")
+        if eblk:
+            sw_expr, after_e = eblk
+            rest = s[after_e:].strip()
+            if rest.startswith("{"):
+                bblk = _extract_balanced_block(rest, 0, "{", "}")
+                if bblk:
+                    sw_body = bblk[0]
+                    sw_var = f"_s{depth}"
+                    br_var = f"_b{depth}"
+                    # Parse `case <val>:` and `default:` sections
+                    sections: list[tuple[list[str] | None, str]] = []
+                    cur_labels: list[str] | None = None
+                    cur_lines: list[str] = []
+                    has_active = False
+                    for raw_line in _split_js_stmts(sw_body):
+                        line = raw_line.strip()
+                        while True:
+                            cm = re.match(r"^case\s+([^:]+):\s*([\s\S]*)$", line)
+                            dm = re.match(r"^default\s*:\s*([\s\S]*)$", line) if not cm else None
+                            if cm:
+                                if has_active and cur_lines:
+                                    sections.append((cur_labels, "\n".join(cur_lines)))
+                                    cur_labels = None
+                                    cur_lines = []
+                                if cur_labels is None:
+                                    cur_labels = []
+                                cur_labels.append(_normalize_expr(cm.group(1), refs))
+                                has_active = True
+                                line = cm.group(2).strip()
+                                continue
+                            if dm:
+                                if has_active and cur_lines:
+                                    sections.append((cur_labels, "\n".join(cur_lines)))
+                                    cur_lines = []
+                                cur_labels = None
+                                has_active = True
+                                line = dm.group(1).strip()
+                                continue
+                            break
+                        if has_active and line and line != "break":
+                            cur_lines.append(line)
+                    if has_active and cur_lines:
+                        sections.append((cur_labels, "\n".join(cur_lines)))
+                    if sections:
+                        out_seq = [f"set {sw_var}={_normalize_expr(sw_expr, refs)}", f"set {br_var}=0"]
+                        branch_id = 0
+                        for labels, sec_body in sections:
+                            sub_stmts = compile_sub_block(sec_body)
+                            if not sub_stmts:
+                                continue
+                            if labels is not None:
+                                branch_id += 1
+                                for lbl in labels:
+                                    out_seq.append(f"if {br_var}==0&&{sw_var}=={lbl} then set {br_var}={branch_id}")
+                                for st in sub_stmts:
+                                    out_seq.append(f"if {br_var}=={branch_id} then {st}")
+                            else:
+                                for st in sub_stmts:
+                                    out_seq.append(f"if {br_var}==0 then {st}")
+                        return ";".join(out_seq)
+
+    # Support `if (cond) { ... } [else if (cond2) { ... }] [else { ... }]`
+    if_m = re.match(r"^if\s*\(", s)
+    if if_m:
+        branches: list[tuple[str | None, str]] = []
+        pos = 0
+        sn = len(s)
+        ok_chain = True
+        while pos < sn:
+            rem = s[pos:].lstrip()
+            pos = sn - len(rem)
+            if not branches:
+                hm = re.match(r"^if\s*\(", s[pos:])
+                if not hm:
+                    ok_chain = False
+                    break
+                cblk = _extract_balanced_block(s, pos + hm.end() - 1, "(", ")")
+                if not cblk:
+                    ok_chain = False
+                    break
+                cond_s, pos = _normalize_expr(cblk[0], refs), cblk[1]
+            else:
+                em = re.match(r"^else\s+if\s*\(", s[pos:])
+                if em:
+                    cblk = _extract_balanced_block(s, pos + em.end() - 1, "(", ")")
+                    if not cblk:
+                        ok_chain = False
+                        break
+                    cond_s, pos = _normalize_expr(cblk[0], refs), cblk[1]
+                else:
+                    el_m = re.match(r"^else\b", s[pos:])
+                    if not el_m:
+                        ok_chain = False
+                        break
+                    cond_s = None
+                    pos += el_m.end()
+            rem = s[pos:].lstrip()
+            pos = sn - len(rem)
+            if pos < sn and s[pos] == "{":
+                bblk = _extract_balanced_block(s, pos, "{", "}")
+                if not bblk:
+                    ok_chain = False
+                    break
+                body_s, pos = bblk[0], bblk[1]
+            else:
+                # Single-statement branch up to `else` or end
+                el_pos = re.search(r"\belse\b", s[pos:])
+                if el_pos:
+                    body_s = s[pos : pos + el_pos.start()].strip()
+                    pos += el_pos.start()
+                else:
+                    body_s = s[pos:].strip()
+                    pos = sn
+            branches.append((cond_s, body_s))
+            if cond_s is None:
+                break
+        if ok_chain and branches:
+            if len(branches) == 1 and branches[0][0] is not None:
+                cond_s, body_s = branches[0]
+                subs = compile_sub_block(body_s)
+                if subs:
+                    return ";".join(f"if {cond_s} then {sub}" for sub in subs)
+            else:
+                br_var = f"_b{depth}"
+                out_seq = [f"set {br_var}=0"]
+                for b_idx, (cond_s, body_s) in enumerate(branches, start=1):
+                    subs = compile_sub_block(body_s)
+                    if cond_s is not None:
+                        if b_idx == 1:
+                            out_seq.append(f"if {cond_s} then set {br_var}=1")
+                        elif "||" in cond_s:
+                            tmp_c = f"_c{depth}"
+                            out_seq.append(f"set {tmp_c}=0")
+                            out_seq.append(f"if {cond_s} then set {tmp_c}=1")
+                            out_seq.append(f"if {br_var}==0&&{tmp_c}==1 then set {br_var}={b_idx}")
+                        else:
+                            out_seq.append(f"if {br_var}==0&&{cond_s} then set {br_var}={b_idx}")
+                        for sub in subs:
+                            out_seq.append(f"if {br_var}=={b_idx} then {sub}")
+                    else:
+                        for sub in subs:
+                            out_seq.append(f"if {br_var}==0 then {sub}")
+                return ";".join(out_seq)
     m = re.match(r'^navigation\.navigate\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"nav:{m.group(1)}"
@@ -1807,9 +1949,9 @@ def _subst_js_expr(expr: str, bindings: dict[str, object], idx_name: str | None,
                 return m.group(0)
 
             out = re.sub(rf"(?<![.\w]){re.escape(name)}\.([A-Za-z_][A-Za-z0-9_]*)\b", _repl_prop, out)
-        # Bare identifier (avoid matching after `.` or before `:` / `=`)
+        # Bare identifier (avoid matching after `.` or before object key `:` / single-`=` assignment, while allowing `==`/`===`)
         lit = _to_js_literal(val)
-        out = re.sub(rf"(?<![.\w]){re.escape(name)}(?!\s*[:=])(?![A-Za-z0-9_])", lambda _m, r=lit: r, out)
+        out = re.sub(rf"(?<![.\w]){re.escape(name)}(?!\s*(?::|=(?!=)))(?![A-Za-z0-9_])", lambda _m, r=lit: r, out)
     return out
 
 
@@ -2039,8 +2181,63 @@ def _subst_loop_vars(
     return "".join(out)
 
 
+def _eval_static_pred(expr: str) -> bool:
+    """Safely evaluate a compile-time JS boolean predicate after loop-variable substitution."""
+    s = _unwrap_parens(expr)
+    if not s:
+        return False
+    # Split top-level `||`
+    for op in ("||", "&&"):
+        pdepth = 0
+        quote: str | None = None
+        i = 0
+        n = len(s)
+        while i < n - 1:
+            c = s[i]
+            if quote:
+                if c == quote and (i == 0 or s[i - 1] != "\\"):
+                    quote = None
+                i += 1
+                continue
+            if c in ('"', "'"):
+                quote = c
+            elif c == "(":
+                pdepth += 1
+            elif c == ")":
+                pdepth = max(0, pdepth - 1)
+            elif pdepth == 0 and s[i : i + 2] == op:
+                lhs = _eval_static_pred(s[:i])
+                rhs = _eval_static_pred(s[i + 2 :])
+                return (lhs or rhs) if op == "||" else (lhs and rhs)
+            i += 1
+    if s.startswith("!") and not s.startswith("!="):
+        return not _eval_static_pred(s[1:])
+    for op in ("===", "!==", "==", "!=", ">=", "<=", ">", "<"):
+        idx = s.find(op)
+        if idx > 0:
+            lv = _parse_js_value(s[:idx])
+            rv = _parse_js_value(s[idx + len(op) :])
+            if op in ("===", "=="):
+                return lv == rv
+            if op in ("!==", "!="):
+                return lv != rv
+            try:
+                if op == ">=":
+                    return lv >= rv
+                if op == "<=":
+                    return lv <= rv
+                if op == ">":
+                    return lv > rv
+                if op == "<":
+                    return lv < rv
+            except TypeError:
+                return False
+    val = _parse_js_value(s)
+    return bool(val)
+
+
 def _resolve_iterable_expr(expr: str, const_arrays: dict[str, list]) -> list | None:
-    """Resolve `ITEMS`, `[...]`, or chained `ITEMS.flatMap(g => g.items)` to a Python list."""
+    """Resolve `ITEMS`, `[...]`, and chained `.flatMap()`, `.filter()`, `.slice()`, `.reverse()` to a Python list."""
     s = _unwrap_parens(expr)
     if s in const_arrays:
         return const_arrays[s]
@@ -2048,41 +2245,85 @@ def _resolve_iterable_expr(expr: str, const_arrays: dict[str, list]) -> list | N
         parsed = _parse_js_value(s)
         if isinstance(parsed, list):
             return parsed
-    # Handle chained `<base>.flatMap(cb)` (e.g., `GROUPS.flatMap(g => g.items)` or `ROWS.flatMap(r => r)`)
-    fm = re.search(r"\.flatMap\s*\(", s)
-    if fm:
-        base_expr = s[: fm.start()].strip()
-        blk = _extract_balanced_block(s, fm.end() - 1, "(", ")")
-        if blk and blk[1] == len(s):
-            base_list = _resolve_iterable_expr(base_expr, const_arrays)
-            cb = _parse_arrow_callback(blk[0])
-            if base_list is not None and cb is not None:
-                kind, names, idx_name, body = cb
-                flat: list = []
-                for idx, val in enumerate(base_list):
-                    bindings: dict[str, object] = {}
-                    if kind == "ident" and names[0] != "_":
-                        bindings[names[0]] = val
-                    elif kind == "destruct" and isinstance(val, dict):
-                        for k in names:
-                            if k in val:
-                                bindings[k] = val[k]
-                    proj = body.strip()
-                    res = None
-                    if proj in bindings:
-                        res = bindings[proj]
-                    elif "." in proj:
-                        root, prop = proj.split(".", 1)
-                        if root in bindings and isinstance(bindings[root], dict) and prop in bindings[root]:
-                            res = bindings[root][prop]
-                    if res is None:
-                        sub = _subst_js_expr(proj, bindings, idx_name, idx)
-                        res = _parse_js_value(sub)
-                    if isinstance(res, list):
-                        flat.extend(res)
-                    elif res is not None:
-                        flat.append(res)
-                return flat
+    # Peel outermost trailing `.method(args)` call from right-to-left so arbitrary chains compose
+    if s.endswith(")"):
+        depth = 0
+        quote: str | None = None
+        open_p = -1
+        for pos in range(len(s) - 1, -1, -1):
+            c = s[pos]
+            if quote:
+                if c == quote and (pos == 0 or s[pos - 1] != "\\"):
+                    quote = None
+                continue
+            if c in ('"', "'", "`"):
+                quote = c
+            elif c == ")":
+                depth += 1
+            elif c == "(":
+                depth -= 1
+                if depth == 0:
+                    open_p = pos
+                    break
+        if open_p > 0:
+            prefix = s[:open_p].rstrip()
+            arg_src = s[open_p + 1 : -1].strip()
+            for method in (".flatMap", ".filter", ".slice", ".reverse"):
+                if prefix.endswith(method):
+                    base_list = _resolve_iterable_expr(prefix[: -len(method)].strip(), const_arrays)
+                    if base_list is None:
+                        return None
+                    if method == ".reverse":
+                        return list(reversed(base_list))
+                    if method == ".slice":
+                        sargs = _split_top_level_commas(arg_src) if arg_src else []
+                        start = int(sargs[0]) if len(sargs) >= 1 and re.fullmatch(r"-?\d+", sargs[0]) else None
+                        end = int(sargs[1]) if len(sargs) >= 2 and re.fullmatch(r"-?\d+", sargs[1]) else None
+                        return base_list[start:end]
+                    cb = _parse_arrow_callback(arg_src)
+                    if cb is None:
+                        return None
+                    kind, names, idx_name, body = cb
+                    if method == ".filter":
+                        kept: list = []
+                        for idx, val in enumerate(base_list):
+                            bindings: dict[str, object] = {}
+                            if kind == "ident" and names[0] != "_":
+                                bindings[names[0]] = val
+                            elif kind == "destruct" and isinstance(val, dict):
+                                for k in names:
+                                    if k in val:
+                                        bindings[k] = val[k]
+                            sub_pred = _subst_js_expr(body, bindings, idx_name, idx)
+                            if _eval_static_pred(sub_pred):
+                                kept.append(val)
+                        return kept
+                    # `.flatMap(cb)`
+                    flat: list = []
+                    for idx, val in enumerate(base_list):
+                        bindings = {}
+                        if kind == "ident" and names[0] != "_":
+                            bindings[names[0]] = val
+                        elif kind == "destruct" and isinstance(val, dict):
+                            for k in names:
+                                if k in val:
+                                    bindings[k] = val[k]
+                        proj = body.strip()
+                        res = None
+                        if proj in bindings:
+                            res = bindings[proj]
+                        elif "." in proj:
+                            root, prop = proj.split(".", 1)
+                            if root in bindings and isinstance(bindings[root], dict) and prop in bindings[root]:
+                                res = bindings[root][prop]
+                        if res is None:
+                            sub = _subst_js_expr(proj, bindings, idx_name, idx)
+                            res = _parse_js_value(sub)
+                        if isinstance(res, list):
+                            flat.extend(res)
+                        elif res is not None:
+                            flat.append(res)
+                    return flat
     return None
 
 
@@ -3268,6 +3509,78 @@ export default function FnLoopApp() {
         print("Output:\n" + fnout, file=sys.stderr)
         return 1
 
+    flow_pipe_sample = """
+import { useState, SafeAreaView, View, Text, TouchableOpacity, NativeModules } from "@esp32-os/react-native";
+
+const ITEMS = [
+  { id: 1, name: "Low", freq: 523, active: true },
+  { id: 2, name: "Mid", freq: 659, active: false },
+  { id: 3, name: "High", freq: 784, active: true },
+  { id: 4, name: "Top", freq: 1046, active: true },
+];
+
+export default function FlowPipeApp() {
+  const [mode, setMode] = useState(0);
+  const [out, setOut] = useState(0);
+
+  function classify() {
+    if (mode === 0) {
+      setMode(1);
+      setOut(10);
+    } else if (mode === 1) {
+      setMode(2);
+      setOut(20);
+    } else {
+      setMode(0);
+      setOut(30);
+    }
+  }
+
+  function runSwitch() {
+    switch (mode) {
+      case 0:
+      case 1:
+        setOut(100);
+        break;
+      case 2:
+        setOut(200);
+        break;
+      default:
+        setOut(0);
+        break;
+    }
+  }
+
+  return (
+    <SafeAreaView title="FlowPipe" icon="gear">
+      <View>
+        {ITEMS.filter((x) => x.active && x.freq >= 600).slice(0, 2).reverse().map((x) => (
+          <Text key={x.id}>{x.name}:{x.freq}</Text>
+        ))}
+        <TouchableOpacity variant="primary" onPress={classify}><Text>IfElse</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={runSwitch}><Text>Switch</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => { ITEMS.filter(({ active }) => active).slice(0, 2).forEach((x) => NativeModules.Audio.beep(x.freq, 90)); }}>
+          <Text>PipeForEach</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    fpout = compile_tsx_to_eapp(flow_pipe_sample)
+    flow_pipe_expected = [
+        "TEXT|Top:1046|1",
+        "TEXT|High:784|1",
+        "ON|ev1|set _b0=0;if mode==0 then set _b0=1;if _b0==1 then set mode=1;if _b0==1 then set out=10;if _b0==0&&mode==1 then set _b0=2;if _b0==2 then set mode=2;if _b0==2 then set out=20;if _b0==0 then set mode=0;if _b0==0 then set out=30",
+        "ON|ev2|set _s0=mode;set _b0=0;if _b0==0&&_s0==0 then set _b0=1;if _b0==0&&_s0==1 then set _b0=1;if _b0==1 then set out=100;if _b0==0&&_s0==2 then set _b0=2;if _b0==2 then set out=200;if _b0==0 then set out=0",
+        "ON|ev3|beep:523:90;beep:784:90",
+    ]
+    fpfailed = [s for s in flow_pipe_expected if s not in fpout]
+    if fpfailed or "Mid:659" in fpout or "Low:523" in fpout:
+        print("FLOW/PIPELINE TEST FAILED. Missing:", fpfailed, file=sys.stderr)
+        print("Output:\n" + fpout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
@@ -3277,6 +3590,7 @@ export default function FnLoopApp() {
         ("valid_fetch_dt", len(validate_eapp_text("fetch_dt", fout)) == 0),
         ("valid_loops", len(validate_eapp_text("loops", lout)) == 0),
         ("valid_fn_loops", len(validate_eapp_text("fn_loops", fnout)) == 0),
+        ("valid_flow_pipe", len(validate_eapp_text("flow_pipe", fpout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -3292,7 +3606,7 @@ export default function FnLoopApp() {
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

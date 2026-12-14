@@ -49,6 +49,13 @@ pub const BOARD: Board = Board {
         address: 0x5D,
         reset: Some(38),
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "P4", label: "GPIO17", gpio: 17, kind: "UART/GPIO" },
+        super::ExpansionPin { port: "P4", label: "GPIO18", gpio: 18, kind: "UART/GPIO" },
+        super::ExpansionPin { port: "P4", label: "GPIO11", gpio: 11, kind: "GPIO/SPI" },
+        super::ExpansionPin { port: "P4", label: "GPIO12", gpio: 12, kind: "GPIO/SPI" },
+        super::ExpansionPin { port: "P4", label: "GPIO13", gpio: 13, kind: "GPIO/SPI" },
+    ],
     notes: "4.3\" 800x480 16-bit RGB LCD (LCD_CAM, ST7262); GT911 touch (I2C GPIO19/20, reset GPIO38); 8MB Octal PSRAM",
 };
 

@@ -262,6 +262,19 @@ pub enum LedKind {
     Mono(u8),
 }
 
+/// An exposed user/expansion GPIO pin on a board header or port.
+#[derive(Clone, Copy)]
+pub struct ExpansionPin {
+    /// Physical connector/header name (e.g. `"J1"`, `"Grove"`, `"Pmod"`, `"Header"`).
+    pub port: &'static str,
+    /// Silkscreen or logical pin label (e.g. `"GPIO2"`, `"D0"`, `"IO4"`).
+    pub label: &'static str,
+    /// SoC GPIO number.
+    pub gpio: u8,
+    /// Function/capability hint (e.g. `"GPIO"`, `"GPIO/ADC"`, `"I2C/GPIO"`).
+    pub kind: &'static str,
+}
+
 /// Static description of a supported board.
 pub struct Board {
     /// Human-readable board name.
@@ -299,6 +312,8 @@ pub struct Board {
     #[cfg(feature = "chip-esp32p4")]
     /// Onboard ESP32-C6 SDIO coprocessor, if the board has one.
     pub c6: Option<C6Profile>,
+    /// Safe user-accessible expansion header / port GPIO pins for `GpioService`.
+    pub expansion_pins: &'static [ExpansionPin],
     /// Free-form notes shown by the `board` shell command.
     pub notes: &'static str,
 }

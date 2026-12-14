@@ -41,6 +41,19 @@ pub const BOARD: Board = Board {
         d3: 17,
         reset: 54,
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "Header", label: "GPIO2", gpio: 2, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO3", gpio: 3, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO4", gpio: 4, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO5", gpio: 5, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO6", gpio: 6, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO20", gpio: 20, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO21", gpio: 21, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO22", gpio: 22, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO23", gpio: 23, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO32", gpio: 32, kind: "GPIO" },
+        super::ExpansionPin { port: "Header", label: "GPIO33", gpio: 33, kind: "GPIO" },
+    ],
     notes: "ESP32-P4-NANO; I2C0 (GPIO7/8); ES8311 audio (PA GPIO53); PCF85063 RTC (0x51); ESP32-C6 SDIO; BOOT GPIO35",
 };
 

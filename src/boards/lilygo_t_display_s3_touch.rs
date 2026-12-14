@@ -30,6 +30,16 @@ pub const BOARD: Board = Board {
         address: drivers::touch_cst816::DEFAULT_ADDR,
         reset: None,
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "Header", label: "GPIO1", gpio: 1, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO2", gpio: 2, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO3", gpio: 3, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO10", gpio: 10, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO11", gpio: 11, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO12", gpio: 12, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Header", label: "GPIO13", gpio: 13, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Qwiic", label: "GPIO16", gpio: 16, kind: "GPIO" },
+    ],
     notes: "ESP32-S3R8; 1.9\" 320x170 ST7789V 8-bit i80 LCD (PWR=GPIO15, BL=GPIO38); CST816S touch (GPIO18/17, RST=21); Wi-Fi + BLE + USB-JTAG",
 };
 

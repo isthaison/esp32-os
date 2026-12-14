@@ -2,13 +2,18 @@ STATE|relayA=0
 STATE|relayB=0
 STATE|relayC=0
 STATE|relayD=0
+STATE|sel_pin="Tap a pin"
 MEMO|active=relayA+relayB+relayC+relayD
 ICON|control
-H|Smart Home|{active}/4 · LED {led_state}
+SCR|main|Smart Home|
 COL|8|1|0
+ROW|8|0|42|0|10|card|14|nav:ports
+TEXT|Board GPIO & Ports ({gpio_summary})|1|accent||1
+TEXT|Open >|1|muted|right|0|140
+END
 ROW|8|0|42|0|10|card|14
 TEXT|Onboard RGB LED|1|accent||1
-TEXT|{led_state}|1|muted|right|0|170
+TEXT|{led_state}|1|muted|right|0|140
 END
 ROW|6|0|40
 BTN|Warm|led:preset:warm|secondary|1
@@ -29,6 +34,23 @@ BTN|Night|ev2|secondary|1
 BTN|All Off|ev3|danger|1
 END
 END
+ENDSCR
+SCR|ports|Board GPIO & Ports|
+COL|8|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|{board} · {gpio_summary}|1|accent||1
+TEXT|{sel_pin}|1|muted|right|0|140
+END
+L|gpio_pins|sel_pin|1
+ROW|6|0|40
+BTN|Toggle|gpio:toggle:sel_pin|primary|1
+BTN|High|gpio:high:sel_pin|secondary|1
+BTN|Low|gpio:low:sel_pin|secondary|1
+BTN|Read In|gpio:read:sel_pin|secondary|1
+BTN|All Low|gpio:all_off|danger|1
+END
+END
+ENDSCR
 ON|ev1|set relayA=1;set relayB=1;set relayC=1;set relayD=1;led:preset:warm;toast:All loads ON
 ON|ev2|set relayA=0;set relayB=0;set relayC=1;set relayD=1;led:preset:purple;toast:Night scene active
-ON|ev3|set relayA=0;set relayB=0;set relayC=0;set relayD=0;led:off;toast:All loads OFF
+ON|ev3|set relayA=0;set relayB=0;set relayC=0;set relayD=0;led:off;gpio:all_off;toast:All loads OFF

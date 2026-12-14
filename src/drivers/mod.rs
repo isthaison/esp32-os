@@ -76,6 +76,7 @@ pub use io::button;
 #[cfg(feature = "drv-ch422g")]
 pub use io::ch422g;
 pub use io::console;
+pub use io::gpio_ports;
 pub use io::led;
 pub use io::power;
 pub use io::rtc_pcf85063;

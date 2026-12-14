@@ -66,6 +66,14 @@ pub const BOARD: Board = Board {
         din: 16,
         pa_ctrl: Some(PA_CTRL),
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "Pmod", label: "GPIO10", gpio: 10, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Pmod", label: "GPIO11", gpio: 11, kind: "GPIO/SPI" },
+        super::ExpansionPin { port: "Pmod", label: "GPIO12", gpio: 12, kind: "GPIO/SPI" },
+        super::ExpansionPin { port: "Pmod", label: "GPIO13", gpio: 13, kind: "GPIO/SPI" },
+        super::ExpansionPin { port: "Pmod", label: "GPIO14", gpio: 14, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "Pmod", label: "GPIO21", gpio: 21, kind: "GPIO" },
+    ],
     notes: "2.4\" 320x240 ILI9342C/ST7789 SPI LCD (SCLK7/MOSI6/CS5/DC4/RST48/BL47); GT911 touch (I2C8/18, INT3); ES8311 speaker + ES7210 mics; 8MB Octal PSRAM; Wi-Fi + BLE",
 };
 

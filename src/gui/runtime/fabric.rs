@@ -1983,6 +1983,7 @@ fn list_item_count(source: &str) -> usize {
         "services" => crate::kernel::service::list().iter().flatten().count(),
         "dmesg" => crate::kernel::dmesg::recent_lines(32).len(),
         "notifs" => crate::services::notify::snapshot().1,
+        "gpio_pins" => crate::drivers::gpio_ports::list().len(),
         _ => 0,
     }
 }
@@ -2320,6 +2321,39 @@ fn draw_dynamic_list(
                 );
             }
         }
+        "gpio_pins" => {
+            use crate::drivers::gpio_ports::{self, PinMode};
+            let pins = gpio_ports::list();
+            if pins.is_empty() {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No expansion pins on board", 1, theme::text_dim());
+                return;
+            }
+            for (i, p) in pins.iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
+                let mut left = FmtBuf::<48>::new();
+                let _ = write!(left, "{} · {} ({})", p.port, p.label, p.kind);
+                let (right, col) = match gpio_ports::state(p.gpio) {
+                    Some(st) if st.mode == PinMode::Output && st.high => ("OUT HIGH", theme::GREEN),
+                    Some(st) if st.mode == PinMode::Output => ("OUT LOW", theme::AMBER),
+                    Some(st) if st.mode == PinMode::Input && st.high => ("IN HIGH", theme::BLUE),
+                    Some(st) if st.mode == PinMode::Input => ("IN LOW", theme::text_dim()),
+                    _ => ("IDLE", theme::text_dim()),
+                };
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(left.as_str(), max_ch),
+                    right,
+                    col,
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
         _ => {}
     }
 
@@ -2457,6 +2491,16 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
                     app_vm::set_str(target_key, msg.as_str());
                 }
                 show_toast(truncate(msg.as_str(), 32));
+                mark_dirty();
+            }
+        }
+        "gpio_pins" => {
+            let pins = crate::drivers::gpio_ports::list();
+            if let Some(p) = pins.get(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, p.label);
+                }
+                show_toast(p.label);
                 mark_dirty();
             }
         }

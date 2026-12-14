@@ -43,6 +43,11 @@ pub const BOARD: Board = Board {
         address: 0x5D,
         reset: None,
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "GPIO_D", label: "GPIO38", gpio: 38, kind: "GPIO" },
+        super::ExpansionPin { port: "UART1", label: "GPIO17", gpio: 17, kind: "UART/GPIO" },
+        super::ExpansionPin { port: "UART1", label: "GPIO18", gpio: 18, kind: "UART/GPIO" },
+    ],
     notes: "7\" 800x480 RGB LCD (LCD_CAM, BL GPIO2); GT911 touch (GPIO19/20); Wi-Fi + BLE",
 };
 

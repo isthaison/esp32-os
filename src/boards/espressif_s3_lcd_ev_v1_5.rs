@@ -59,6 +59,11 @@ pub const BOARD: Board = Board {
         din: 15,
         pa_ctrl: None, // Controlled via TCA9554 IO0
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "Header", label: "GPIO4", gpio: 4, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "USB/IO", label: "GPIO19", gpio: 19, kind: "GPIO" },
+        super::ExpansionPin { port: "USB/IO", label: "GPIO20", gpio: 20, kind: "GPIO" },
+    ],
     notes: "N16R16V; RGB LCD (LCD_CAM); TCA9554 + FT5x06/GT1151 touch (GPIO47/48); ES8311 audio; 16MB Octal PSRAM",
 };
 

@@ -17,6 +17,16 @@ pub const BOARD: Board = Board {
     spi_display: None,
     rgb_display: None,
     touch: None,
+    expansion_pins: &[
+        super::ExpansionPin { port: "J1", label: "GPIO4", gpio: 4, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO5", gpio: 5, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO6", gpio: 6, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO7", gpio: 7, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J3", label: "GPIO15", gpio: 15, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J3", label: "GPIO16", gpio: 16, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J3", label: "GPIO17", gpio: 17, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J3", label: "GPIO18", gpio: 18, kind: "GPIO/ADC" },
+    ],
     notes: "N16R8 module; BOOT button on GPIO0, RGB LED on GPIO48",
 };
 

@@ -2,6 +2,7 @@
 
 pub mod button;
 pub mod console;
+pub mod gpio_ports;
 pub mod led;
 pub mod power;
 pub mod rtc_pcf85063;

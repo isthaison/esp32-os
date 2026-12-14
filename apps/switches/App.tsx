@@ -1,15 +1,18 @@
 import {
   useState,
   useMemo,
-  SafeAreaView,
+  Navigator,
+  Screen,
   ScrollView,
   View,
   Text,
   TouchableOpacity,
   Switch,
+  List,
   ProgressBar,
   StyleSheet,
   NativeModules,
+  navigation,
   Alert,
 } from "@esp32-os/react-native";
 
@@ -27,75 +30,110 @@ export default function SwitchesApp() {
   const [relayB, setRelayB] = useState(0);
   const [relayC, setRelayC] = useState(0);
   const [relayD, setRelayD] = useState(0);
+  const [sel_pin, setSelPin] = useState("Tap a pin");
 
   const active = useMemo(() => relayA + relayB + relayC + relayD, [relayA, relayB, relayC, relayD]);
 
   return (
-    <SafeAreaView title="Smart Home" subtitle="{active}/4 · LED {led_state}" icon="control">
-      <ScrollView style={styles.col}>
-        <View style={styles.ledCard}>
-          <Text style={styles.ledTitle}>Onboard RGB LED</Text>
-          <Text style={styles.ledVal}>{led_state}</Text>
-        </View>
-        <View style={styles.actions}>
-          {LED_PRESETS.map((p) => (
+    <Navigator initial="main" icon="control">
+      <Screen name="main" title="Smart Home">
+        <ScrollView style={styles.col}>
+          <TouchableOpacity style={styles.ledCard} onPress={() => navigation.navigate("ports")}>
+            <Text style={styles.ledTitle}>Board GPIO &amp; Ports ({gpio_summary})</Text>
+            <Text style={styles.ledVal}>Open &gt;</Text>
+          </TouchableOpacity>
+          <View style={styles.ledCard}>
+            <Text style={styles.ledTitle}>Onboard RGB LED</Text>
+            <Text style={styles.ledVal}>{led_state}</Text>
+          </View>
+          <View style={styles.actions}>
+            {LED_PRESETS.map((p) => (
+              <TouchableOpacity
+                key={p.id}
+                variant="secondary"
+                onPress={() => NativeModules.Led.setPreset(p.id)}
+              >
+                <Text>{p.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <ProgressBar label="Active Loads" state="active" max={4} />
+          <Switch label="Living Room Light (Ch 1)" state="relayA" value={relayA} />
+          <Switch label="Desk Fan (Ch 2)" state="relayB" value={relayB} />
+          <Switch label="Air Purifier (Ch 3)" state="relayC" value={relayC} />
+          <Switch label="Night Lamp (Ch 4)" state="relayD" value={relayD} />
+          <View style={styles.actions}>
             <TouchableOpacity
-              key={p.id}
-              variant="secondary"
-              onPress={() => NativeModules.Led.setPreset(p.id)}
+              variant="primary"
+              onPress={() => {
+                setRelayA(1);
+                setRelayB(1);
+                setRelayC(1);
+                setRelayD(1);
+                NativeModules.Led.setPreset("warm");
+                Alert.alert("All loads ON");
+              }}
             >
-              <Text>{p.label}</Text>
+              <Text>All On</Text>
             </TouchableOpacity>
-          ))}
+            <TouchableOpacity
+              variant="secondary"
+              onPress={() => {
+                setRelayA(0);
+                setRelayB(0);
+                setRelayC(1);
+                setRelayD(1);
+                NativeModules.Led.setPreset("purple");
+                Alert.alert("Night scene active");
+              }}
+            >
+              <Text>Night</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              variant="danger"
+              onPress={() => {
+                setRelayA(0);
+                setRelayB(0);
+                setRelayC(0);
+                setRelayD(0);
+                NativeModules.Led.off();
+                NativeModules.Gpio.allOff();
+                Alert.alert("All loads OFF");
+              }}
+            >
+              <Text>All Off</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </Screen>
+
+      <Screen name="ports" title="Board GPIO & Ports">
+        <View style={styles.col}>
+          <View style={styles.ledCard}>
+            <Text style={styles.ledTitle}>{board} · {gpio_summary}</Text>
+            <Text style={styles.ledVal}>{sel_pin}</Text>
+          </View>
+          <List source="gpio_pins" onSelect="sel_pin" flex={1} />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Gpio.toggle("sel_pin")}>
+              <Text>Toggle</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.high("sel_pin")}>
+              <Text>High</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.low("sel_pin")}>
+              <Text>Low</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.read("sel_pin")}>
+              <Text>Read In</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="danger" onPress={() => NativeModules.Gpio.allOff()}>
+              <Text>All Low</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-        <ProgressBar label="Active Loads" state="active" max={4} />
-        <Switch label="Living Room Light (Ch 1)" state="relayA" value={relayA} />
-        <Switch label="Desk Fan (Ch 2)" state="relayB" value={relayB} />
-        <Switch label="Air Purifier (Ch 3)" state="relayC" value={relayC} />
-        <Switch label="Night Lamp (Ch 4)" state="relayD" value={relayD} />
-        <View style={styles.actions}>
-          <TouchableOpacity
-            variant="primary"
-            onPress={() => {
-              setRelayA(1);
-              setRelayB(1);
-              setRelayC(1);
-              setRelayD(1);
-              NativeModules.Led.setPreset("warm");
-              Alert.alert("All loads ON");
-            }}
-          >
-            <Text>All On</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            variant="secondary"
-            onPress={() => {
-              setRelayA(0);
-              setRelayB(0);
-              setRelayC(1);
-              setRelayD(1);
-              NativeModules.Led.setPreset("purple");
-              Alert.alert("Night scene active");
-            }}
-          >
-            <Text>Night</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            variant="danger"
-            onPress={() => {
-              setRelayA(0);
-              setRelayB(0);
-              setRelayC(0);
-              setRelayD(0);
-              NativeModules.Led.off();
-              Alert.alert("All loads OFF");
-            }}
-          >
-            <Text>All Off</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+      </Screen>
+    </Navigator>
   );
 }
 
@@ -103,6 +141,6 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   ledCard: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
   ledTitle: { flex: 1, color: "accent" },
-  ledVal: { color: "muted", textAlign: "right", width: 170 },
+  ledVal: { color: "muted", textAlign: "right", width: 140 },
   actions: { flexDirection: "row", gap: 6, height: 40 },
 });

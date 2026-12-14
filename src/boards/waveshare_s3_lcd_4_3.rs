@@ -40,6 +40,11 @@ pub const BOARD: Board = Board {
         address: 0x5D,
         reset: None,
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "Sensor", label: "GPIO6", gpio: 6, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "CAN/IO", label: "GPIO15", gpio: 15, kind: "GPIO/CAN" },
+        super::ExpansionPin { port: "CAN/IO", label: "GPIO16", gpio: 16, kind: "GPIO/CAN" },
+    ],
     notes: "4.3\" 800x480 16-bit RGB LCD (LCD_CAM); CH422G I2C expander + GT911 touch (GPIO8/9); 8MB Octal PSRAM",
 };
 

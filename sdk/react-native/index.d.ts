@@ -129,6 +129,13 @@ export declare const NativeModules: {
     setRgb(r: number, g: number, b: number): void;
     setPreset(preset: "warm" | "cool" | "red" | "green" | "blue" | "purple" | "off"): void;
   };
+  Gpio: {
+    high(pinOrStateKey: string | number): void;
+    low(pinOrStateKey: string | number): void;
+    toggle(pinOrStateKey: string | number): void;
+    read(pinOrStateKey: string | number): void;
+    allOff(): void;
+  };
   Locale: {
     setLang(lang: "en" | "vi" | "zh"): void;
     tzUp(): void;
@@ -326,7 +333,8 @@ export type ListSource =
   | "tasks"
   | "services"
   | "dmesg"
-  | "notifs";
+  | "notifs"
+  | "gpio_pins";
 
 export declare function List(props: {
   key?: string | number;
@@ -357,6 +365,8 @@ declare global {
   const accent: string;
   const brightness: string;
   const led_state: string;
+  const gpio_count: string;
+  const gpio_summary: string;
   const fs_files: string;
   const fs_free: string;
   const int_storage: string;

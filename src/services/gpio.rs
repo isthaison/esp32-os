@@ -1,0 +1,115 @@
+//! Board expansion ports & GPIO OS service (`gpio:*`, `{gpio_count}`, `{gpio_summary}`).
+
+use core::fmt::Write;
+
+use crate::drivers::gpio_ports;
+use crate::kernel::app_vm;
+
+use super::OsService;
+
+pub struct GpioService;
+
+/// Parse a GPIO number from a literal (`"4"`, `"GPIO4"`, `"#4"`) or an `app_vm` state key.
+fn resolve_gpio(arg: &str) -> Option<u8> {
+    let mut buf = [0u8; app_vm::MAX_STR_LEN];
+    let raw = match app_vm::read_str(arg.trim(), &mut buf) {
+        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        None => arg.trim(),
+    };
+    // Accept formats like "4", "#4", "GPIO4", "J1 GPIO4", "IO4".
+    for token in raw.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let digits = token
+            .trim_start_matches("GPIO")
+            .trim_start_matches("gpio")
+            .trim_start_matches("IO")
+            .trim_start_matches("io");
+        if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = digits.parse::<u8>() {
+                if gpio_ports::state(n).is_some() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+impl OsService for GpioService {
+    fn name(&self) -> &'static str {
+        "gpio"
+    }
+
+    fn kind(&self) -> &'static str {
+        "hardware"
+    }
+
+    fn detail(&self) -> &'static str {
+        "Board expansion GPIO & ports"
+    }
+
+    fn is_available(&self) -> bool {
+        !gpio_ports::list().is_empty()
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
+        match tag {
+            "gpio_count" => {
+                let (total, _) = gpio_ports::summary();
+                let _ = write!(out, "{} pins", total);
+                true
+            }
+            "gpio_summary" => {
+                let (total, high) = gpio_ports::summary();
+                let _ = write!(out, "{} pins ({} HIGH)", total, high);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn call(&self, cmd: &str) -> Option<&'static str> {
+        if cmd == "all_off" {
+            gpio_ports::all_off();
+            return Some("All expansion GPIOs LOW");
+        }
+        if let Some(arg) = cmd.strip_prefix("high:") {
+            let Some(pin) = resolve_gpio(arg) else {
+                return Some("Select an expansion pin");
+            };
+            return match gpio_ports::write(pin, true) {
+                Ok(_) => Some("GPIO set HIGH"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("low:") {
+            let Some(pin) = resolve_gpio(arg) else {
+                return Some("Select an expansion pin");
+            };
+            return match gpio_ports::write(pin, false) {
+                Ok(_) => Some("GPIO set LOW"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("toggle:") {
+            let Some(pin) = resolve_gpio(arg) else {
+                return Some("Select an expansion pin");
+            };
+            return match gpio_ports::toggle(pin) {
+                Ok(true) => Some("GPIO -> HIGH"),
+                Ok(false) => Some("GPIO -> LOW"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("read:") {
+            let Some(pin) = resolve_gpio(arg) else {
+                return Some("Select an expansion pin");
+            };
+            return match gpio_ports::read(pin) {
+                Ok(true) => Some("Input = HIGH (1)"),
+                Ok(false) => Some("Input = LOW (0)"),
+                Err(e) => Some(e),
+            };
+        }
+        None
+    }
+}

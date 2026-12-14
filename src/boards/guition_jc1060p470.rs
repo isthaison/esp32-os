@@ -67,6 +67,18 @@ pub const BOARD: Board = Board {
         d3: 17,
         reset: 54,
     }),
+    expansion_pins: &[
+        super::ExpansionPin { port: "J1", label: "GPIO2", gpio: 2, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO3", gpio: 3, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO4", gpio: 4, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO5", gpio: 5, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO6", gpio: 6, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO21", gpio: 21, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO22", gpio: 22, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO23", gpio: 23, kind: "GPIO/ADC" },
+        super::ExpansionPin { port: "J1", label: "GPIO32", gpio: 32, kind: "GPIO" },
+        super::ExpansionPin { port: "J1", label: "GPIO33", gpio: 33, kind: "GPIO" },
+    ],
     notes: "7\" 1024x600 JD9165BA MIPI-DSI; GT911 touch (I2C GPIO7/8); ES8311 audio (PA GPIO20); ESP32-C6 over SDIO; BOOT GPIO35",
 };
 

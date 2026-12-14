@@ -204,6 +204,7 @@ fn execute(line: &str) {
         "notify" => cmd_notify(args),
         "lock" => cmd_lock(args),
         "alarm" => cmd_alarm(args),
+        "gpio" => cmd_gpio(args),
         "remote" => cmd_remote(args),
         "lang" => cmd_lang(args),
         "ble" | "bt" => cmd_ble(args),
@@ -242,6 +243,7 @@ fn cmd_help() {
          \x20 notify <subcmd>   alerts: list|push <title> <body>|dnd [on|off]|clear\r\n\
          \x20 lock [subcmd]     lock screen: now|unlock|boot [on|off]|autolock <secs>\r\n\
          \x20 alarm [subcmd]    daily alarm: status|set <h> <m>|on|off|snooze|dismiss|test\r\n\
+         \x20 gpio [subcmd]     expansion ports: list|high <n>|low <n>|toggle <n>|read <n>|off\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -1815,6 +1817,80 @@ fn cmd_alarm(args: &[&str]) {
         }
         _ => console::print_fmt(format_args!(
             "usage: alarm status | set <h> <m> | on | off | snooze [m] | dismiss | test | msg [<text>|clear]\r\n"
+        )),
+    }
+}
+
+fn cmd_gpio(args: &[&str]) {
+    use crate::drivers::gpio_ports::{self, PinMode};
+    match args.get(1).copied().unwrap_or("list") {
+        "list" | "ls" | "status" => {
+            let pins = gpio_ports::list();
+            console::print_fmt(format_args!(
+                "gpio: {} expansion pins on {}\r\n",
+                pins.len(),
+                crate::board::BOARD.short_name
+            ));
+            for p in pins {
+                let st = match gpio_ports::state(p.gpio) {
+                    Some(s) if s.mode == PinMode::Output && s.high => "OUT HIGH",
+                    Some(s) if s.mode == PinMode::Output => "OUT LOW",
+                    Some(s) if s.mode == PinMode::Input && s.high => "IN HIGH",
+                    Some(s) if s.mode == PinMode::Input => "IN LOW",
+                    _ => "IDLE",
+                };
+                console::print_fmt(format_args!(
+                    "  {:8} {:7} GPIO{:<2}  {:10}  {}\r\n",
+                    p.port, p.label, p.gpio, p.kind, st
+                ));
+            }
+        }
+        "high" | "on" | "1" => {
+            if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                match gpio_ports::write(pin, true) {
+                    Ok(_) => console::print_fmt(format_args!("gpio: GPIO{} -> HIGH\r\n", pin)),
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio high <gpio>\r\n"));
+            }
+        }
+        "low" | "off_pin" | "0" => {
+            if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                match gpio_ports::write(pin, false) {
+                    Ok(_) => console::print_fmt(format_args!("gpio: GPIO{} -> LOW\r\n", pin)),
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio low <gpio>\r\n"));
+            }
+        }
+        "toggle" => {
+            if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                match gpio_ports::toggle(pin) {
+                    Ok(h) => console::print_fmt(format_args!("gpio: GPIO{} -> {}\r\n", pin, if h { "HIGH" } else { "LOW" })),
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio toggle <gpio>\r\n"));
+            }
+        }
+        "read" | "in" => {
+            if let Some(pin) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                match gpio_ports::read(pin) {
+                    Ok(h) => console::print_fmt(format_args!("gpio: GPIO{} input = {} ({})\r\n", pin, if h { 1 } else { 0 }, if h { "HIGH" } else { "LOW" })),
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio read <gpio>\r\n"));
+            }
+        }
+        "off" | "all_off" => {
+            gpio_ports::all_off();
+            console::print_fmt(format_args!("gpio: all expansion outputs LOW\r\n"));
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: gpio list | high <n> | low <n> | toggle <n> | read <n> | off\r\n"
         )),
     }
 }

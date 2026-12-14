@@ -37,8 +37,8 @@ VALID_OPCODES = {
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
-VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs"}
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
+VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -915,6 +915,10 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Led\.setPreset\(\s*["\'](warm|cool|red|green|blue|purple|off)["\']\s*\)$', s)
     if m:
         return f"led:preset:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Gpio\.(high|low|toggle|read)\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*\)$', s)
+    if m:
+        arg = m.group(2) if m.group(2) is not None else m.group(3)
+        return f"gpio:{m.group(1)}:{arg}"
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
@@ -1018,6 +1022,7 @@ def _compile_js_stmt(
         "NativeModules.Led.on()": "led:on",
         "NativeModules.Led.off()": "led:off",
         "NativeModules.Led.toggle()": "led:toggle",
+        "NativeModules.Gpio.allOff()": "gpio:all_off",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",
@@ -3788,6 +3793,10 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Led.toggle()}><Text>LedTog</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Led.setPreset("warm")}><Text>LedWarm</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Led.setRgb(10, 20, 30)}><Text>LedRgb</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.toggle("msg")}><Text>GpioTog</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.high(4)}><Text>GpioHi</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.read("msg")}><Text>GpioRd</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.allOff()}><Text>GpioOff</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3800,6 +3809,10 @@ export default function FlowPipeApp() {
         "BTN|LedTog|led:toggle|primary|1",
         "BTN|LedWarm|led:preset:warm|primary|1",
         "BTN|LedRgb|led:rgb:10:20:30|primary|1",
+        "BTN|GpioTog|gpio:toggle:msg|primary|1",
+        "BTN|GpioHi|gpio:high:4|primary|1",
+        "BTN|GpioRd|gpio:read:msg|primary|1",
+        "BTN|GpioOff|gpio:all_off|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

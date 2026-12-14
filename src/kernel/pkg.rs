@@ -281,9 +281,40 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Mount the package store at boot.
+/// Mount the package store at boot and load saved repo URL (if any).
 pub fn init() {
     PKG.with(|st| ensure_mounted(st));
+    load_repo_from_flash();
+}
+
+fn load_repo_from_flash() {
+    let mut buf = [0u8; 96];
+    let Ok(len) = super::storage::read(".repo", &mut buf) else {
+        return;
+    };
+    let Ok(text) = core::str::from_utf8(&buf[..len]) else {
+        return;
+    };
+    let mut parts = text.trim().split('|');
+    if let (Some(host), Some(port_s), Some(base)) = (parts.next(), parts.next(), parts.next()) {
+        if let Ok(port) = port_s.parse::<u16>() {
+            set_repo_inner(host, port, base);
+        }
+    }
+}
+
+fn set_repo_inner(host: &str, port: u16, base: &str) {
+    PKG.with(|st| {
+        let hlen = host.len().min(48);
+        st.repo.host = [0; 48];
+        st.repo.host[..hlen].copy_from_slice(&host.as_bytes()[..hlen]);
+        st.repo.host_len = hlen;
+        st.repo.port = port;
+        let blen = base.len().min(32);
+        st.repo.base = [0; 32];
+        st.repo.base[..blen].copy_from_slice(&base.as_bytes()[..blen]);
+        st.repo.base_len = blen;
+    });
 }
 
 /// Number of installed packages in Flash `/apps`.
@@ -316,19 +347,13 @@ pub fn list() -> [Option<PkgEntry>; MAX_PACKAGES] {
     })
 }
 
-/// Configure the HTTP App Repository (`pkg repo <host> <port> [base_path]`).
+/// Configure the HTTP App Repository (`pkg repo <host> <port> [base_path]`) and persist to Flash.
 pub fn set_repo(host: &str, port: u16, base: &str) {
-    PKG.with(|st| {
-        let hlen = host.len().min(48);
-        st.repo.host = [0; 48];
-        st.repo.host[..hlen].copy_from_slice(&host.as_bytes()[..hlen]);
-        st.repo.host_len = hlen;
-        st.repo.port = port;
-        let blen = base.len().min(32);
-        st.repo.base = [0; 32];
-        st.repo.base[..blen].copy_from_slice(&base.as_bytes()[..blen]);
-        st.repo.base_len = blen;
-    });
+    set_repo_inner(host, port, base);
+    let mut line = String::new();
+    use core::fmt::Write;
+    let _ = write!(line, "{}|{}|{}", host, port, base);
+    let _ = super::storage::write(".repo", line.as_bytes());
 }
 
 /// Return current repository `(host, port, base_path)`.

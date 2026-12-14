@@ -255,6 +255,9 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     if components::hit_rect(x, y, tab_rect, 4) {
         let next = if STORE_TAB.load(Ordering::Relaxed) == 0 { 1 } else { 0 };
         STORE_TAB.store(next, Ordering::Relaxed);
+        if next == 1 && pkg::remote_catalog().1 == 0 {
+            let _ = pkg::spawn_update();
+        }
         return;
     }
     if components::hit_rect(x, y, sync_rect, 4) {

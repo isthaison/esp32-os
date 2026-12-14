@@ -1,0 +1,25 @@
+name: Validate Community Apps
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "tools/esp32_app_sdk.py"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "tools/esp32_app_sdk.py"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate all community .eapp packages
+        run: python3 tools/esp32_app_sdk.py validate all
+      - name: Verify apps/index.json listing
+        run: python3 tools/esp32_app_sdk.py list

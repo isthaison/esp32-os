@@ -1240,7 +1240,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
 
         tick = (tick + 1) % 50;
         let still_dirty = animating || STATE.with(|s| s.dirty);
-        time::sleep_ms(if still_dirty { 1 } else { 10 }).await;
+        // Pace redraws (>=16ms) so PSRAM CPU writes never starve MIPI-DSI VDMA (P4) or LCD_CAM DMA (S3).
+        time::sleep_ms(if still_dirty { 16 } else { 24 }).await;
     }
 }
 

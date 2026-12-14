@@ -42,6 +42,10 @@ export declare function useMemo<T>(factory: () => T, deps: readonly any[]): T;
 export declare function useCallback<T extends (...args: any[]) => any>(callback: T, deps: readonly any[]): T;
 export declare function useRef<T>(initial: T): { current: T };
 export declare function useInterval(callback: () => void, delayMs: number): void;
+export declare function useReducer<S extends number | string | boolean, A extends string = string>(
+  reducer: (state: S, action: A) => S,
+  initial: S,
+): [S, (action: A) => void];
 
 export declare const Alert: {
   alert(message: string): void;

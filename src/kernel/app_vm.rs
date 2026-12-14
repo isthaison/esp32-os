@@ -823,8 +823,22 @@ pub fn exec_stmt<'a>(stmt: &'a str) -> VmEffect<'a> {
     }
     if let Some(rest) = s.strip_prefix("set ") {
         if let Some((key, expr)) = rest.split_once('=') {
-            let val = eval_expr(expr);
-            set_var(key.trim(), val);
+            let k = key.trim();
+            let e = expr.trim();
+            if (e.starts_with('"') && e.ends_with('"') && e.len() >= 2)
+                || (e.starts_with('\'') && e.ends_with('\'') && e.len() >= 2)
+            {
+                set_str(k, &e[1..e.len() - 1]);
+                return VmEffect::Handled;
+            }
+            let mut sbuf = [0u8; MAX_STR_LEN];
+            if let Some(n) = read_str(e, &mut sbuf) {
+                let src = core::str::from_utf8(&sbuf[..n]).unwrap_or("");
+                set_str(k, src);
+                return VmEffect::Handled;
+            }
+            let val = eval_expr(e);
+            set_var(k, val);
             return VmEffect::Handled;
         }
         if let Some((key, expr)) = rest.split_once(' ') {

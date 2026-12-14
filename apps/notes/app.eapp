@@ -9,7 +9,9 @@ END
 INP|Edit Note|note|Tap to type via keyboard...
 ROW|8|0|42
 BTN|Save to Flash|fs:save:note.txt:note|primary|1
-BTN|Load Saved|fs:load:note.txt:note|secondary|1
+BTN|Load|fs:load:note.txt:note|secondary|1
+BTN|Clear|ev1|danger|1
 END
 END
 EFFECT|mount|fs:load:note.txt:note
+ON|ev1|set note=""

@@ -12,7 +12,8 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 
 ## Supported React Hooks (`App.tsx` → `.eapp`)
 
-- `useState(init)` (`number | string | boolean`, including functional updaters `setX(prev => prev + 1)`) → `STATE|key=val`
+- `useState(init)` (`number | string | boolean`, including string setters `setNote("")` & functional updaters `setX(prev => prev + 1)`) → `STATE|key=val`
+- `useReducer((state, action) => ..., init)` (state-machine actions via `if (action === "...")` or `switch`/`case`, zero extra opcodes) → `STATE|key=val` + inline `set`
 - `useRef(init)` (`ref.current` reads/writes) → `STATE|ref=val`
 - `useMemo(() => expr, [deps])` (true O(1) cached evaluation with bitmask dependency invalidation, `Math.floor(a / b)`) → `MEMO|key=expr`
 - `useCallback(() => { ... }, [deps])` → deduplicated `ON|evN|...` event handler

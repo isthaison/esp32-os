@@ -135,6 +135,18 @@ fn set_focus(key: &str) {
     });
 }
 
+static SCRIPT_SCRATCH: Mutex<[u8; pkg::MAX_CODE_SIZE]> = Mutex::new([0u8; pkg::MAX_CODE_SIZE]);
+
+fn with_active_script<R>(f: impl FnOnce(&str, &str) -> R) -> Option<R> {
+    SCRIPT_SCRATCH.with(|buf| {
+        let (title_buf, title_len, code_len, _) = pkg::active_snapshot(buf)?;
+        let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+            .unwrap_or("App");
+        let script = core::str::from_utf8(&buf[..code_len]).unwrap_or("");
+        Some(f(fallback_title, script))
+    })
+}
+
 /// Forward a keyboard event (BLE / USB-Serial / `kbd`) to the focused `<TextInput>`.
 pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
     let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
@@ -157,6 +169,9 @@ pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
             FOCUS.with(|f| f.len = 0);
             KB_MODE.store(0, Ordering::Relaxed);
         }
+    }
+    if app_vm::watched_effect_mask() != 0 {
+        let _ = with_active_script(|_, script| flush_dep_effects(script));
     }
     mark_dirty();
     true
@@ -784,105 +799,101 @@ fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32
 
 /// Scroll the active `.eapp` (or a scrollable `<List>` under `(start_x, start_y)`) vertically by `delta_y` pixels.
 pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
-    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
-    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
-        return false;
-    };
-    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
-        .unwrap_or("App");
-    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    let vp = viewport_bounds(width, height);
-    let mut tree = build_tree(script, fallback_title, height);
-    tree.layout.compute(tree.root, vp);
-    let max_s = content_max_scroll(&tree, vp);
-    let app_scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
+    with_active_script(|fallback_title, script| {
+        let vp = viewport_bounds(width, height);
+        let mut tree = build_tree(script, fallback_title, height);
+        tree.layout.compute(tree.root, vp);
+        let max_s = content_max_scroll(&tree, vp);
+        let app_scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
-    for i in (0..tree.layout.count).rev() {
-        if let NodeKind::List { source, .. } = tree.kinds[i] {
-            let r = tree.layout.nodes[i].rect;
-            let list_rect = (r.0, r.1 - app_scroll, r.2, r.3);
-            if components::hit_rect(start_x, start_y, list_rect, 4) {
-                let (row_h, gap) = list_row_metrics(list_rect.3);
-                let count = list_item_count(source);
-                let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
-                if max_ls > 0 {
-                    let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
-                    let next = (cur - delta_y).clamp(0, max_ls);
-                    LIST_SCROLL.store(next, Ordering::Relaxed);
-                    return next != cur;
+        for i in (0..tree.layout.count).rev() {
+            if let NodeKind::List { source, .. } = tree.kinds[i] {
+                let r = tree.layout.nodes[i].rect;
+                let list_rect = (r.0, r.1 - app_scroll, r.2, r.3);
+                if components::hit_rect(start_x, start_y, list_rect, 4) {
+                    let (row_h, gap) = list_row_metrics(list_rect.3);
+                    let count = list_item_count(source);
+                    let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
+                    if max_ls > 0 {
+                        let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
+                        let next = (cur - delta_y).clamp(0, max_ls);
+                        LIST_SCROLL.store(next, Ordering::Relaxed);
+                        return next != cur;
+                    }
                 }
             }
         }
-    }
 
-    if max_s == 0 {
-        return false;
-    }
-    let next = (app_scroll - delta_y).clamp(0, max_s);
-    APP_SCROLL.store(next, Ordering::Relaxed);
-    next != app_scroll
+        if max_s == 0 {
+            return false;
+        }
+        let next = (app_scroll - delta_y).clamp(0, max_s);
+        APP_SCROLL.store(next, Ordering::Relaxed);
+        next != app_scroll
+    })
+    .unwrap_or(false)
 }
 
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
 pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
-    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
-    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
-        return (false, false);
-    };
-    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
-        .unwrap_or("App");
-    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    ensure_app_mounted(fallback_title, script);
+    with_active_script(|fallback_title, script| {
+        ensure_app_mounted(fallback_title, script);
 
-    let vp = viewport_bounds(width, height);
-    let mut tree = build_tree(script, fallback_title, height);
-    tree.layout.compute(tree.root, vp);
-    let max_s = content_max_scroll(&tree, vp);
-    let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
+        let vp = viewport_bounds(width, height);
+        let mut tree = build_tree(script, fallback_title, height);
+        tree.layout.compute(tree.root, vp);
+        let max_s = content_max_scroll(&tree, vp);
+        let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
-    for i in (0..tree.layout.count).rev() {
-        if let NodeKind::Slider {
-            state_key,
-            min_val,
-            max_val,
-            on_change,
-            ..
-        } = tree.kinds[i]
-        {
-            let r = tree.layout.nodes[i].rect;
-            let track_rect = (r.0, r.1 - scroll + 14, r.2, (r.3 - 14).max(18));
-            if components::slider_hit(start_x, start_y, track_rect) {
-                let val = components::slider_value(cur_x, track_rect, min_val, max_val);
-                let prev = services::live_slider_value(on_change)
-                    .or_else(|| app_vm::get_var(state_key))
-                    .unwrap_or(-1);
-                if prev != val as i32 {
-                    app_vm::set_var(state_key, val as i32);
-                    if !on_change.is_empty() {
-                        if on_change == "display:bright" {
-                            super::super::set_brightness_live(val as u8);
-                        } else {
-                            let mut cmd = FmtBuf::<48>::new();
-                            let _ = write!(cmd, "{}:{}", on_change, val);
-                            let _ = services::dispatch(cmd.as_str());
+        for i in (0..tree.layout.count).rev() {
+            if let NodeKind::Slider {
+                state_key,
+                min_val,
+                max_val,
+                on_change,
+                ..
+            } = tree.kinds[i]
+            {
+                let r = tree.layout.nodes[i].rect;
+                let track_rect = (r.0, r.1 - scroll + 14, r.2, (r.3 - 14).max(18));
+                if components::slider_hit(start_x, start_y, track_rect) {
+                    let val = components::slider_value(cur_x, track_rect, min_val, max_val);
+                    let prev = services::live_slider_value(on_change)
+                        .or_else(|| app_vm::get_var(state_key))
+                        .unwrap_or(-1);
+                    if prev != val as i32 {
+                        app_vm::set_var(state_key, val as i32);
+                        if !on_change.is_empty() {
+                            if on_change == "display:bright" {
+                                super::super::set_brightness_live(val as u8);
+                            } else {
+                                let mut cmd = FmtBuf::<48>::new();
+                                let _ = write!(cmd, "{}:{}", on_change, val);
+                                let _ = services::dispatch(cmd.as_str());
+                            }
                         }
+                        mark_dirty();
+                        return (true, true);
                     }
-                    mark_dirty();
-                    return (true, true);
+                    return (true, false);
                 }
-                return (true, false);
             }
         }
-    }
-    (false, false)
+        (false, false)
+    })
+    .unwrap_or((false, false))
 }
 
 /// Render the active `.eapp` using the Mini-Yoga Flexbox + Mini-Fabric pipeline.
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
-    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
-    let Some((title_buf, title_len, code_len, _legacy_vars)) = pkg::active_snapshot(&mut code) else {
+    if with_active_script(|fallback_title, script| {
+        ensure_app_mounted(fallback_title, script);
+        draw_script(canvas, frame, width, height, fallback_title, script);
+    })
+    .is_none()
+    {
         components::screen_header(
             canvas,
             MARGIN,
@@ -890,13 +901,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             "App Host",
             "No installed app active",
         );
-        return;
-    };
+    }
+}
 
-    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
-        .unwrap_or("App");
-    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    ensure_app_mounted(fallback_title, script);
+fn draw_script(
+    canvas: &mut Canvas,
+    frame: &Frame,
+    width: i32,
+    height: i32,
+    fallback_title: &str,
+    script: &str,
+) {
 
     let vp = viewport_bounds(width, height);
     let mut tree = build_tree(script, fallback_title, height);
@@ -1243,39 +1258,34 @@ pub fn tick(now_ms: u64) {
     if !app_vm::has_due_timer(now_ms) {
         return;
     }
-    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
-    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
-        return;
-    };
-    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
-        .unwrap_or("App");
-    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    ensure_app_mounted(fallback_title, script);
+    let _ = with_active_script(|fallback_title, script| {
+        ensure_app_mounted(fallback_title, script);
 
-    let mut fired = false;
-    let mut timer_idx = 0usize;
-    for line in script.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("TIMER|") {
-            if let Some((ms_s, body)) = rest.split_once('|') {
-                let interval_ms = ms_s.trim().parse::<u64>().unwrap_or(1000);
-                if app_vm::check_timer(timer_idx, now_ms, interval_ms) {
-                    for stmt in body.split(';') {
-                        run_vm_statement(stmt);
+        let mut fired = false;
+        let mut timer_idx = 0usize;
+        for line in script.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("TIMER|") {
+                if let Some((ms_s, body)) = rest.split_once('|') {
+                    let interval_ms = ms_s.trim().parse::<u64>().unwrap_or(1000);
+                    if app_vm::check_timer(timer_idx, now_ms, interval_ms) {
+                        for stmt in body.split(';') {
+                            run_vm_statement(stmt);
+                        }
+                        fired = true;
                     }
-                    fired = true;
+                }
+                timer_idx += 1;
+                if timer_idx >= app_vm::MAX_TIMERS {
+                    break;
                 }
             }
-            timer_idx += 1;
-            if timer_idx >= app_vm::MAX_TIMERS {
-                break;
-            }
         }
-    }
-    if fired {
-        flush_dep_effects(script);
-        mark_dirty();
-    }
+        if fired {
+            flush_dep_effects(script);
+            mark_dirty();
+        }
+    });
 }
 
 fn dispatch_event(script: &str, event: &str) {
@@ -1323,15 +1333,13 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
         let _ = cancel_input();
     }
 
-    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
-    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
-        return;
-    };
-    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
-        .unwrap_or("App");
-    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    ensure_app_mounted(fallback_title, script);
+    let _ = with_active_script(|fallback_title, script| {
+        ensure_app_mounted(fallback_title, script);
+        on_touch_script(x, y, width, height, fallback_title, script);
+    });
+}
 
+fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str, script: &str) {
     let vp = viewport_bounds(width, height);
     if y < vp.1 || y >= vp.1 + vp.3 {
         return;

@@ -1,5 +1,5 @@
 import {
-  useState,
+  useReducer,
   SafeAreaView,
   View,
   Text,
@@ -9,7 +9,13 @@ import {
 } from "@esp32-os/react-native";
 
 export default function CounterApp() {
-  const [count, setCount] = useState(0);
+  const [count, dispatch] = useReducer((state: number, action: "DEC" | "INC" | "ADD10" | "RESET") => {
+    if (action === "DEC") return state - 1;
+    if (action === "INC") return state + 1;
+    if (action === "ADD10") return state + 10;
+    if (action === "RESET") return 0;
+    return state;
+  }, 0);
 
   return (
     <SafeAreaView title="Counter" subtitle="Tally" icon="control">
@@ -22,7 +28,7 @@ export default function CounterApp() {
           <TouchableOpacity
             style={[styles.tile, styles.bgOrange]}
             onPress={() => {
-              setCount(count - 1);
+              dispatch("DEC");
               NativeModules.Audio.beep(520, 40);
             }}
           >
@@ -31,7 +37,7 @@ export default function CounterApp() {
           <TouchableOpacity
             style={[styles.tile, styles.bgBlue]}
             onPress={() => {
-              setCount(count + 1);
+              dispatch("INC");
               NativeModules.Audio.beep(880, 40);
             }}
           >
@@ -39,10 +45,10 @@ export default function CounterApp() {
           </TouchableOpacity>
         </View>
         <View style={styles.actions}>
-          <TouchableOpacity variant="secondary" onPress={() => setCount(count + 10)}>
+          <TouchableOpacity variant="secondary" onPress={() => dispatch("ADD10")}>
             <Text>+ 10</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="danger" onPress={() => setCount(0)}>
+          <TouchableOpacity variant="danger" onPress={() => dispatch("RESET")}>
             <Text>Reset</Text>
           </TouchableOpacity>
         </View>

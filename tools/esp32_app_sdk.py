@@ -520,7 +520,12 @@ def _split_js_stmts(raw_body: str) -> list[str]:
     return raw_stmts
 
 
-def _compile_js_stmt(stmt: str, setters: dict[str, str], refs: set[str] | None = None) -> str:
+def _compile_js_stmt(
+    stmt: str,
+    setters: dict[str, str],
+    refs: set[str] | None = None,
+    reducers: dict[str, dict[str, str]] | None = None,
+) -> str:
     s = stmt.strip().rstrip(";")
     if not s:
         return ""
@@ -589,7 +594,7 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str], refs: set[str] | None =
         m = re.match(r"^if\s*\(([^)]+)\)\s*([^{}]+)$", s)
     if m:
         cond = _normalize_expr(m.group(1), refs)
-        subs = [_compile_js_stmt(st, setters, refs) for st in _split_js_stmts(m.group(2))]
+        subs = [_compile_js_stmt(st, setters, refs, reducers) for st in _split_js_stmts(m.group(2))]
         subs = [sub for sub in subs if sub]
         if subs:
             return ";".join(f"if {cond} then {sub}" for sub in subs)
@@ -625,6 +630,13 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str], refs: set[str] | None =
         m = re.match(r"^([a-zA-Z0-9_]+)\.current\s*=\s*(.+)$", s)
         if m and m.group(1) in refs:
             return f"set {m.group(1)}={_normalize_expr(m.group(2), refs)}"
+    # Support useReducer dispatch: `dispatch("INC")`
+    if reducers:
+        m = re.match(r'^([a-zA-Z0-9_]+)\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        if m and m.group(1) in reducers:
+            act_map = reducers[m.group(1)]
+            if m.group(2) in act_map:
+                return act_map[m.group(2)]
     # Support useState setter (direct value or functional updater `setX(prev => prev + 1)`)
     m = re.match(r"^([a-zA-Z0-9_]+)\(([\s\S]+)\)$", s)
     if m and m.group(1) in setters:
@@ -953,6 +965,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     handlers: list[str] = []
     setters: dict[str, str] = {}
     refs: set[str] = set()
+    reducers: dict[str, dict[str, str]] = {}
     named_handlers: dict[str, str] = {}
     handler_cache: dict[str, str] = {}
     sheets = _parse_stylesheet(tsx_source)
@@ -961,7 +974,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     def compile_body(raw_body: str) -> list[str]:
         compiled: list[str] = []
         for st in _split_js_stmts(raw_body):
-            c = _compile_js_stmt(st, setters, refs)
+            c = _compile_js_stmt(st, setters, refs, reducers)
             if c:
                 compiled.append(c)
         return compiled
@@ -978,6 +991,36 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             init = "0"
         setters[setter] = var
         out_lines.append(f"STATE|{var}={init}")
+
+    # 1b. useReducer((state, action) => { ... }, init)
+    for m in re.finditer(
+        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useReducer\(\s*\(\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^,)]+)?\s*,\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^)]+)?\s*\)\s*=>\s*\{",
+        tsx_source,
+    ):
+        var, dispatch_fn, st_param, act_param = m.group(1), m.group(2), m.group(3), m.group(4)
+        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+        if not blk:
+            continue
+        rbody, rafter = blk
+        init_m = re.match(r'\s*,\s*(-?\d+|"[^"]*"|true|false)\s*\)', tsx_source[rafter:])
+        if not init_m:
+            continue
+        init = init_m.group(1)
+        if init == "true":
+            init = "1"
+        elif init == "false":
+            init = "0"
+        out_lines.append(f"STATE|{var}={init}")
+        act_map: dict[str, str] = {}
+        # Match `if (action === "INC") return expr;` and `case "INC": return expr;`
+        pat_if = rf'if\s*\(\s*{re.escape(act_param)}\s*===?\s*["\']([^"\']+)["\']\s*\)\s*\{{?\s*return\s+([^;}}\n]+)'
+        pat_case = r'case\s+["\']([^"\']+)["\']\s*:\s*return\s+([^;}\n]+)'
+        for pat in (pat_if, pat_case):
+            for am in re.finditer(pat, rbody):
+                act_name = am.group(1)
+                ret_expr = re.sub(rf"\b{re.escape(st_param)}\b", var, am.group(2).strip())
+                act_map[act_name] = f"set {var}={_normalize_expr(ret_expr, refs)}"
+        reducers[dispatch_fn] = act_map
 
     # 2. useRef(number | "string" | boolean)
     for m in re.finditer(
@@ -1520,10 +1563,44 @@ export default function CondApp() {
         print("Output:\n" + cout, file=sys.stderr)
         return 1
 
+    reducer_sample = """
+import { useReducer, useState, SafeAreaView, View, Text, TouchableOpacity } from "@esp32-os/react-native";
+export default function ReducerApp() {
+  const [count, dispatch] = useReducer((s, a) => {
+    if (a === "INC") return s + 1;
+    if (a === "RESET") return 0;
+    return s;
+  }, 0);
+  const [note, setNote] = useState("hi");
+  return (
+    <SafeAreaView title="Red" icon="control">
+      <View>
+        <Text>{count} {note}</Text>
+        <TouchableOpacity variant="primary" onPress={() => dispatch("INC")}><Text>+</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => { dispatch("RESET"); setNote(""); }}><Text>R</Text></TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    rout = compile_tsx_to_eapp(reducer_sample)
+    reducer_expected = [
+        "STATE|count=0",
+        'STATE|note="hi"',
+        "ON|ev1|set count=count+1",
+        'ON|ev2|set count=0;set note=""',
+    ]
+    rfailed = [s for s in reducer_expected if s not in rout]
+    if rfailed:
+        print("REDUCER TEST FAILED. Missing:", rfailed, file=sys.stderr)
+        print("Output:\n" + rout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
         ("valid_cond", len(validate_eapp_text("cond", cout)) == 0),
+        ("valid_reducer", len(validate_eapp_text("reducer", rout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -1537,7 +1614,7 @@ export default function CondApp() {
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

@@ -31,7 +31,10 @@ export default function NotesApp() {
             <Text>Save to Flash</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.load("note.txt", "note")}>
-            <Text>Load Saved</Text>
+            <Text>Load</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="danger" onPress={() => setNote("")}>
+            <Text>Clear</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

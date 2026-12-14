@@ -32,6 +32,10 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
   - `{GROUPS.flatMap((g) => [<Text>{g.title}</Text>, ...])}`, `{GROUPS.flatMap((g) => g.items.map(...))}`, and chained `{GROUPS.flatMap((g) => g.items).map(...)}` — compile-time flattened with zero runtime overhead.
   - `{Array.from({ length: N }, (_, i) => (<Text key={i}>Step {i + 1}</Text>))}` — fixed-count numbered loops (including `ARR.length`).
   - `<FlatList data={ITEMS} renderItem={({ item, index }) => (...)} />` for static data lists, or `<FlatList source="wifi_aps" onSelect="..." flex={1} />` for dynamic OS service lists (alias of `<List>`).
+- **Loops & Helpers in Functions (`onPress`, `useCallback`, `useEffect`, `useInterval`, `function foo()`)**:
+  - Runtime loops (`src/gui/runtime/fabric.rs` Mini-VM `while <cond>;...;end`, zero-alloc, bounded to 256 iterations & depth 4): `for (let i = 0; i < n; i++) { ... }`, `while (cond) { ... }`, `do { ... } while (cond)`, plus `break`, `continue`, local `let`, `i++`/`i--`, and `+=`/`-=`/`*=`/`/=`.
+  - Compile-time unrolled loops over static arrays: `for (const item of ITEMS) { ... }` (including destructuring) and `ITEMS.forEach((item, idx) => { ... })`.
+  - Named local functions `function helper() { ... }` / `const helper = () => { ... }` callable directly or via `onPress={() => helper()}`.
 - **JSX Fragments & Template Literals**: `<> ... </>` / `<Fragment>`, `` {`Count: ${n}`} ``, boolean shorthand props (`disabled`), single-expression `useCallback(() => setX(x + 1), [x])`, and quote-safe comment stripping (`//`, `/* */`, `{/* */}`).
 
 ## Standard Host Components (`App.tsx` → `.eapp`)

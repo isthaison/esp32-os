@@ -61,6 +61,24 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
     ]
     defined_events: set[str] = set()
     defined_screens: set[str] = set()
+    def check_vm_loops(lineno: int, script_body: str) -> None:
+        wdepth = 0
+        for st in script_body.split(";"):
+            s = st.strip()
+            if s.startswith("while "):
+                wdepth += 1
+            elif s == "end":
+                if wdepth == 0:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: stray 'end' without matching 'while'")
+                else:
+                    wdepth -= 1
+            else:
+                if " then " in s:
+                    s = s.split(" then ", 1)[1].strip()
+                check_nav_target(lineno, s)
+        if wdepth > 0:
+            errors.append(f"{app_name}:app.eapp:{lineno}: unclosed 'while' loop ({wdepth} missing 'end')")
+
     for lineno, line in lines:
         parts = line.split("|")
         if parts[0] == "ON" and len(parts) >= 3 and parts[1]:
@@ -83,6 +101,24 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             target = act[4:]
             if target != "back":
                 nav_refs.append((lineno, target))
+
+    def check_vm_loops(lineno: int, script_body: str) -> None:
+        wdepth = 0
+        for st in script_body.split(";"):
+            s = st.strip()
+            if s.startswith("while "):
+                wdepth += 1
+            elif s == "end":
+                if wdepth == 0:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: stray 'end' without matching 'while'")
+                else:
+                    wdepth -= 1
+            else:
+                if " then " in s:
+                    s = s.split(" then ", 1)[1].strip()
+                check_nav_target(lineno, s)
+        if wdepth > 0:
+            errors.append(f"{app_name}:app.eapp:{lineno}: unclosed 'while' loop ({wdepth} missing 'end')")
 
     for lineno, line in lines:
         parts = line.split("|")
@@ -169,20 +205,15 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             if len(parts) < 3 or not parts[1] or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: EFFECT requires EFFECT|deps|stmt;...")
             else:
-                for st in parts[2].split(";"):
-                    s = st.strip()
-                    if " then " in s:
-                        s = s.split(" then ", 1)[1].strip()
-                    check_nav_target(lineno, s)
+                check_vm_loops(lineno, parts[2])
         elif op == "TIMER":
             if len(parts) < 3 or not parts[1].isdigit() or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: TIMER requires TIMER|<ms>|stmt;...")
             else:
-                for st in parts[2].split(";"):
-                    s = st.strip()
-                    if " then " in s:
-                        s = s.split(" then ", 1)[1].strip()
-                    check_nav_target(lineno, s)
+                check_vm_loops(lineno, parts[2])
+        elif op == "ON":
+            if len(parts) >= 3 and parts[2]:
+                check_vm_loops(lineno, parts[2])
         elif op == "ON":
             if len(parts) < 3 or not parts[1] or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
@@ -489,13 +520,31 @@ def _normalize_expr(expr: str, refs: set[str] | None = None) -> str:
 
 
 def _split_js_stmts(raw_body: str) -> list[str]:
-    """Split JS statements by ';' or newline at brace/paren-depth 0."""
+    """Split JS statements by ';' or newline at brace/paren/bracket-depth 0 (quote-aware)."""
     raw_stmts: list[str] = []
     cur: list[str] = []
     bdepth = 0
     pdepth = 0
-    for ch in raw_body:
-        if ch == "{":
+    kdepth = 0
+    quote: str | None = None
+    i = 0
+    n = len(raw_body)
+    while i < n:
+        ch = raw_body[i]
+        if quote:
+            cur.append(ch)
+            if ch == "\\" and i + 1 < n:
+                cur.append(raw_body[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+            cur.append(ch)
+        elif ch == "{":
             bdepth += 1
             cur.append(ch)
         elif ch == "}":
@@ -507,17 +556,49 @@ def _split_js_stmts(raw_body: str) -> list[str]:
         elif ch == ")":
             pdepth = max(0, pdepth - 1)
             cur.append(ch)
-        elif ch in (";", "\n") and bdepth == 0 and pdepth == 0:
+        elif ch == "[":
+            kdepth += 1
+            cur.append(ch)
+        elif ch == "]":
+            kdepth = max(0, kdepth - 1)
+            cur.append(ch)
+        elif ch in (";", "\n") and bdepth == 0 and pdepth == 0 and kdepth == 0:
             seg = "".join(cur).strip()
             if seg:
                 raw_stmts.append(seg)
             cur.clear()
         else:
             cur.append(ch)
+        i += 1
     tail = "".join(cur).strip()
     if tail:
         raw_stmts.append(tail)
-    return raw_stmts
+    # Merge multiline `do { ... }\nwhile (cond)` into a single statement
+    merged: list[str] = []
+    for st in raw_stmts:
+        if merged and re.match(r"^do\s*\{[\s\S]*\}$", merged[-1]) and re.match(r"^while\s*\(", st):
+            merged[-1] = merged[-1] + " " + st
+        else:
+            merged.append(st)
+    return merged
+
+
+def _inject_for_continue_step(stmts: list[str], step: str) -> list[str]:
+    """Ensure `continue` inside a lowered `for` loop executes the loop step before jumping."""
+    if not step:
+        return stmts
+    out: list[str] = []
+    for s in stmts:
+        if s == "continue":
+            out.append(step)
+            out.append("continue")
+        elif s.startswith("if ") and s.endswith(" then continue"):
+            cond = s[3 : -len(" then continue")]
+            out.append(f"if {cond} then {step}")
+            out.append(s)
+        else:
+            out.append(s)
+    return out
 
 
 def _compile_js_stmt(
@@ -525,10 +606,172 @@ def _compile_js_stmt(
     setters: dict[str, str],
     refs: set[str] | None = None,
     reducers: dict[str, dict[str, str]] | None = None,
+    const_arrays: dict[str, list] | None = None,
+    named_handlers: dict[str, str] | None = None,
+    depth: int = 0,
 ) -> str:
     s = stmt.strip().rstrip(";")
-    if not s:
+    if not s or depth > 6:
         return ""
+    if s in ("break", "continue"):
+        return s
+
+    def compile_sub_block(raw_block: str) -> list[str]:
+        res: list[str] = []
+        for sub in _split_js_stmts(raw_block):
+            c = _compile_js_stmt(sub, setters, refs, reducers, const_arrays, named_handlers, depth + 1)
+            if c:
+                res.append(c)
+        return res
+
+    # 1. `do { body } while (cond)`
+    if re.match(r"^do\s*\{", s):
+        brace_idx = s.find("{")
+        blk = _extract_balanced_block(s, brace_idx, "{", "}")
+        if blk:
+            body_src, after = blk
+            wm = re.match(r"^\s*while\s*\(", s[after:])
+            if wm:
+                cblk = _extract_balanced_block(s, after + wm.end() - 1, "(", ")")
+                if cblk:
+                    cond = _normalize_expr(cblk[0], refs)
+                    sub_stmts = compile_sub_block(body_src)
+                    if sub_stmts:
+                        joined = ";".join(sub_stmts)
+                        return f"{joined};while {cond};{joined};end"
+
+    # 2. `while (cond) { body }` or `while (cond) stmt`
+    wm = re.match(r"^while\s*\(", s)
+    if wm:
+        cblk = _extract_balanced_block(s, wm.end() - 1, "(", ")")
+        if cblk:
+            cond = _normalize_expr(cblk[0], refs)
+            rest = s[cblk[1] :].strip()
+            if rest.startswith("{"):
+                bblk = _extract_balanced_block(rest, 0, "{", "}")
+                body_src = bblk[0] if bblk else rest[1:-1]
+            else:
+                body_src = rest
+            sub_stmts = compile_sub_block(body_src)
+            if sub_stmts:
+                return f"while {cond};{';'.join(sub_stmts)};end"
+
+    # 3. `for (...) { body }` — handles both `for (const x of ARR)` and C-style `for (let i = 0; i < n; i++)`
+    fm = re.match(r"^for\s*\(", s)
+    if fm:
+        hblk = _extract_balanced_block(s, fm.end() - 1, "(", ")")
+        if hblk:
+            header, after = hblk
+            rest = s[after:].strip()
+            if rest.startswith("{"):
+                bblk = _extract_balanced_block(rest, 0, "{", "}")
+                body_src = bblk[0] if bblk else rest[1:-1]
+            else:
+                body_src = rest
+            # 3a. `for (const item of EXPR)` or `for (const { a, b } of EXPR)` (compile-time unroll)
+            of_m = re.match(r"^(?:const|let|var)\s+(\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)\s+of\s+([\s\S]+)$", header.strip())
+            if of_m and const_arrays is not None:
+                lhs, iter_expr = of_m.group(1).strip(), of_m.group(2).strip()
+                items = _resolve_iterable_expr(iter_expr, const_arrays)
+                if items is not None:
+                    unrolled: list[str] = []
+                    for idx, val in enumerate(items):
+                        bindings: dict[str, object] = {}
+                        if lhs.startswith("{") and isinstance(val, dict):
+                            for entry in _split_top_level_commas(lhs[1:-1]):
+                                k = entry.split("=")[0].split(":")[0].strip()
+                                if k in val:
+                                    bindings[k] = val[k]
+                        else:
+                            bindings[lhs] = val
+                        sub_body = _subst_js_expr(body_src, bindings, None, idx)
+                        unrolled.extend(compile_sub_block(sub_body))
+                    return ";".join(unrolled)
+            # 3b. C-style runtime `for (init; cond; step)` -> `init;while cond;body;step;end`
+            hparts = header.split(";")
+            if len(hparts) == 3:
+                init_src, cond_src, step_src = (p.strip() for p in hparts)
+                init_c = _compile_js_stmt(init_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1) if init_src else ""
+                cond_c = _normalize_expr(cond_src, refs) if cond_src else "1"
+                step_c = _compile_js_stmt(step_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1) if step_src else ""
+                body_stmts = compile_sub_block(body_src)
+                body_stmts = _inject_for_continue_step(body_stmts, step_c)
+                seq: list[str] = []
+                if init_c:
+                    seq.append(init_c)
+                seq.append(f"while {cond_c}")
+                seq.extend(body_stmts)
+                if step_c:
+                    seq.append(step_c)
+                seq.append("end")
+                return ";".join(seq)
+
+    # 4. `EXPR.forEach((item, idx) => { body })` (compile-time unroll)
+    fe_m = re.search(r"\.forEach\s*\(", s)
+    if fe_m and s.endswith(")") and const_arrays is not None:
+        fblk = _extract_balanced_block(s, fe_m.end() - 1, "(", ")")
+        if fblk and fblk[1] == len(s):
+            iter_expr = s[: fe_m.start()].strip()
+            items = _resolve_iterable_expr(iter_expr, const_arrays)
+            cb_raw = fblk[0].strip()
+            # Extract arrow callback without stripping `{ ... }` block body
+            arrow_pos = -1
+            pdepth = bdepth = kdepth = 0
+            q: str | None = None
+            for idx_c in range(len(cb_raw) - 1):
+                c = cb_raw[idx_c]
+                if q:
+                    if c == q and (idx_c == 0 or cb_raw[idx_c - 1] != "\\"):
+                        q = None
+                    continue
+                if c in ('"', "'", "`"):
+                    q = c
+                elif c == "(":
+                    pdepth += 1
+                elif c == ")":
+                    pdepth = max(0, pdepth - 1)
+                elif c == "{":
+                    bdepth += 1
+                elif c == "}":
+                    bdepth = max(0, bdepth - 1)
+                elif c == "[":
+                    kdepth += 1
+                elif c == "]":
+                    kdepth = max(0, kdepth - 1)
+                elif pdepth == 0 and bdepth == 0 and kdepth == 0 and cb_raw[idx_c : idx_c + 2] == "=>":
+                    arrow_pos = idx_c
+                    break
+            if items is not None and arrow_pos > 0:
+                lhs_p = _unwrap_parens(cb_raw[:arrow_pos].strip())
+                rhs_p = cb_raw[arrow_pos + 2 :].strip()
+                if rhs_p.startswith("{") and rhs_p.endswith("}"):
+                    rblk = _extract_balanced_block(rhs_p, 0, "{", "}")
+                    if rblk and rblk[1] == len(rhs_p):
+                        rhs_p = rblk[0]
+                params = _split_top_level_commas(lhs_p)
+                if params:
+                    first = params[0].strip()
+                    idx_name: str | None = None
+                    if len(params) >= 2:
+                        cand = params[1].split(":")[0].split("=")[0].strip()
+                        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cand) and cand != "_":
+                            idx_name = cand
+                    unrolled_fe: list[str] = []
+                    for idx, val in enumerate(items):
+                        bindings = {}
+                        if first.startswith("{") and isinstance(val, dict):
+                            for entry in _split_top_level_commas(first[1:-1]):
+                                k = entry.split("=")[0].split(":")[0].strip()
+                                if k in val:
+                                    bindings[k] = val[k]
+                        else:
+                            ident = first.split(":")[0].split("=")[0].strip()
+                            if ident != "_":
+                                bindings[ident] = val
+                        sub_body = _subst_js_expr(rhs_p, bindings, idx_name, idx)
+                        unrolled_fe.extend(compile_sub_block(sub_body))
+                    return ";".join(unrolled_fe)
+
     if s in ("Native.home()", "NativeModules.System.goHome()"):
         return "home"
     m = re.match(r'^(?:Native\.toast|Alert\.alert)\(\s*["\']([^"\']+)["\']\s*\)$', s)
@@ -648,8 +891,7 @@ def _compile_js_stmt(
         m = re.match(r"^if\s*\(([^)]+)\)\s*([^{}]+)$", s)
     if m:
         cond = _normalize_expr(m.group(1), refs)
-        subs = [_compile_js_stmt(st, setters, refs, reducers) for st in _split_js_stmts(m.group(2))]
-        subs = [sub for sub in subs if sub]
+        subs = compile_sub_block(m.group(2))
         if subs:
             return ";".join(f"if {cond} then {sub}" for sub in subs)
     m = re.match(r'^navigation\.navigate\(\s*["\']([^"\']+)["\']\s*\)$', s)
@@ -702,6 +944,32 @@ def _compile_js_stmt(
             body_expr = re.sub(rf"\b{re.escape(param)}\b", var, body_expr)
             return f"set {var}={_normalize_expr(body_expr, refs)}"
         return f"set {var}={_normalize_expr(arg, refs)}"
+    # Support calling a local named helper function `myHelper()`
+    if named_handlers:
+        m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\(\s*\)$", s)
+        if m and m.group(1) in named_handlers:
+            return ";".join(compile_sub_block(named_handlers[m.group(1)]))
+    # Support local variable declarations & arithmetic shorthands inside functions/loops:
+    # `let i = 0`, `i++`, `i--`, `sum += i`, `i = i + 1`
+    m = re.match(r"^(?:let|var|const)\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*:\s*[^=]+)?\s*=\s*(.+)$", s)
+    if m:
+        return f"set {m.group(1)}={_normalize_expr(m.group(2), refs)}"
+    m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*\+\+$|^\+\+\s*([a-zA-Z_][a-zA-Z0-9_]*)$", s)
+    if m:
+        v = m.group(1) or m.group(2)
+        return f"set {v}={v}+1"
+    m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*--$|^--\s*([a-zA-Z_][a-zA-Z0-9_]*)$", s)
+    if m:
+        v = m.group(1) or m.group(2)
+        return f"set {v}={v}-1"
+    m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*(\+=|-=|\*=|/=|%=)\s*(.+)$", s)
+    if m:
+        v, op, rhs = m.group(1), m.group(2)[0], _normalize_expr(m.group(3), refs)
+        rhs_wrapped = f"({rhs})" if any(c in rhs for c in "+-*/%") else rhs
+        return f"set {v}={v}{op}{rhs_wrapped}"
+    m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$", s)
+    if m:
+        return f"set {m.group(1)}={_normalize_expr(m.group(2), refs)}"
     return s
 
 
@@ -2044,7 +2312,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     def compile_body(raw_body: str) -> list[str]:
         compiled: list[str] = []
         for st in _split_js_stmts(raw_body):
-            c = _compile_js_stmt(st, setters, refs, reducers)
+            c = _compile_js_stmt(st, setters, refs, reducers, const_arrays, named_handlers)
             if c:
                 compiled.append(c)
         return compiled
@@ -2142,6 +2410,13 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 if em:
                     named_handlers[m.group(1)] = em.group(1).strip()
 
+    # 5b. Collect local `function helperName() { ... }` declarations inside component body
+    for m in re.finditer(r"\bfunction\s+([a-z_][a-zA-Z0-9_]*)\s*\(\s*\)\s*(?::\s*[^{]+)?\{", comp_body):
+        if m.group(1) not in named_handlers:
+            blk = _extract_balanced_block(comp_body, m.end() - 1, "{", "}")
+            if blk:
+                named_handlers[m.group(1)] = blk[0]
+
     # 6. useInterval(() => { ... }, ms)
     for m in re.finditer(r"useInterval\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
         blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
@@ -2209,7 +2484,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", op)
             raw_body = body_m.group(1) if body_m else op
         stmts = compile_body(raw_body)
-        if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
+        if len(stmts) == 1 and ";" not in stmts[0] and not stmts[0].startswith(("set ", "if ", "while ")):
             return stmts[0]
         joined = ";".join(stmts)
         if joined in handler_cache:
@@ -2917,6 +3192,82 @@ const styles = StyleSheet.create({
         print("Output:\n" + lout, file=sys.stderr)
         return 1
 
+    fn_loop_sample = """
+import { useState, useCallback, SafeAreaView, View, Text, TouchableOpacity, NativeModules } from "@esp32-os/react-native";
+
+const CHORD = [
+  { freq: 523, ms: 100 },
+  { freq: 659, ms: 100 },
+  { freq: 784, ms: 120 },
+];
+
+export default function FnLoopApp() {
+  const [n, setN] = useState(5);
+  const [total, setTotal] = useState(0);
+
+  function computeSum() {
+    let acc = 0;
+    for (let i = 1; i <= n; i++) {
+      if (i === 2) continue;
+      if (i === 5) break;
+      acc += i;
+    }
+    setTotal(acc);
+  }
+
+  const runWhile = useCallback(() => {
+    let k = 0;
+    while (k < n) {
+      k++;
+    }
+    setTotal(k);
+  }, [n]);
+
+  const runDoWhile = () => {
+    let m = 0;
+    do {
+      m += 2;
+    } while (m < 4);
+    setTotal(m);
+  };
+
+  function playChordForOf() {
+    for (const note of CHORD) {
+      NativeModules.Audio.beep(note.freq, note.ms);
+    }
+  }
+
+  return (
+    <SafeAreaView title="FnLoops" icon="gear">
+      <View>
+        <Text>{total}</Text>
+        <TouchableOpacity variant="primary" onPress={() => computeSum()}><Text>Sum</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={runWhile}><Text>While</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={runDoWhile}><Text>DoWhile</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={playChordForOf}><Text>ForOf</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => { CHORD.forEach(({ freq, ms }) => NativeModules.Audio.beep(freq, ms)); }}>
+          <Text>ForEach</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    fnout = compile_tsx_to_eapp(fn_loop_sample)
+    fn_loop_expected = [
+        "ON|ev1|set acc=0;set i=1;while i<=n;if i==2 then set i=i+1;if i==2 then continue;if i==5 then break;set acc=acc+i;set i=i+1;end;set total=acc",
+        "ON|ev2|set k=0;while k<n;set k=k+1;end;set total=k",
+        "ON|ev3|set m=0;set m=m+2;while m<4;set m=m+2;end;set total=m",
+        "ON|ev4|beep:523:100;beep:659:100;beep:784:120",
+        "BTN|ForOf|ev4|secondary|1",
+        "BTN|ForEach|ev4|secondary|1",
+    ]
+    fnfailed = [s for s in fn_loop_expected if s not in fnout]
+    if fnfailed:
+        print("FUNCTION LOOP TEST FAILED. Missing:", fnfailed, file=sys.stderr)
+        print("Output:\n" + fnout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
@@ -2925,6 +3276,7 @@ const styles = StyleSheet.create({
         ("valid_parser", len(validate_eapp_text("parser", pout)) == 0),
         ("valid_fetch_dt", len(validate_eapp_text("fetch_dt", fout)) == 0),
         ("valid_loops", len(validate_eapp_text("loops", lout)) == 0),
+        ("valid_fn_loops", len(validate_eapp_text("fn_loops", fnout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -2932,13 +3284,15 @@ const styles = StyleSheet.create({
         ("unclosed_if", any("unclosed IF" in e for e in validate_eapp_text("bad", "H|T|S\nIF|x>0\nTEXT|Hi|1\n"))),
         ("stray_else", any("stray ELSE" in e for e in validate_eapp_text("bad", "H|T|S\nELSE\nTEXT|Hi|1\n"))),
         ("stray_endif", any("stray ENDIF" in e for e in validate_eapp_text("bad", "H|T|S\nENDIF\n"))),
+        ("unclosed_while", any("unclosed 'while'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|while x>0;set x=x-1\n"))),
+        ("stray_end", any("stray 'end'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|set x=1;end\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

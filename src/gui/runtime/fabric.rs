@@ -1170,17 +1170,44 @@ fn draw_script(
     }
 }
 
-fn run_vm_statement(stmt: &str) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoopCtrl {
+    Next,
+    Break,
+    Continue,
+}
+
+const MAX_LOOP_ITERS: usize = 256;
+const MAX_LOOP_DEPTH: u8 = 4;
+
+fn run_vm_statement(stmt: &str) -> LoopCtrl {
     let s = stmt.trim();
+    if s.is_empty() {
+        return LoopCtrl::Next;
+    }
+    if s == "break" {
+        return LoopCtrl::Break;
+    }
+    if s == "continue" {
+        return LoopCtrl::Continue;
+    }
+    if let Some(rest) = s.strip_prefix("if ") {
+        if let Some((cond, body)) = rest.split_once(" then ") {
+            if app_vm::eval_cond(cond) {
+                return run_vm_statement(body);
+            }
+            return LoopCtrl::Next;
+        }
+    }
     if s == "nav:back" {
         if !nav_pop() {
             let _ = services::sys::open_rn_app("launcher");
         }
-        return;
+        return LoopCtrl::Next;
     }
     if let Some(target) = s.strip_prefix("nav:") {
         nav_push(target);
-        return;
+        return LoopCtrl::Next;
     }
     match app_vm::exec_stmt(s) {
         VmEffect::Handled => {}
@@ -1196,15 +1223,86 @@ fn run_vm_statement(stmt: &str) {
             }
         }
     }
+    LoopCtrl::Next
+}
+
+/// Execute a semicolon-separated Mini-VM script block with nested `while <cond>;...;end`,
+/// `break`, and `continue` support (bounded to `MAX_LOOP_ITERS` iterations & `MAX_LOOP_DEPTH` nesting).
+fn run_vm_block(script: &str, depth: u8) -> LoopCtrl {
+    if depth > MAX_LOOP_DEPTH {
+        return LoopCtrl::Next;
+    }
+    let bytes = script.as_bytes();
+    let len = bytes.len();
+    let mut pos = 0usize;
+    while pos < len {
+        let mut end = pos;
+        while end < len && bytes[end] != b';' {
+            end += 1;
+        }
+        let stmt = script[pos..end].trim();
+        let next_pos = if end < len { end + 1 } else { len };
+
+        if let Some(cond) = stmt.strip_prefix("while ") {
+            // Find matching `end` statement at this nesting level
+            let body_start = next_pos;
+            let mut scan = next_pos;
+            let mut nest = 1usize;
+            let mut body_end = len;
+            let mut after_end = len;
+            while scan < len {
+                let mut seg_end = scan;
+                while seg_end < len && bytes[seg_end] != b';' {
+                    seg_end += 1;
+                }
+                let seg = script[scan..seg_end].trim();
+                let seg_next = if seg_end < len { seg_end + 1 } else { len };
+                if seg.starts_with("while ") {
+                    nest += 1;
+                } else if seg == "end" {
+                    nest -= 1;
+                    if nest == 0 {
+                        body_end = scan;
+                        after_end = seg_next;
+                        break;
+                    }
+                }
+                scan = seg_next;
+            }
+            let body = &script[body_start..body_end];
+            let cond = cond.trim();
+            for _ in 0..MAX_LOOP_ITERS {
+                if !app_vm::eval_cond(cond) {
+                    break;
+                }
+                match run_vm_block(body, depth + 1) {
+                    LoopCtrl::Next | LoopCtrl::Continue => {}
+                    LoopCtrl::Break => break,
+                }
+            }
+            pos = after_end;
+            continue;
+        }
+
+        if stmt == "end" {
+            pos = next_pos;
+            continue;
+        }
+
+        match run_vm_statement(stmt) {
+            LoopCtrl::Next => {}
+            ctrl => return ctrl,
+        }
+        pos = next_pos;
+    }
+    LoopCtrl::Next
 }
 
 fn run_mount_effects(script: &str) {
     for line in script.lines() {
         let line = line.trim();
         if let Some(body) = line.strip_prefix("EFFECT|mount|") {
-            for stmt in body.split(';') {
-                run_vm_statement(stmt);
-            }
+            let _ = run_vm_block(body, 0);
         }
     }
     let _ = app_vm::take_dirty_mask();
@@ -1222,9 +1320,7 @@ fn ensure_app_mounted(fallback_title: &str, script: &str) {
     let (unmount_len, mounted) = app_vm::take_lifecycle(&mut prev_unmount);
     if unmount_len > 0 {
         let stmts = core::str::from_utf8(&prev_unmount[..unmount_len]).unwrap_or("");
-        for stmt in stmts.split(';') {
-            run_vm_statement(stmt);
-        }
+        let _ = run_vm_block(stmts, 0);
     }
     if mounted {
         run_mount_effects(script);
@@ -1247,9 +1343,7 @@ fn flush_dep_effects(script: &str) {
             if let Some(rest) = line.strip_prefix("EFFECT|") {
                 if let Some((deps, body)) = rest.split_once('|') {
                     if app_vm::deps_match_mask(deps, dirty) {
-                        for stmt in body.split(';') {
-                            run_vm_statement(stmt);
-                        }
+                        let _ = run_vm_block(body, 0);
                     }
                 }
             }
@@ -1284,9 +1378,7 @@ pub fn tick(now_ms: u64) {
                 if let Some((ms_s, body)) = rest.split_once('|') {
                     let interval_ms = ms_s.trim().parse::<u64>().unwrap_or(1000);
                     if app_vm::check_timer(timer_idx, now_ms, interval_ms) {
-                        for stmt in body.split(';') {
-                            run_vm_statement(stmt);
-                        }
+                        let _ = run_vm_block(body, 0);
                         fired = true;
                     }
                 }
@@ -1309,9 +1401,7 @@ fn dispatch_event(script: &str, event: &str) {
         if let Some(rest) = line.strip_prefix("ON|") {
             if let Some((name, body)) = rest.split_once('|') {
                 if name == event {
-                    for stmt in body.split(';') {
-                        run_vm_statement(stmt);
-                    }
+                    let _ = run_vm_block(body, 0);
                     flush_dep_effects(script);
                     mark_dirty();
                     return;
@@ -1319,7 +1409,7 @@ fn dispatch_event(script: &str, event: &str) {
             }
         }
     }
-    run_vm_statement(event);
+    let _ = run_vm_statement(event);
     flush_dep_effects(script);
     mark_dirty();
 }

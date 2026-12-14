@@ -219,8 +219,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_push(args: argparse.Namespace) -> int:
-    app_dir = APPS_DIR / args.id
+def _push_app_to_board(app_dir: Path, port: str, baud: int, run_after: bool) -> int:
+    tsx_path = app_dir / "App.tsx"
+    if tsx_path.is_file():
+        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+        (app_dir / "app.eapp").write_text(compiled, encoding="utf-8")
+
     errs = validate_app_dir(app_dir)
     if errs:
         for e in errs:
@@ -230,7 +234,7 @@ def cmd_push(args: argparse.Namespace) -> int:
     try:
         import serial  # type: ignore
     except ImportError:
-        print("Error: pyserial is required for `push` (pip install pyserial)", file=sys.stderr)
+        print("Error: pyserial is required for `push`/`watch` (pip install pyserial)", file=sys.stderr)
         return 1
 
     manifest = json.loads((app_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -239,13 +243,14 @@ def cmd_push(args: argparse.Namespace) -> int:
         for ln in (app_dir / "app.eapp").read_text(encoding="utf-8").splitlines()
         if ln.strip() and not ln.strip().startswith("#")
     ]
-    script_inline = ";".join(lines)
+    script_escaped = "\\n".join(lines)
     title_token = str(manifest["title"]).replace(" ", "_")
-    wire = f"pkg install {manifest['id']} {title_token} {script_inline}\r\n"
+    color_token = str(manifest.get("color", "0x05BF"))
+    wire = f"pkg install {manifest['id']} {title_token} {color_token} {script_escaped}\r\n"
 
     s = serial.Serial()
-    s.port = args.port
-    s.baudrate = args.baud
+    s.port = port
+    s.baudrate = baud
     s.timeout = 0.1
     s.dtr = False
     s.rts = False
@@ -253,15 +258,41 @@ def cmd_push(args: argparse.Namespace) -> int:
     try:
         s.reset_input_buffer()
         s.write(wire.encode("utf-8"))
-        time.sleep(0.8)
+        time.sleep(0.6)
         out = s.read_all().decode("utf-8", errors="replace").strip()
         print(out or "(no response)")
-        if args.run:
+        if run_after:
             s.write(f"pkg run {manifest['id']}\r\n".encode("utf-8"))
             time.sleep(0.4)
             print(s.read_all().decode("utf-8", errors="replace").strip())
     finally:
         s.close()
+    return 0
+
+
+def cmd_push(args: argparse.Namespace) -> int:
+    return _push_app_to_board(APPS_DIR / args.id, args.port, args.baud, args.run)
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    """React Native Fast Refresh: watch App.tsx -> compile -> push & run on board."""
+    app_dir = APPS_DIR / args.id
+    tsx_path = app_dir / "App.tsx"
+    if not tsx_path.is_file():
+        print(f"Error: {tsx_path} not found", file=sys.stderr)
+        return 1
+    print(f"Fast Refresh watching {tsx_path} -> {args.port} (Ctrl+C to stop)")
+    last_mtime = 0.0
+    try:
+        while True:
+            mtime = tsx_path.stat().st_mtime
+            if mtime != last_mtime:
+                last_mtime = mtime
+                print(f"[Fast Refresh] Rebuilding & pushing '{args.id}'...")
+                _push_app_to_board(app_dir, args.port, args.baud, True)
+            time.sleep(0.3)
+    except KeyboardInterrupt:
+        print("\nStopped Fast Refresh.")
     return 0
 
 
@@ -629,12 +660,18 @@ def main() -> int:
     p_serve.add_argument("--port", type=int, default=8088)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_push = sub.add_parser("push", help="Install a local app to a connected board via serial")
+    p_push = sub.add_parser("push", help="Build & install a local app to a connected board via serial")
     p_push.add_argument("id", help="App id under apps/<id>")
     p_push.add_argument("--port", default="/dev/ttyUSB0")
     p_push.add_argument("--baud", type=int, default=115200)
     p_push.add_argument("--run", action="store_true", help="Launch app immediately after install")
     p_push.set_defaults(func=cmd_push)
+
+    p_watch = sub.add_parser("watch", help="Fast Refresh: watch App.tsx and auto-push to board")
+    p_watch.add_argument("id", help="App id under apps/<id>")
+    p_watch.add_argument("--port", default="/dev/ttyUSB0")
+    p_watch.add_argument("--baud", type=int, default=115200)
+    p_watch.set_defaults(func=cmd_watch)
 
     args = parser.parse_args()
     return int(args.func(args))

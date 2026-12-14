@@ -1,15 +1,34 @@
+import {
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  StatRow,
+  StyleSheet,
+  NativeModules,
+} from "@esp32-os/react-native";
+
 export default function SysMonApp() {
   return (
-    <Screen title="SysMon" subtitle="Live Hardware & Storage Telemetry">
-      <Col gap={8} flex={1}>
-        <Stat label1="Board" value1="{board}" label2="Uptime" value2="{uptime}s" />
-        <Stat label1="Heap" value1="{heap}" label2="Wi-Fi IP" value2="{wifi}" />
-        <Stat label1="Flash /home" value1="{fs_files}" label2="Free Flash" value2="{fs_free}" />
-        <Row gap={8} height={36}>
-          <Button title="Wi-Fi" variant="primary" onPress={() => Native.net.wifi()} />
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+    <SafeAreaView title="SysMon" subtitle="Live Hardware & Storage Telemetry">
+      <View style={styles.container}>
+        <StatRow label1="Board" value1="{board}" label2="Uptime" value2="{uptime}s" />
+        <StatRow label1="Heap" value1="{heap}" label2="Wi-Fi IP" value2="{wifi}" />
+        <StatRow label1="Flash /home" value1="{fs_files}" label2="Free Flash" value2="{fs_free}" />
+        <View style={styles.row}>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.openWifi()}>
+            <Text>Wi-Fi</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

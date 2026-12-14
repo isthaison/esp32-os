@@ -1,14 +1,34 @@
+import {
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  Card,
+  StatRow,
+  StyleSheet,
+  NativeModules,
+} from "@esp32-os/react-native";
+
 export default function PowerApp() {
   return (
-    <Screen title="Battery & Power" subtitle="Power Telemetry & Reboot">
-      <Col gap={8} flex={1}>
-        <Stat label1="Battery" value1="{battery}" label2="Uptime" value2="{uptime}s" />
+    <SafeAreaView title="Battery & Power" subtitle="Power Telemetry & Reboot">
+      <View style={styles.container}>
+        <StatRow label1="Battery" value1="{battery}" label2="Uptime" value2="{uptime}s" />
         <Card title="Hardware" body="Board: {board} | Free Flash: {fs_free}" />
-        <Row gap={8} height={36}>
-          <Button title="Reboot OS" variant="danger" onPress={() => Native.power.reboot()} />
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+        <View style={styles.row}>
+          <TouchableOpacity variant="danger" onPress={() => NativeModules.Power.reboot()}>
+            <Text>Reboot OS</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

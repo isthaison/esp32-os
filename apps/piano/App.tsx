@@ -1,22 +1,53 @@
+import {
+  useState,
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  Card,
+  StyleSheet,
+  NativeModules,
+} from "@esp32-os/react-native";
+
 export default function PianoApp() {
   const [notes, setNotes] = useState(0);
 
   return (
-    <Screen title="TonePad" subtitle="ES8311 Audio Synthesizer">
-      <Col gap={8} flex={1}>
+    <SafeAreaView title="TonePad" subtitle="ES8311 Audio Synthesizer">
+      <View style={styles.container}>
         <Card title="Synth Status" body="Notes played: {notes}" />
-        <Row gap={8} height={44}>
-          <Button title="C5" variant="primary" onPress={() => { Native.beep(523, 160); setNotes(notes + 1); }} />
-          <Button title="D5" variant="primary" onPress={() => { Native.beep(587, 160); setNotes(notes + 1); }} />
-          <Button title="E5" variant="primary" onPress={() => { Native.beep(659, 160); setNotes(notes + 1); }} />
-          <Button title="G5" variant="primary" onPress={() => { Native.beep(784, 160); setNotes(notes + 1); }} />
-        </Row>
-        <Row gap={8} height={36}>
-          <Button title="A5" variant="secondary" onPress={() => { Native.beep(880, 180); setNotes(notes + 1); }} />
-          <Button title="C6" variant="secondary" onPress={() => { Native.beep(1046, 200); setNotes(notes + 1); }} />
-          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
-        </Row>
-      </Col>
-    </Screen>
+        <View style={styles.keysRow}>
+          <TouchableOpacity variant="primary" onPress={() => { NativeModules.Audio.beep(523, 160); setNotes(notes + 1); }}>
+            <Text>C5</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => { NativeModules.Audio.beep(587, 160); setNotes(notes + 1); }}>
+            <Text>D5</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => { NativeModules.Audio.beep(659, 160); setNotes(notes + 1); }}>
+            <Text>E5</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => { NativeModules.Audio.beep(784, 160); setNotes(notes + 1); }}>
+            <Text>G5</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.row}>
+          <TouchableOpacity variant="secondary" onPress={() => { NativeModules.Audio.beep(880, 180); setNotes(notes + 1); }}>
+            <Text>A5</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => { NativeModules.Audio.beep(1046, 200); setNotes(notes + 1); }}>
+            <Text>C6</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "column", gap: 8 },
+  keysRow: { flexDirection: "row", gap: 8, height: 44 },
+  row: { flexDirection: "row", gap: 8, height: 36 },
+});

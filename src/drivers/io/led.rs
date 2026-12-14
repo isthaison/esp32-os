@@ -44,6 +44,11 @@ pub fn is_ready() -> bool {
     LED_STATE.with(|slot| slot.is_some())
 }
 
+/// Return `(is_on, (r, g, b))` if a board status LED is initialised.
+pub fn status() -> Option<(bool, (u8, u8, u8))> {
+    LED_STATE.with(|slot| slot.as_ref().map(|s| (s.is_on, s.rgb)))
+}
+
 /// Turn the status LED on (for RGB LEDs, uses a dim white or the last colour).
 pub fn on() -> Result<(), &'static str> {
     LED_STATE.with(|slot| {

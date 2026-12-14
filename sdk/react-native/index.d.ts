@@ -122,6 +122,13 @@ export declare const NativeModules: {
     brightnessUp(): void;
     brightnessDown(): void;
   };
+  Led: {
+    on(): void;
+    off(): void;
+    toggle(): void;
+    setRgb(r: number, g: number, b: number): void;
+    setPreset(preset: "warm" | "cool" | "red" | "green" | "blue" | "purple" | "off"): void;
+  };
   Locale: {
     setLang(lang: "en" | "vi" | "zh"): void;
     tzUp(): void;
@@ -349,6 +356,7 @@ declare global {
   const theme: string;
   const accent: string;
   const brightness: string;
+  const led_state: string;
   const fs_files: string;
   const fs_free: string;
   const int_storage: string;

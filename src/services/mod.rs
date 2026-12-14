@@ -11,6 +11,7 @@ pub mod ble;
 pub mod camera;
 pub mod display;
 pub mod fs;
+pub mod led;
 pub mod locale;
 pub mod net;
 pub mod notify;
@@ -56,6 +57,7 @@ pub static SERVICES: &[&dyn OsService] = &[
     &ble::BleService,
     &display::DisplayService,
     &fs::FsService,
+    &led::LedService,
     &locale::LocaleService,
     &net::NetService,
     &notify::NotifyService,

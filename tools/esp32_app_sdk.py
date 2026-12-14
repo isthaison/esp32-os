@@ -37,7 +37,7 @@ VALID_OPCODES = {
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
@@ -909,6 +909,12 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Led\.setRgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$', s)
+    if m:
+        return f"led:rgb:{m.group(1)}:{m.group(2)}:{m.group(3)}"
+    m = re.match(r'^NativeModules\.Led\.setPreset\(\s*["\'](warm|cool|red|green|blue|purple|off)["\']\s*\)$', s)
+    if m:
+        return f"led:preset:{m.group(1)}"
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
@@ -1009,6 +1015,9 @@ def _compile_js_stmt(
         "NativeModules.Audio.toggleMute()": "beep:mute",
         "NativeModules.Audio.playAlarmVoice()": "beep:alarm_voice",
         "NativeModules.Fs.mountSd()": "fs:mount_sd",
+        "NativeModules.Led.on()": "led:on",
+        "NativeModules.Led.off()": "led:off",
+        "NativeModules.Led.toggle()": "led:toggle",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",
@@ -3776,6 +3785,9 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Audio.playWavState("msg")}><Text>WavSt</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Sys.killTask("msg")}><Text>Kill</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => Notifications.speakLatest()}><Text>ReadAlert</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Led.toggle()}><Text>LedTog</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Led.setPreset("warm")}><Text>LedWarm</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Led.setRgb(10, 20, 30)}><Text>LedRgb</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3785,6 +3797,9 @@ export default function FlowPipeApp() {
         "BTN|WavSt|beep:wav_state:msg|primary|1",
         "BTN|Kill|sys:kill:msg|primary|1",
         "BTN|ReadAlert|notify:speak|primary|1",
+        "BTN|LedTog|led:toggle|primary|1",
+        "BTN|LedWarm|led:preset:warm|primary|1",
+        "BTN|LedRgb|led:rgb:10:20:30|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

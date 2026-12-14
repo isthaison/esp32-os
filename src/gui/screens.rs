@@ -58,6 +58,7 @@ pub struct Frame {
     pub wifi_pass_len: usize,
     pub wifi_scroll: i32,
     pub tasks_scroll: i32,
+    pub tasks_tab: u8,
     pub ble_scroll: i32,
     pub apps_scroll: i32,
     pub settings_scroll: i32,

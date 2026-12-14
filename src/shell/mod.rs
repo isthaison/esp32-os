@@ -1308,11 +1308,23 @@ fn cmd_kbd(args: &[&str]) {
     };
 
     let handled = match first {
-        "bs" | "backspace" => gui::handle_external_key(KeyboardEvent::Backspace),
-        "enter" | "submit" => gui::handle_external_key(KeyboardEvent::Submit),
-        "esc" | "cancel" => gui::cancel_external_input(),
+        "bs" | "backspace" => {
+            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyBackspace);
+            gui::handle_external_key(KeyboardEvent::Backspace)
+        }
+        "enter" | "submit" => {
+            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyEnter);
+            gui::handle_external_key(KeyboardEvent::Submit)
+        }
+        "esc" | "cancel" => {
+            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyEsc);
+            gui::cancel_external_input()
+        }
         _ => {
             let text = args[1..].join(" ");
+            for &b in text.as_bytes() {
+                crate::kernel::input::push(crate::kernel::input::InputEvent::KeyChar(b));
+            }
             gui::type_external_text(&text)
         }
     };

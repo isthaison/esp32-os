@@ -218,6 +218,7 @@ struct UiState {
     wifi_pass_len: usize,
     wifi_scroll: i32,
     tasks_scroll: i32,
+    tasks_tab: u8,
     ble_scroll: i32,
     apps_scroll: i32,
     settings_scroll: i32,
@@ -264,6 +265,7 @@ impl UiState {
             wifi_pass_len: 0,
             wifi_scroll: 0,
             tasks_scroll: 0,
+            tasks_tab: 0,
             ble_scroll: 0,
             apps_scroll: 0,
             settings_scroll: 0,
@@ -1092,6 +1094,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_pass_len,
         wifi_scroll,
         tasks_scroll,
+        tasks_tab,
         ble_scroll,
         apps_scroll,
         settings_scroll,
@@ -1145,6 +1148,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.wifi_pass_len,
             state.wifi_scroll,
             state.tasks_scroll,
+            state.tasks_tab,
             state.ble_scroll,
             state.apps_scroll,
             state.settings_scroll,
@@ -1201,6 +1205,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         wifi_pass_len,
         wifi_scroll,
         tasks_scroll,
+        tasks_tab,
         ble_scroll,
         apps_scroll,
         settings_scroll,
@@ -1328,7 +1333,12 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             if !in_rect(start_x, start_y, list_rect) {
                 return false;
             }
-            let count = executor::EXECUTOR.task_info().len();
+            let tab = STATE.with(|s| s.tasks_tab);
+            let count = if tab == 1 {
+                crate::kernel::service::count()
+            } else {
+                executor::EXECUTOR.task_info().len()
+            };
             let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
             if metrics.max_scroll == 0 {
                 return false;

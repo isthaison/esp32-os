@@ -84,3 +84,8 @@ pub fn register(name: &'static str, kind: &'static str, state: ServiceState, det
 pub fn list() -> [Option<ServiceInfo>; MAX_SERVICES] {
     SERVICES.with(|t| t.entries)
 }
+
+/// Number of registered services.
+pub fn count() -> usize {
+    SERVICES.with(|t| t.entries.iter().filter(|e| e.is_some()).count())
+}

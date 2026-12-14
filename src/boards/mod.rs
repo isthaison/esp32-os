@@ -250,3 +250,27 @@ pub struct Board {
     /// Free-form notes shown by the `board` shell command.
     pub notes: &'static str,
 }
+
+/// Record the outcome of a board driver bring-up in the kernel service registry.
+#[allow(dead_code)]
+pub fn report_service<T>(
+    name: &'static str,
+    kind: &'static str,
+    ok_detail: &'static str,
+    res: &Result<T, &'static str>,
+) {
+    match res {
+        Ok(_) => crate::kernel::service::register(
+            name,
+            kind,
+            crate::kernel::service::ServiceState::Running,
+            ok_detail,
+        ),
+        Err(reason) => crate::kernel::service::register(
+            name,
+            kind,
+            crate::kernel::service::ServiceState::Failed,
+            reason,
+        ),
+    }
+}

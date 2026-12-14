@@ -3,6 +3,7 @@
 use core::fmt::Write;
 
 use crate::kernel::executor;
+use crate::kernel::service::{self, MAX_SERVICES, ServiceState};
 
 use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
@@ -45,20 +46,49 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let spawn_w = 82;
     let spawn_x = canvas.width() - MARGIN - spawn_w;
     let spawn_rect = (spawn_x, title_y + 2, spawn_w, 22);
+    let show_services = frame.tasks_tab == 1;
+    if !show_services {
+        components::button(
+            canvas,
+            spawn_rect,
+            "+ SPAWN",
+            ButtonStyle::Primary,
+            components::is_pressed(frame.press_pos, spawn_rect, 4),
+        );
+    }
+
+    let tab_label = if show_services { "TASKS" } else { "SERVICES" };
+    let tab_w = Canvas::text_width(tab_label, 1) + 18;
+    let tab_x = if show_services {
+        canvas.width() - MARGIN - tab_w
+    } else {
+        spawn_x - tab_w - 8
+    };
+    let tab_rect = (tab_x, title_y + 2, tab_w, 22);
     components::button(
         canvas,
-        spawn_rect,
-        "+ SPAWN",
-        ButtonStyle::Primary,
-        components::is_pressed(frame.press_pos, spawn_rect, 4),
+        tab_rect,
+        tab_label,
+        if show_services {
+            ButtonStyle::Primary
+        } else {
+            ButtonStyle::Secondary
+        },
+        components::is_pressed(frame.press_pos, tab_rect, 4),
     );
 
     let mut badge = FmtBuf::<16>::new();
-    let _ = write!(badge, "{} alive", frame.alive);
+    if show_services {
+        let _ = write!(badge, "{} units", service::count());
+    } else {
+        let _ = write!(badge, "{} alive", frame.alive);
+    }
     let badge_w = Canvas::text_width(badge.as_str(), 1) + 18;
-    let badge_x = spawn_x - badge_w - 8;
-    canvas.round_rect(badge_x, title_y + 3, badge_w, 20, 10, theme::surface_hi());
-    canvas.text(badge_x + 9, title_y + 9, badge.as_str(), 1, theme::GREEN);
+    let badge_x = tab_x - badge_w - 8;
+    if badge_x > MARGIN + 70 {
+        canvas.round_rect(badge_x, title_y + 3, badge_w, 20, 10, theme::surface_hi());
+        canvas.text(badge_x + 9, title_y + 9, badge.as_str(), 1, theme::GREEN);
+    }
 
     let panel_y = title_y + if compact { 24 } else if narrow { 42 } else { 62 };
     let panel_h = (height - FOOTER - if compact { 4 } else { 12 } - panel_y).max(60);
@@ -70,11 +100,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             panel_y,
             panel_w,
             panel_h,
-            "RUNNING TASKS",
+            if show_services {
+                "SYSTEM SERVICES"
+            } else {
+                "RUNNING TASKS"
+            },
             theme::accent(),
             false,
         );
-        if !narrow {
+        if !narrow && !show_services {
             canvas.text_right(
                 MARGIN + panel_w - 24,
                 panel_y + 14,
@@ -96,56 +130,118 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 
     if !compact {
         let header_y = panel_y + 38;
-        canvas.text(MARGIN + 20, header_y, "ID", 1, theme::text_faint());
-        canvas.text(MARGIN + 72, header_y, "NAME", 1, theme::text_faint());
-        canvas.text(state_x, header_y, "STATE", 1, theme::text_faint());
-        canvas.text_right(MARGIN + panel_w - 18, header_y, "POLLS", 1, theme::text_faint());
+        if show_services {
+            canvas.text(MARGIN + 20, header_y, "UNIT", 1, theme::text_faint());
+            canvas.text(MARGIN + 132, header_y, "KIND", 1, theme::text_faint());
+            canvas.text(state_x, header_y, "STATE", 1, theme::text_faint());
+            canvas.text_right(MARGIN + panel_w - 18, header_y, "DETAIL", 1, theme::text_faint());
+        } else {
+            canvas.text(MARGIN + 20, header_y, "ID", 1, theme::text_faint());
+            canvas.text(MARGIN + 72, header_y, "NAME", 1, theme::text_faint());
+            canvas.text(state_x, header_y, "STATE", 1, theme::text_faint());
+            canvas.text_right(MARGIN + panel_w - 18, header_y, "POLLS", 1, theme::text_faint());
+        }
     }
 
     let rect = list_rect(canvas.width(), canvas.height());
-    let tasks_slice = &frame.tasks;
-    components::scroll_list(
-        canvas,
-        rect,
-        tasks_slice.len(),
-        22,
-        3,
-        frame.tasks_scroll,
-        frame.press_pos,
-        |canvas, row_rect, index, pressed| {
-            let task = &tasks_slice[index];
-            let stoppable = task.name == "app-counter" && task.state != "finished";
-            if stoppable && pressed {
-                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::accent_dark());
-                canvas.round_rect_stroke(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::RED);
-            } else if index % 2 == 0 {
-                canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::surface_hi());
-            }
+    if show_services {
+        let all_services = service::list();
+        let mut items = [None; MAX_SERVICES];
+        let mut count = 0usize;
+        for entry in all_services.iter().flatten() {
+            items[count] = Some(*entry);
+            count += 1;
+        }
+        components::scroll_list(
+            canvas,
+            rect,
+            count,
+            22,
+            3,
+            frame.tasks_scroll,
+            frame.press_pos,
+            |canvas, row_rect, index, _pressed| {
+                let Some(svc) = items[index] else { return };
+                if index % 2 == 0 {
+                    canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::surface_hi());
+                }
+                let ry = row_rect.1 + 7;
+                let color = match svc.state {
+                    ServiceState::Running => theme::GREEN,
+                    ServiceState::Failed => theme::RED,
+                    ServiceState::Starting => theme::AMBER,
+                    ServiceState::Stopped => theme::text_faint(),
+                };
+                canvas.round_rect(row_rect.0 + 6, ry + 3, 5, 5, 2, color);
+                canvas.text(row_rect.0 + 18, ry, truncate(svc.name, 14), 1, theme::text());
+                if !compact {
+                    canvas.text(MARGIN + 132, ry, svc.kind, 1, theme::text_dim());
+                }
+                canvas.text(state_x, ry, svc.state.as_str(), 1, color);
+                if !narrow {
+                    canvas.text_right(
+                        row_rect.0 + row_rect.2 - 6,
+                        ry,
+                        truncate(svc.detail, 24),
+                        1,
+                        theme::text_dim(),
+                    );
+                }
+            },
+        );
+    } else {
+        let tasks_slice = &frame.tasks;
+        components::scroll_list(
+            canvas,
+            rect,
+            tasks_slice.len(),
+            22,
+            3,
+            frame.tasks_scroll,
+            frame.press_pos,
+            |canvas, row_rect, index, pressed| {
+                let task = &tasks_slice[index];
+                let stoppable = task.name == "app-counter" && task.state != "finished";
+                if stoppable && pressed {
+                    canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::accent_dark());
+                    canvas.round_rect_stroke(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::RED);
+                } else if index % 2 == 0 {
+                    canvas.round_rect(row_rect.0, row_rect.1, row_rect.2, row_rect.3, 6, theme::surface_hi());
+                }
 
-            let ry = row_rect.1 + 7;
-            let color = theme::state_color(task.state);
-            let mut id = FmtBuf::<8>::new();
-            let _ = write!(id, "{}", task.id);
-            canvas.text_right(row_rect.0 + 36, ry, id.as_str(), 1, theme::text_dim());
-            canvas.round_rect(row_rect.0 + 46, ry + 3, 5, 5, 2, color);
-            canvas.text(row_rect.0 + 60, ry, truncate(task.name, name_max), 1, theme::text());
-            canvas.text(state_x, ry, task.state, 1, color);
+                let ry = row_rect.1 + 7;
+                let color = theme::state_color(task.state);
+                let mut id = FmtBuf::<8>::new();
+                let _ = write!(id, "{}", task.id);
+                canvas.text_right(row_rect.0 + 36, ry, id.as_str(), 1, theme::text_dim());
+                canvas.round_rect(row_rect.0 + 46, ry + 3, 5, 5, 2, color);
+                canvas.text(row_rect.0 + 60, ry, truncate(task.name, name_max), 1, theme::text());
+                canvas.text(state_x, ry, task.state, 1, color);
 
-            let mut polls = FmtBuf::<12>::new();
-            let _ = write!(polls, "{}", task.polls);
-            canvas.text_right(row_rect.0 + row_rect.2 - 6, ry, polls.as_str(), 1, theme::text_dim());
-        },
-    );
+                let mut polls = FmtBuf::<12>::new();
+                let _ = write!(polls, "{}", task.polls);
+                canvas.text_right(row_rect.0 + row_rect.2 - 6, ry, polls.as_str(), 1, theme::text_dim());
+            },
+        );
+    }
 
     if !compact {
-        let mut summary = FmtBuf::<48>::new();
-        let _ = write!(
-            summary,
-            "{} tasks tracked | {} alive | {} spawned since boot",
-            frame.tasks.len(),
-            frame.alive,
-            frame.spawned
-        );
+        let mut summary = FmtBuf::<56>::new();
+        if show_services {
+            let _ = write!(
+                summary,
+                "{} registered kernel/driver services (Ubuntu-style units)",
+                service::count()
+            );
+        } else {
+            let _ = write!(
+                summary,
+                "{} tasks tracked | {} alive | {} spawned since boot",
+                frame.tasks.len(),
+                frame.alive,
+                frame.spawned
+            );
+        }
         components::text(
             canvas,
             MARGIN + 24,
@@ -163,9 +259,30 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     let compact = height < 240;
     let narrow = width < 640;
     let title_y = super::super::screens::top_bar_h(height) + if compact { 4 } else if narrow { 14 } else { 26 };
-    let spawn_rect = (width - MARGIN - 82, title_y + 2, 82, 22);
-    if in_rect(x, y, spawn_rect) {
+    let show_services = STATE.with(|s| s.tasks_tab == 1);
+    let spawn_x = width - MARGIN - 82;
+    let spawn_rect = (spawn_x, title_y + 2, 82, 22);
+    if !show_services && in_rect(x, y, spawn_rect) {
         spawn_counter_app();
+        return;
+    }
+
+    let tab_label = if show_services { "TASKS" } else { "SERVICES" };
+    let tab_w = Canvas::text_width(tab_label, 1) + 18;
+    let tab_x = if show_services {
+        width - MARGIN - tab_w
+    } else {
+        spawn_x - tab_w - 8
+    };
+    let tab_rect = (tab_x, title_y + 2, tab_w, 22);
+    if in_rect(x, y, tab_rect) {
+        STATE.with(|s| {
+            s.tasks_tab = if s.tasks_tab == 1 { 0 } else { 1 };
+            s.tasks_scroll = 0;
+        });
+        return;
+    }
+    if show_services {
         return;
     }
 

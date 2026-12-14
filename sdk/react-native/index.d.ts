@@ -136,6 +136,9 @@ export declare const NativeModules: {
     read(pinOrStateKey: string | number): void;
     allOff(): void;
   };
+  I2c: {
+    scan(): void;
+  };
   Locale: {
     setLang(lang: "en" | "vi" | "zh"): void;
     tzUp(): void;
@@ -334,7 +337,8 @@ export type ListSource =
   | "services"
   | "dmesg"
   | "notifs"
-  | "gpio_pins";
+  | "gpio_pins"
+  | "i2c_devs";
 
 export declare function List(props: {
   key?: string | number;
@@ -367,6 +371,8 @@ declare global {
   const led_state: string;
   const gpio_count: string;
   const gpio_summary: string;
+  const i2c_count: string;
+  const i2c_summary: string;
   const fs_files: string;
   const fs_free: string;
   const int_storage: string;

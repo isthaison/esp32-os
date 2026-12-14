@@ -12,6 +12,7 @@ pub mod camera;
 pub mod display;
 pub mod fs;
 pub mod gpio;
+pub mod i2c;
 pub mod led;
 pub mod locale;
 pub mod net;
@@ -59,6 +60,7 @@ pub static SERVICES: &[&dyn OsService] = &[
     &display::DisplayService,
     &fs::FsService,
     &gpio::GpioService,
+    &i2c::I2cService,
     &led::LedService,
     &locale::LocaleService,
     &net::NetService,

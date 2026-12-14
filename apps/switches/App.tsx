@@ -31,6 +31,7 @@ export default function SwitchesApp() {
   const [relayC, setRelayC] = useState(0);
   const [relayD, setRelayD] = useState(0);
   const [sel_pin, setSelPin] = useState("Tap a pin");
+  const [sel_i2c, setSelI2c] = useState("Tap device");
 
   const active = useMemo(() => relayA + relayB + relayC + relayD, [relayA, relayB, relayC, relayD]);
 
@@ -41,6 +42,10 @@ export default function SwitchesApp() {
           <TouchableOpacity style={styles.ledCard} onPress={() => navigation.navigate("ports")}>
             <Text style={styles.ledTitle}>Board GPIO &amp; Ports ({gpio_summary})</Text>
             <Text style={styles.ledVal}>Open &gt;</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.ledCard} onPress={() => navigation.navigate("i2c")}>
+            <Text style={styles.ledTitle}>I2C0 Bus Scanner ({i2c_summary})</Text>
+            <Text style={styles.ledVal}>Scan &gt;</Text>
           </TouchableOpacity>
           <View style={styles.ledCard}>
             <Text style={styles.ledTitle}>Onboard RGB LED</Text>
@@ -129,6 +134,24 @@ export default function SwitchesApp() {
             </TouchableOpacity>
             <TouchableOpacity variant="danger" onPress={() => NativeModules.Gpio.allOff()}>
               <Text>All Low</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Screen>
+
+      <Screen name="i2c" title="I2C0 Bus Scanner">
+        <View style={styles.col}>
+          <View style={styles.ledCard}>
+            <Text style={styles.ledTitle}>{board} · {i2c_summary}</Text>
+            <Text style={styles.ledVal}>{sel_i2c}</Text>
+          </View>
+          <List source="i2c_devs" onSelect="sel_i2c" flex={1} />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.I2c.scan()}>
+              <Text>Scan I2C0 Bus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("ports")}>
+              <Text>GPIO Ports</Text>
             </TouchableOpacity>
           </View>
         </View>

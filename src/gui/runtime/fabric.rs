@@ -1984,6 +1984,7 @@ fn list_item_count(source: &str) -> usize {
         "dmesg" => crate::kernel::dmesg::recent_lines(32).len(),
         "notifs" => crate::services::notify::snapshot().1,
         "gpio_pins" => crate::drivers::gpio_ports::list().len(),
+        "i2c_devs" => crate::services::i2c::cached().1,
         _ => 0,
     }
 }
@@ -2354,6 +2355,37 @@ fn draw_dynamic_list(
                 );
             }
         }
+        "i2c_devs" => {
+            let (addrs, count, scanned) = crate::services::i2c::cached();
+            if !scanned {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan I2C to probe bus", 1, theme::text_dim());
+                return;
+            }
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No I2C devices found", 1, theme::text_dim());
+                return;
+            }
+            for i in 0..count {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
+                let addr = addrs[i];
+                let mut left = FmtBuf::<48>::new();
+                let _ = write!(left, "0x{:02X} · {}", addr, crate::services::i2c::identify(addr));
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(left.as_str(), max_ch),
+                    "I2C0",
+                    theme::accent(),
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
         _ => {}
     }
 
@@ -2501,6 +2533,19 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
                     app_vm::set_str(target_key, p.label);
                 }
                 show_toast(p.label);
+                mark_dirty();
+            }
+        }
+        "i2c_devs" => {
+            let (addrs, count, _) = crate::services::i2c::cached();
+            if idx < count {
+                let addr = addrs[idx];
+                let mut label = FmtBuf::<48>::new();
+                let _ = write!(label, "0x{:02X} {}", addr, crate::services::i2c::identify(addr));
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, label.as_str());
+                }
+                show_toast(truncate(label.as_str(), 32));
                 mark_dirty();
             }
         }

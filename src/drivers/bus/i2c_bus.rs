@@ -28,6 +28,11 @@ pub fn init(
     Ok(())
 }
 
+/// Return whether the shared I2C0 master bus has been initialised.
+pub fn is_ready() -> bool {
+    I2C0_BUS.with(|slot| slot.is_some())
+}
+
 /// Run a closure with exclusive access to the shared I2C0 master.
 pub fn with<R>(f: impl FnOnce(&mut I2c<'static, esp_hal::Blocking>) -> R) -> Option<R> {
     I2C0_BUS.with(|slot| slot.as_mut().map(f))

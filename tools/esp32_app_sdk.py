@@ -37,8 +37,8 @@ VALID_OPCODES = {
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
-VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins"}
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "i2c:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
+VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins", "i2c_devs"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -1023,6 +1023,7 @@ def _compile_js_stmt(
         "NativeModules.Led.off()": "led:off",
         "NativeModules.Led.toggle()": "led:toggle",
         "NativeModules.Gpio.allOff()": "gpio:all_off",
+        "NativeModules.I2c.scan()": "i2c:scan",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",
         "NativeModules.Ble.toggleAdvertise()": "ble:adv",
@@ -3797,6 +3798,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Gpio.high(4)}><Text>GpioHi</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.read("msg")}><Text>GpioRd</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.allOff()}><Text>GpioOff</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.I2c.scan()}><Text>I2cScan</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3813,6 +3815,7 @@ export default function FlowPipeApp() {
         "BTN|GpioHi|gpio:high:4|primary|1",
         "BTN|GpioRd|gpio:read:msg|primary|1",
         "BTN|GpioOff|gpio:all_off|primary|1",
+        "BTN|I2cScan|i2c:scan|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

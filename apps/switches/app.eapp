@@ -3,6 +3,7 @@ STATE|relayB=0
 STATE|relayC=0
 STATE|relayD=0
 STATE|sel_pin="Tap a pin"
+STATE|sel_i2c="Tap device"
 MEMO|active=relayA+relayB+relayC+relayD
 ICON|control
 SCR|main|Smart Home|
@@ -10,6 +11,10 @@ COL|8|1|0
 ROW|8|0|42|0|10|card|14|nav:ports
 TEXT|Board GPIO & Ports ({gpio_summary})|1|accent||1
 TEXT|Open >|1|muted|right|0|140
+END
+ROW|8|0|42|0|10|card|14|nav:i2c
+TEXT|I2C0 Bus Scanner ({i2c_summary})|1|accent||1
+TEXT|Scan >|1|muted|right|0|140
 END
 ROW|8|0|42|0|10|card|14
 TEXT|Onboard RGB LED|1|accent||1
@@ -48,6 +53,19 @@ BTN|High|gpio:high:sel_pin|secondary|1
 BTN|Low|gpio:low:sel_pin|secondary|1
 BTN|Read In|gpio:read:sel_pin|secondary|1
 BTN|All Low|gpio:all_off|danger|1
+END
+END
+ENDSCR
+SCR|i2c|I2C0 Bus Scanner|
+COL|8|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|{board} · {i2c_summary}|1|accent||1
+TEXT|{sel_i2c}|1|muted|right|0|140
+END
+L|i2c_devs|sel_i2c|1
+ROW|6|0|40
+BTN|Scan I2C0 Bus|i2c:scan|primary|1
+BTN|GPIO Ports|nav:ports|secondary|1
 END
 END
 ENDSCR

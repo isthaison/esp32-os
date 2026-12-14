@@ -4,6 +4,29 @@ use core::fmt::Write;
 
 use super::OsService;
 
+/// Play the 5:00 AM speaking alarm through ES8311:
+/// 1) If `/sd/alarm.wav` exists on SD card, plays the real human-voice WAV file.
+/// 2) Otherwise plays a 3-note morning chime and speaks via the built-in offline Formant TTS.
+pub fn speak_alarm_voice() {
+    #[cfg(feature = "drv-audio-es8311")]
+    {
+        if crate::drivers::sdcard::info().mounted {
+            let mut wav_buf = alloc::vec![0u8; 131_072];
+            if let Ok(n) = crate::drivers::sdcard::read_file("alarm.wav", &mut wav_buf) {
+                if n >= 44 && crate::drivers::audio::play_wav(&wav_buf[..n]).is_ok() {
+                    return;
+                }
+            }
+        }
+        let _ = crate::drivers::audio::play_tone(523, 120);
+        let _ = crate::drivers::audio::play_tone(659, 120);
+        let _ = crate::drivers::audio::play_tone(784, 160);
+        let _ = crate::drivers::audio::speak_text(
+            "Chao buoi sang! Da 5 gio sang roi, thuc day thoi!",
+        );
+    }
+}
+
 pub struct AudioService;
 
 impl OsService for AudioService {
@@ -47,6 +70,37 @@ impl OsService for AudioService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(text) = cmd.strip_prefix("say:") {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                let _ = crate::drivers::audio::speak_text(text);
+            }
+            #[cfg(not(feature = "drv-audio-es8311"))]
+            let _ = text;
+            return Some("Spoke message");
+        }
+        if let Some(wav_file) = cmd.strip_prefix("wav:") {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                let mut wav_buf = alloc::vec![0u8; 131_072];
+                return match crate::drivers::sdcard::read_file(wav_file.trim(), &mut wav_buf) {
+                    Ok(n) => match crate::drivers::audio::play_wav(&wav_buf[..n]) {
+                        Ok(()) => Some("Played WAV"),
+                        Err(e) => Some(e),
+                    },
+                    Err(e) => Some(e),
+                };
+            }
+            #[cfg(not(feature = "drv-audio-es8311"))]
+            {
+                let _ = wav_file;
+                return Some("No audio driver");
+            }
+        }
+        if cmd == "alarm_voice" {
+            speak_alarm_voice();
+            return Some("Voice alarm played");
+        }
         if let Some(vol_str) = cmd.strip_prefix("vol:") {
             #[cfg(feature = "drv-audio-es8311")]
             if let Ok(v) = vol_str.parse::<u8>() {

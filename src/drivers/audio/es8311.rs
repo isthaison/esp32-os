@@ -344,6 +344,147 @@ pub fn play_tone(freq_hz: u32, duration_ms: u32) -> Result<(), &'static str> {
     result
 }
 
+/// Play a 16-bit mono PCM buffer through the ES8311 speaker with fixed-point resampling to 16 kHz.
+pub fn play_pcm_mono(samples: &[i16], src_rate_hz: u32) -> Result<(), &'static str> {
+    if samples.is_empty() {
+        return Ok(());
+    }
+    let src_rate = src_rate_hz.clamp(4_000, 48_000) as u64;
+    let total_out = ((samples.len() as u64 * SAMPLE_RATE_HZ as u64) / src_rate) as usize;
+    if total_out == 0 {
+        return Ok(());
+    }
+    let step_q16 = (src_rate << 16) / SAMPLE_RATE_HZ as u64;
+
+    let (profile, mut tx, mut tx_buf) = take_tx()?;
+    route_bclk_ws(profile, SIG_I2S0_O_BCK, SIG_I2S0_O_WS);
+    set_pa(true);
+    Delay::new().delay_millis(15);
+
+    let mut pos_q16: u64 = 0;
+    let mut remaining = total_out;
+    let mut result = Ok(());
+
+    while remaining > 0 {
+        let chunk_frames = remaining.min(CHUNK_BYTES / 4);
+        let slice = tx_buf.as_mut_slice();
+        for i in 0..chunk_frames {
+            let idx = (pos_q16 >> 16) as usize;
+            let s = if idx + 1 < samples.len() {
+                let frac = (pos_q16 & 0xFFFF) as i32;
+                let a = samples[idx] as i32;
+                let b = samples[idx + 1] as i32;
+                (a + (((b - a) * frac) >> 16)).clamp(-10_000, 10_000) as i16
+            } else {
+                samples[samples.len() - 1].clamp(-10_000, 10_000)
+            };
+            let bytes = s.to_le_bytes();
+            let off = i * 4;
+            slice[off] = bytes[0];
+            slice[off + 1] = bytes[1];
+            slice[off + 2] = bytes[0];
+            slice[off + 3] = bytes[1];
+            pos_q16 = pos_q16.saturating_add(step_q16);
+        }
+        tx_buf.set_length(chunk_frames * 4);
+
+        match tx.write(tx_buf) {
+            Ok(xfer) => {
+                let (res, next_tx, next_buf) = xfer.wait();
+                tx = next_tx;
+                tx_buf = next_buf;
+                if res.is_err() {
+                    result = Err("I2S TX DMA error");
+                    break;
+                }
+            }
+            Err((_, next_tx, next_buf)) => {
+                tx = next_tx;
+                tx_buf = next_buf;
+                result = Err("I2S TX start failed");
+                break;
+            }
+        }
+        remaining -= chunk_frames;
+    }
+
+    Delay::new().delay_millis(10);
+    set_pa(false);
+    return_tx(tx, tx_buf);
+    result
+}
+
+/// Decode and play a standard uncompressed PCM WAV file (8-bit or 16-bit, mono or stereo).
+pub fn play_wav(wav: &[u8]) -> Result<(), &'static str> {
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return Err("Not a valid RIFF/WAVE file");
+    }
+    let mut pos = 12usize;
+    let mut channels = 1u16;
+    let mut sample_rate = SAMPLE_RATE_HZ;
+    let mut bits_per_sample = 16u16;
+    let mut audio_fmt = 1u16;
+    let mut data_slice: Option<&[u8]> = None;
+
+    while pos + 8 <= wav.len() {
+        let id = &wav[pos..pos + 4];
+        let sz = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]) as usize;
+        pos += 8;
+        let end = pos.saturating_add(sz).min(wav.len());
+        if id == b"fmt " && end >= pos + 16 {
+            audio_fmt = u16::from_le_bytes([wav[pos], wav[pos + 1]]);
+            channels = u16::from_le_bytes([wav[pos + 2], wav[pos + 3]]).max(1);
+            sample_rate = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]);
+            bits_per_sample = u16::from_le_bytes([wav[pos + 14], wav[pos + 15]]);
+        } else if id == b"data" {
+            data_slice = Some(&wav[pos..end]);
+            break;
+        }
+        pos = end + (sz & 1);
+    }
+
+    if audio_fmt != 1 {
+        return Err("Only uncompressed PCM WAV supported");
+    }
+    let data = data_slice.ok_or("WAV missing data chunk")?;
+    let ch = channels as usize;
+    let mut mono = alloc::vec::Vec::new();
+    match bits_per_sample {
+        8 => {
+            let frames = data.len() / ch;
+            mono.reserve(frames);
+            for f in 0..frames {
+                let mut acc = 0i32;
+                for c in 0..ch {
+                    acc += ((data[f * ch + c] as i32) - 128) * 64;
+                }
+                mono.push((acc / ch as i32).clamp(-10_000, 10_000) as i16);
+            }
+        }
+        16 => {
+            let frames = data.len() / (2 * ch);
+            mono.reserve(frames);
+            for f in 0..frames {
+                let mut acc = 0i32;
+                for c in 0..ch {
+                    let o = (f * ch + c) * 2;
+                    acc += i16::from_le_bytes([data[o], data[o + 1]]) as i32;
+                }
+                // Scale gently for NS4150B speaker + USB power budget
+                mono.push(((acc / ch as i32) >> 1).clamp(-10_000, 10_000) as i16);
+            }
+        }
+        _ => return Err("WAV must be 8-bit or 16-bit PCM"),
+    }
+    play_pcm_mono(&mono, sample_rate)
+}
+
+/// Speak arbitrary text out loud through the ES8311 speaker using the built-in offline Formant TTS.
+pub fn speak_text(text: &str) -> Result<(), &'static str> {
+    let pcm = super::tts::synthesize(text);
+    play_pcm_mono(&pcm, SAMPLE_RATE_HZ)
+}
+
 /// Record from the ES8311 microphone and compute peak / RMS amplitude statistics.
 pub fn record_stats(duration_ms: u32) -> Result<MicStats, &'static str> {
     let ms = duration_ms.clamp(50, 3000);

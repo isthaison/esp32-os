@@ -1181,6 +1181,29 @@ fn cmd_audio(args: &[&str]) {
             Ok(()) => console::print_fmt(format_args!("audio: beep 880 Hz (250 ms)\r\n")),
             Err(e) => console::print_fmt(format_args!("audio: beep failed ({})\r\n", e)),
         },
+        "say" => {
+            let text = args.get(2..).unwrap_or(&[]).join(" ");
+            let msg = if text.is_empty() {
+                "Chao buoi sang! Da 5 gio sang roi, thuc day thoi!"
+            } else {
+                text.as_str()
+            };
+            match audio::speak_text(msg) {
+                Ok(()) => console::print_fmt(format_args!("audio: spoke '{}'\r\n", msg)),
+                Err(e) => console::print_fmt(format_args!("audio: speak failed ({})\r\n", e)),
+            }
+        }
+        "wav" => {
+            let file = args.get(2).copied().unwrap_or("alarm.wav");
+            let mut wav_buf = alloc::vec![0u8; 131_072];
+            match crate::drivers::sdcard::read_file(file, &mut wav_buf) {
+                Ok(n) => match audio::play_wav(&wav_buf[..n]) {
+                    Ok(()) => console::print_fmt(format_args!("audio: played /sd/{} ({} B)\r\n", file, n)),
+                    Err(e) => console::print_fmt(format_args!("audio: wav error ({})\r\n", e)),
+                },
+                Err(e) => console::print_fmt(format_args!("audio: sd read error ({})\r\n", e)),
+            }
+        }
         "tone" => {
             let hz = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(440);
             let ms = args.get(3).and_then(|s| s.parse::<u32>().ok()).unwrap_or(400);

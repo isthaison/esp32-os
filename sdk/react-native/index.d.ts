@@ -105,6 +105,8 @@ export declare const NativeModules: {
   };
   Audio: {
     beep(freqHz: number, durationMs: number): void;
+    speak(text: string): void;
+    playAlarmVoice(): void;
     volumeUp(): void;
     volumeDown(): void;
     toggleMute(): void;

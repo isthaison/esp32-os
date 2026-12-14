@@ -26,19 +26,19 @@ pub fn is_alarm_armed() -> bool {
     config::current().alarm_enabled != 0 || ALARM_SNOOZE_MIN.load(Ordering::Relaxed) != u32::MAX
 }
 
-/// Trigger the active alarm ringing state immediately (wakes screen, chimes, pushes notification).
+/// Trigger the active alarm ringing state immediately (wakes screen, speaks via speaker, pushes notification).
 pub fn trigger_alarm_now() {
     let sec = time::seconds() as u32;
     ALARM_RINGING.store(true, Ordering::Relaxed);
     ALARM_RING_STARTED_SEC.store(sec, Ordering::Relaxed);
     ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
-    let _ = super::dispatch("beep:880:220");
-    super::notify::push("Alarm", "Wake up! Alarm is ringing.");
+    super::notify::push("Alarm", "5:00 AM - Chao buoi sang! Thuc day thoi!");
     #[cfg(feature = "has-display")]
     {
         crate::gui::note_activity();
         crate::gui::mark_dirty();
     }
+    super::audio::speak_alarm_voice();
 }
 
 /// Stop ringing and clear any pending snooze.
@@ -91,10 +91,9 @@ pub fn poll_alarm() -> bool {
             return true;
         }
         let last_chime = ALARM_LAST_CHIME_SEC.load(Ordering::Relaxed);
-        if sec.saturating_sub(last_chime) >= 2 {
+        if sec.saturating_sub(last_chime) >= 6 {
             ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
-            let tone = if (sec & 2) == 0 { "beep:880:180" } else { "beep:1175:180" };
-            let _ = super::dispatch(tone);
+            super::audio::speak_alarm_voice();
         }
         return true;
     }

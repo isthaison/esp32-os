@@ -8,13 +8,14 @@ import {
   TouchableOpacity,
   StyleSheet,
   DateTime,
+  NativeModules,
 } from "@esp32-os/react-native";
 
 const PRESETS = [
+  { label: "05:00", h: 5, m: 0 },
+  { label: "06:00", h: 6, m: 0 },
   { label: "06:30", h: 6, m: 30 },
   { label: "07:00", h: 7, m: 0 },
-  { label: "07:30", h: 7, m: 30 },
-  { label: "08:00", h: 8, m: 0 },
 ];
 
 export default function AlarmApp() {
@@ -25,10 +26,10 @@ export default function AlarmApp() {
   }, 1000);
 
   return (
-    <SafeAreaView title="Alarm" subtitle="{clock}" icon="bell">
+    <SafeAreaView title="Voice Alarm" subtitle="{clock}" icon="bell">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
-          <Text style={styles.heroSub}>Daily Alarm ({alarm_state}) - {alarm_countdown}</Text>
+          <Text style={styles.heroSub}>Speaking Alarm ({alarm_state}) - {alarm_countdown}</Text>
           <Text style={styles.heroClock}>{alarm_time}</Text>
         </View>
         <View style={styles.actions}>
@@ -65,6 +66,9 @@ export default function AlarmApp() {
         <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => DateTime.toggleAlarm()}>
             <Text>Arm / Off</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.playAlarmVoice()}>
+            <Text>Speak</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => DateTime.snoozeAlarm()}>
             <Text>Snooze 5m</Text>

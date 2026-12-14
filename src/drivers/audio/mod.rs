@@ -2,6 +2,8 @@
 
 #[cfg(feature = "drv-audio-es8311")]
 pub mod es8311;
+#[cfg(feature = "drv-audio-es8311")]
+pub mod tts;
 
 #[cfg(feature = "drv-audio-es7210")]
 pub mod es7210;

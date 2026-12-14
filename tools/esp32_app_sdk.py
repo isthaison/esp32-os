@@ -891,6 +891,9 @@ def _compile_js_stmt(
     m = re.match(r"^(?:Native\.beep|NativeModules\.Audio\.beep)\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"beep:{m.group(1)}:{m.group(2)}"
+    m = re.match(r'^NativeModules\.Audio\.speak\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"beep:say:{m.group(1)}"
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
@@ -992,6 +995,7 @@ def _compile_js_stmt(
         "NativeModules.Audio.volumeUp()": "beep:vol+",
         "NativeModules.Audio.volumeDown()": "beep:vol-",
         "NativeModules.Audio.toggleMute()": "beep:mute",
+        "NativeModules.Audio.playAlarmVoice()": "beep:alarm_voice",
         "NativeModules.Fs.mountSd()": "fs:mount_sd",
         "NativeModules.Ble.toggle()": "ble:toggle",
         "NativeModules.Ble.scan()": "ble:scan",

@@ -1,16 +1,16 @@
 STATE|tick=0
 ICON|bell
-H|Alarm|{clock}
+H|Voice Alarm|{clock}
 COL|8|1|0
 COL|4|0|92|0|14|card|18
-TEXT|Daily Alarm ({alarm_state}) - {alarm_countdown}|1|muted|center
+TEXT|Speaking Alarm ({alarm_state}) - {alarm_countdown}|1|muted|center
 TEXT|{alarm_time}|2|accent|center|1
 END
 ROW|6|0|40
+BTN|05:00|locale:alarm_set:5:0|secondary|1
+BTN|06:00|locale:alarm_set:6:0|secondary|1
 BTN|06:30|locale:alarm_set:6:30|secondary|1
 BTN|07:00|locale:alarm_set:7:0|secondary|1
-BTN|07:30|locale:alarm_set:7:30|secondary|1
-BTN|08:00|locale:alarm_set:8:0|secondary|1
 END
 ROW|6|0|40
 BTN|-1h|locale:alarm_h-|secondary|1
@@ -22,6 +22,7 @@ BTN|+1m|locale:alarm_m1+|secondary|1
 END
 ROW|6|0|40
 BTN|Arm / Off|locale:alarm_toggle|primary|1
+BTN|Speak|beep:alarm_voice|secondary|1
 BTN|Snooze 5m|locale:alarm_snooze|secondary|1
 BTN|Ring Test|locale:alarm_test|danger|1
 END

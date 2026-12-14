@@ -56,7 +56,7 @@ impl OsConfig {
             tz_offset_hours: 7, // UTC+7 (Vietnam)
             use_24h: 1,         // 24h default
             alarm_enabled: 0,
-            alarm_hour: 7,
+            alarm_hour: 5,
             alarm_min: 0,
             lock_enabled: 0,
             pin: [1, 2, 3, 4],

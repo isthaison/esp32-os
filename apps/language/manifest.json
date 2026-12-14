@@ -1,0 +1,10 @@
+{
+  "id": "language",
+  "title": "Language",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0x3598",
+  "description": "Switch OS language (EN / VI / ZH)",
+  "entry": "language/app.eapp"
+}

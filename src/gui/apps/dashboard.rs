@@ -105,14 +105,22 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     let l = geometry(width, height);
     if super::super::in_rect(x, y, l.clock_net) {
-        set_screen(Screen::TimeSettings);
+        if crate::kernel::pkg::launch("time").is_ok() {
+            set_screen(Screen::AppHost);
+        } else {
+            set_screen(Screen::Settings);
+        }
     } else if super::super::in_rect(x, y, l.memory) || super::super::in_rect(x, y, l.scheduler) {
         set_screen(Screen::Tasks);
     } else if super::super::in_rect(x, y, l.devices) {
         set_screen(Screen::Control);
     } else if let Some(c) = l.console {
         if super::super::in_rect(x, y, c) {
-            set_screen(Screen::About);
+            if crate::kernel::pkg::launch("about").is_ok() {
+                set_screen(Screen::AppHost);
+            } else {
+                set_screen(Screen::Settings);
+            }
         }
     }
 }

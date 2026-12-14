@@ -8,21 +8,26 @@ use super::super::i18n;
 use super::super::icons::{self, Icon};
 use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme;
-use super::super::{Screen, set_screen};
-use crate::kernel::{config, time};
+use super::super::{Screen, set_screen, show_toast};
+use crate::kernel::{config, pkg, time};
 
 pub const ITEM_COUNT: usize = 9;
 
-const ITEMS: [(&str, Icon, Screen); ITEM_COUNT] = [
-    ("Wi-Fi", Icon::Wifi, Screen::Wifi),
-    ("Bluetooth", Icon::Bluetooth, Screen::Bluetooth),
-    ("Battery & Power", Icon::Power, Screen::Power),
-    ("Date & Time", Icon::Bell, Screen::TimeSettings),
-    ("Display & Audio", Icon::Control, Screen::Control),
-    ("Theme & Colors", Icon::Brightness, Screen::Theme),
-    ("Language", Icon::Globe, Screen::Language),
-    ("System & Tasks", Icon::Tasks, Screen::Tasks),
-    ("About ESP32-OS", Icon::OsLogo, Screen::About),
+enum SettingsTarget {
+    Core(Screen),
+    Pkg(&'static str),
+}
+
+const ITEMS: [(&str, Icon, SettingsTarget); ITEM_COUNT] = [
+    ("Wi-Fi", Icon::Wifi, SettingsTarget::Core(Screen::Wifi)),
+    ("Bluetooth", Icon::Bluetooth, SettingsTarget::Core(Screen::Bluetooth)),
+    ("Battery & Power", Icon::Power, SettingsTarget::Pkg("power")),
+    ("Date & Time", Icon::Bell, SettingsTarget::Pkg("time")),
+    ("Display & Audio", Icon::Control, SettingsTarget::Core(Screen::Control)),
+    ("Theme & Colors", Icon::Brightness, SettingsTarget::Pkg("theme")),
+    ("Language", Icon::Globe, SettingsTarget::Pkg("language")),
+    ("System & Tasks", Icon::Tasks, SettingsTarget::Core(Screen::Tasks)),
+    ("About ESP32-OS", Icon::OsLogo, SettingsTarget::Pkg("about")),
 ];
 
 pub fn list_rect(width: i32, height: i32) -> (i32, i32, i32, i32) {
@@ -188,6 +193,16 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
     let rect = list_rect(width, height);
     let rh = row_height(height);
     if let Some(idx) = components::scroll_list_hit(x, y, rect, ITEM_COUNT, rh, 6, scroll_px) {
-        set_screen(ITEMS[idx].2);
+        match ITEMS[idx].2 {
+            SettingsTarget::Core(scr) => set_screen(scr),
+            SettingsTarget::Pkg(id) => {
+                if pkg::launch(id).is_ok() {
+                    set_screen(Screen::AppHost);
+                } else {
+                    show_toast("Install module from Store");
+                    set_screen(Screen::Store);
+                }
+            }
+        }
     }
 }

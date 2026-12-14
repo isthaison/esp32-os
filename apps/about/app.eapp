@@ -1,0 +1,4 @@
+H|About ESP32-OS|Bare-metal Rust OS v0.1.0
+C|Hardware|Board: {board} | IP: {ip}
+C|Kernel|Heap: {heap} | Uptime: {uptime}s
+B|Home|home

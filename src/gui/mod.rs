@@ -19,8 +19,6 @@ pub mod components;
 pub mod i18n;
 pub mod icons;
 pub mod log;
-#[cfg(feature = "drv-wifi-s3")]
-pub mod png_dec;
 pub mod screens;
 pub mod theme;
 
@@ -31,7 +29,7 @@ use crate::kernel::{executor, heap, sync::Mutex, time};
 
 pub(super) const MAX_APP_COUNTERS: usize = 8;
 
-/// The pages the GUI can show.
+/// The built-in Core OS screens.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Dashboard,
@@ -39,16 +37,7 @@ pub enum Screen {
     Control,
     Wifi,
     Bluetooth,
-    Theme,
-    Language,
-    Maps,
-    Camera,
-    Power,
-    Alarm,
     Settings,
-    TimeSettings,
-    About,
-    TouchTest,
     Apps,
     Switcher,
     AppHost,
@@ -56,23 +45,14 @@ pub enum Screen {
 }
 
 impl Screen {
-    /// All screens, in cycle order.
-    pub const ALL: [Screen; 19] = [
+    /// All built-in Core OS screens, in cycle order.
+    pub const ALL: [Screen; 10] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
         Screen::Wifi,
         Screen::Bluetooth,
-        Screen::Theme,
-        Screen::Language,
-        Screen::Maps,
-        Screen::Camera,
-        Screen::Power,
-        Screen::Alarm,
         Screen::Settings,
-        Screen::TimeSettings,
-        Screen::About,
-        Screen::TouchTest,
         Screen::Apps,
         Screen::Switcher,
         Screen::AppHost,
@@ -87,20 +67,11 @@ impl Screen {
             Screen::Control => 2,
             Screen::Wifi => 3,
             Screen::Bluetooth => 4,
-            Screen::Theme => 5,
-            Screen::Language => 6,
-            Screen::Maps => 7,
-            Screen::Camera => 8,
-            Screen::Power => 9,
-            Screen::Alarm => 10,
-            Screen::Settings => 11,
-            Screen::TimeSettings => 12,
-            Screen::About => 13,
-            Screen::TouchTest => 14,
-            Screen::Apps => 15,
-            Screen::Switcher => 16,
-            Screen::AppHost => 17,
-            Screen::Store => 18,
+            Screen::Settings => 5,
+            Screen::Apps => 6,
+            Screen::Switcher => 7,
+            Screen::AppHost => 8,
+            Screen::Store => 9,
         }
     }
 
@@ -403,8 +374,6 @@ pub fn set_screen(screen: Screen) {
 /// Close an app from background, freeing its cached resources.
 pub fn close_app(screen: Screen) {
     match screen {
-        Screen::Maps => apps::maps::close_app(),
-        Screen::Alarm => apps::alarm::stop_ringing(),
         Screen::Wifi => STATE.with(|s| {
             s.wifi_kb_open = false;
             s.wifi_scroll = 0;
@@ -443,15 +412,6 @@ pub fn close_app(screen: Screen) {
 
 /// Close all background apps and free cached resources.
 pub fn close_all_apps() {
-    let (list, len) = STATE.with(|s| (s.recent_apps, s.recent_len));
-    for i in 0..len {
-        let scr = list[i];
-        match scr {
-            Screen::Maps => apps::maps::close_app(),
-            Screen::Alarm => apps::alarm::stop_ringing(),
-            _ => {}
-        }
-    }
     STATE.with(|s| {
         s.recent_len = 0;
         s.switcher_scroll = 0;
@@ -529,13 +489,7 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
 
 /// Whether a GUI screen currently has an active text input field focused.
 pub fn has_active_text_input() -> bool {
-    let (wifi_active, maps_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::Maps,
-        )
-    });
-    wifi_active || (maps_active && apps::maps::search_input_active())
+    STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open)
 }
 
 /// Drain queued [`crate::kernel::input::InputEvent`] items and dispatch them to the UI.
@@ -571,43 +525,24 @@ fn drain_input_events() {
 
 /// Forward a BLE, USB-Serial, or UART keyboard event to the active TextInput.
 pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
-    let (wifi_active, maps_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::Maps,
-        )
-    });
-    if wifi_active {
-        apps::wifi::on_keyboard_event(ev);
-    } else if maps_active && apps::maps::search_input_active() {
-        apps::maps::on_search_keyboard_event(ev);
-    } else {
+    let wifi_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
+    if !wifi_active {
         return false;
     }
+    apps::wifi::on_keyboard_event(ev);
     mark_dirty();
     true
 }
 
 /// Type a string from an external non-BLE keyboard into the active TextInput.
 pub fn type_external_text(text: &str) -> bool {
-    let (wifi_active, maps_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::Maps,
-        )
-    });
-    let map_input_active = maps_active && apps::maps::search_input_active();
-    if !wifi_active && !map_input_active {
+    let wifi_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
+    if !wifi_active {
         return false;
     }
     for &b in text.as_bytes() {
         if (0x20..=0x7E).contains(&b) {
-            let event = components::KeyboardEvent::Char(b);
-            if wifi_active {
-                apps::wifi::on_keyboard_event(event);
-            } else {
-                apps::maps::on_search_keyboard_event(event);
-            }
+            apps::wifi::on_keyboard_event(components::KeyboardEvent::Char(b));
         }
     }
     mark_dirty();
@@ -616,16 +551,15 @@ pub fn type_external_text(text: &str) -> bool {
 
 /// Cancel/close the active TextInput from an external keyboard (`Esc`).
 pub fn cancel_external_input() -> bool {
-    let (wifi_active, maps_active) = STATE.with(|s| {
+    let cancelled = STATE.with(|s| {
         if s.screen == Screen::Wifi && s.wifi_kb_open {
             s.wifi_kb_open = false;
             s.dirty = true;
-            (true, false)
+            true
         } else {
-            (false, s.screen == Screen::Maps)
+            false
         }
     });
-    let cancelled = wifi_active || (maps_active && apps::maps::cancel_search_input());
     if cancelled {
         mark_dirty();
     }
@@ -657,7 +591,6 @@ struct GestureTracker {
     last_y: i32,
     triggered: bool,
     dragging_slider: bool,
-    panning_map: bool,
 }
 
 impl GestureTracker {
@@ -670,7 +603,6 @@ impl GestureTracker {
             last_y: 0,
             triggered: false,
             dragging_slider: false,
-            panning_map: false,
         }
     }
 
@@ -684,11 +616,7 @@ impl GestureTracker {
             if !self.active {
                 self.triggered = false;
                 self.dragging_slider = false;
-                self.panning_map = false;
                 return false;
-            }
-            if STATE.with(|s| s.screen == Screen::TouchTest) {
-                apps::touch_test::release();
             }
             if !self.triggered {
                 let dx = self.last_x - self.start_x;
@@ -697,14 +625,12 @@ impl GestureTracker {
                     handle_tap(self.start_x, self.start_y, width, height);
                     self.active = false;
                     self.dragging_slider = false;
-                    self.panning_map = false;
                     return true;
                 }
             }
             self.active = false;
             self.triggered = false;
             self.dragging_slider = false;
-            self.panning_map = false;
             return false;
         };
 
@@ -724,7 +650,6 @@ impl GestureTracker {
             self.active = true;
             self.triggered = false;
             self.dragging_slider = false;
-            self.panning_map = false;
             self.start_x = x;
             self.start_y = y;
             self.last_x = x;
@@ -737,18 +662,9 @@ impl GestureTracker {
                 self.triggered = true;
                 return changed || true;
             }
-            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
-            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
-                && y < height as i32 - if height < 240 { 34 } else { 64 }
-                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
-            {
-                apps::touch_test::record(x, y);
-                return true;
-            }
             return false;
         }
 
-        let step_dx = x - self.last_x;
         let step_dy = y - self.last_y;
         self.last_x = x;
         self.last_y = y;
@@ -759,23 +675,8 @@ impl GestureTracker {
                     try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
                 return changed;
             }
-            if self.panning_map {
-                if step_dx != 0 || step_dy != 0 {
-                    apps::maps::on_pan(step_dx, step_dy);
-                    return true;
-                }
-                return false;
-            }
             if step_dy != 0 {
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
-                return true;
-            }
-            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
-            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
-                && y < height as i32 - if height < 240 { 34 } else { 64 }
-                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
-            {
-                apps::touch_test::record(x, y);
                 return true;
             }
             return false;
@@ -794,18 +695,6 @@ impl GestureTracker {
             return slider_changed;
         }
 
-        // Map panning inside Maps viewport.
-        if !shade_open
-            && (dx.abs() >= 18 || dy.abs() >= 18)
-            && STATE.with(|s| s.screen == Screen::Maps)
-            && apps::maps::can_pan(self.start_x, self.start_y, width as i32, height as i32)
-        {
-            apps::maps::on_pan(dx, dy);
-            self.panning_map = true;
-            self.triggered = true;
-            return true;
-        }
-
         // If slide-down Control Center is open, swipe up closes it.
         if shade_open {
             if dy <= -40 && dy.abs() > dx.abs() {
@@ -813,23 +702,10 @@ impl GestureTracker {
                 self.triggered = true;
                 return true;
             }
-            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
-            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
-                && y < height as i32 - if height < 240 { 34 } else { 64 }
-                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
-            {
-                apps::touch_test::record(x, y);
-                return true;
-            }
             return false;
         }
 
         let home_bar_zone = self.start_y >= height as i32 - if height < 240 { 34 } else { 64 };
-        let on_touch_test = !shade_open && STATE.with(|s| s.screen == Screen::TouchTest);
-        if on_touch_test && !home_bar_zone && !apps::touch_test::is_control(self.start_x, self.start_y, width as i32, height as i32) {
-            apps::touch_test::record(x, y);
-            return true;
-        }
 
         let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;
@@ -1003,8 +879,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
     loop {
         drain_input_events();
         let (screen, enabled, should_draw, bright) = STATE.with(|state| {
-            let live_cam = state.screen == Screen::Camera && (tick % 50 == 0);
-            let draw = first_frame || state.dirty || tick == 0 || live_cam;
+            let live_app = state.screen == Screen::AppHost && (tick % 50 == 0);
+            let draw = first_frame || state.dirty || tick == 0 || live_app;
             if draw && state.enabled {
                 state.dirty = false;
             }
@@ -1235,10 +1111,6 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         }
         // Tapping the iPhone Home Indicator returns cleanly to SpringBoard Home.
         set_screen(Screen::Apps);
-        return;
-    }
-
-    if apps::alarm::on_overlay_touch(x, y, width as i32, height as i32) {
         return;
     }
 

@@ -1,0 +1,10 @@
+{
+  "id": "theme",
+  "title": "Theme",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0xBADF",
+  "description": "Dark/Light mode, accent color & backlight control",
+  "entry": "theme/app.eapp"
+}

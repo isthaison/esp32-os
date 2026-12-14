@@ -1,0 +1,5 @@
+H|Battery & Power|Power telemetry & system reboot
+C|Battery|{battery}
+C|Uptime|{uptime}s on {board}
+B|Reboot OS|sys:reboot
+B|Home|home

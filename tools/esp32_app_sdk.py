@@ -29,8 +29,9 @@ INDEX_PATH = APPS_DIR / "index.json"
 MAX_ID_LEN = 24
 MAX_TITLE_LEN = 24
 MAX_CODE_SIZE = 2048
-VALID_OPCODES = {"H", "C", "P", "T", "B"}
+VALID_OPCODES = {"H", "C", "P", "T", "V", "B"}
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "sys:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -82,8 +83,7 @@ def validate_app_dir(app_dir: Path) -> list[str]:
                 act = parts[2]
                 if (
                     act not in VALID_STATIC_ACTIONS
-                    and not act.startswith("toast:")
-                    and not act.startswith("beep:")
+                    and not act.startswith(VALID_ACTION_PREFIXES)
                 ):
                     errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{act}'")
     return errors

@@ -1,0 +1,10 @@
+{
+  "id": "camera",
+  "title": "Camera",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "media",
+  "color": "0x39E7",
+  "description": "MIPI-CSI live camera viewfinder with capture, filter & zoom",
+  "entry": "camera/app.eapp"
+}

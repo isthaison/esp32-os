@@ -74,7 +74,6 @@ pub struct Frame {
 
 /// Draw the current screen plus the persistent chrome (top bar, footer, toast).
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
-    apps::alarm::poll_alarm(frame.now_ms);
     // Keep battery status fresh on battery-powered boards (e.g. LilyGO T-Display-S3).
     if (frame.now_ms / 1000) % 2 == 0 {
         let _ = crate::drivers::power::sample();
@@ -86,7 +85,6 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if frame.control_shade {
         draw_control_shade(canvas, frame);
     }
-    apps::alarm::draw_ringing_overlay(canvas, frame);
     if frame.toast_len > 0 {
         if let Ok(msg) = core::str::from_utf8(&frame.toast_msg[..frame.toast_len]) {
             let max_w = (canvas.width() - 16).max(80);
@@ -149,24 +147,12 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let ih = if bar_h >= 30 { 22 } else { 16 };
     let ix = (width - island_w) / 2;
     let iy = (bar_h - ih) / 2;
-    let ringing = apps::alarm::is_ringing();
-    let island_bg = if ringing {
-        theme::RED
-    } else {
-        theme::surface_hi()
-    };
+    let island_bg = theme::surface_hi();
     canvas.round_rect(ix, iy, island_w, ih, ih / 2, island_bg);
-    canvas.round_rect_stroke(
-        ix,
-        iy,
-        island_w,
-        ih,
-        ih / 2,
-        if ringing { theme::rgb(255, 255, 255) } else { theme::border() },
-    );
+    canvas.round_rect_stroke(ix, iy, island_w, ih, ih / 2, theme::border());
 
     let text_y = iy + (ih - 8) / 2;
-    if ringing {
+    if false {
         canvas.text_center(width / 2, text_y, "ALARM", 1, theme::rgb(255, 255, 255));
     } else if width >= 640 {
         let mut lbl = FmtBuf::<24>::new();

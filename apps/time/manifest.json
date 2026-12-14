@@ -1,0 +1,10 @@
+{
+  "id": "time",
+  "title": "Date & Time",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0xFA27",
+  "description": "Configure timezone offset & 12H/24H clock",
+  "entry": "time/app.eapp"
+}

@@ -8,7 +8,6 @@ use super::super::icons::{self, Icon};
 use super::super::screens::{Frame, FOOTER, MARGIN};
 use super::super::theme::{self, Color};
 use super::super::{Screen, close_all_apps, close_app, set_screen};
-use crate::kernel::time;
 
 pub struct Layout {
     pub card_w: i32,
@@ -222,22 +221,6 @@ fn draw_app_card(
     let mid_x = body_x + body_w / 2;
     let mid_y = body_y + body_h / 2;
     match screen {
-        Screen::Alarm | Screen::TimeSettings => {
-            let mut clk = FmtBuf::<16>::new();
-            if let Some((hh, mm, _)) = time::wall_hms() {
-                time::format_clock(&mut clk, hh, mm, None);
-            } else {
-                let _ = write!(clk, "--:--");
-            }
-            canvas.text_center(mid_x, mid_y - if compact { 8 } else { 12 }, clk.as_str(), if compact { 1 } else { 2 }, p.text);
-            let mut tz = FmtBuf::<16>::new();
-            let _ = write!(tz, "UTC{:+}", time::tz_offset_hours());
-            if compact {
-                canvas.text_center(mid_x, mid_y + 6, tz.as_str(), 1, accent);
-            } else {
-                canvas.text_center(mid_x, mid_y + 12, tz.as_str(), 1, accent);
-            }
-        }
         Screen::Dashboard | Screen::Tasks => {
             let pct = super::heap_percent(&frame.heap);
             let mut txt = FmtBuf::<20>::new();
@@ -252,10 +235,6 @@ fn draw_app_card(
                 pct.min(100) as u8,
                 theme::level_color(pct),
             );
-        }
-        Screen::Maps => {
-            canvas.text_center(mid_x, mid_y - 12, "Google Maps", 1, theme::GREEN);
-            canvas.text_center(mid_x, mid_y + 6, "WPS Live Active", 1, p.text_dim);
         }
         Screen::Wifi => {
             let mut ip_s = FmtBuf::<20>::new();

@@ -2,6 +2,76 @@
   "schema": "esp32-os-repo/v1",
   "apps": [
     {
+      "id": "camera",
+      "title": "Camera",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "media",
+      "color": "0x39E7",
+      "description": "MIPI-CSI live camera viewfinder with capture, filter & zoom",
+      "entry": "camera/app.eapp"
+    },
+    {
+      "id": "theme",
+      "title": "Theme",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0xBADF",
+      "description": "Dark/Light mode, accent color & backlight control",
+      "entry": "theme/app.eapp"
+    },
+    {
+      "id": "language",
+      "title": "Language",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0x3598",
+      "description": "Switch OS language (EN / VI / ZH)",
+      "entry": "language/app.eapp"
+    },
+    {
+      "id": "time",
+      "title": "Date & Time",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0xFA27",
+      "description": "Configure timezone offset & 12H/24H clock",
+      "entry": "time/app.eapp"
+    },
+    {
+      "id": "power",
+      "title": "Power",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0x368B",
+      "description": "Battery status, uptime & reboot control",
+      "entry": "power/app.eapp"
+    },
+    {
+      "id": "about",
+      "title": "About",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x2965",
+      "description": "Board, kernel heap, IP & OS version info",
+      "entry": "about/app.eapp"
+    },
+    {
+      "id": "alarm",
+      "title": "Alarm",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0xFCE0",
+      "description": "Wall clock, alarm toggle & ES8311 chime test",
+      "entry": "alarm/app.eapp"
+    },
+    {
       "id": "counter",
       "title": "Counter",
       "version": "1.0.0",

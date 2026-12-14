@@ -1,0 +1,10 @@
+{
+  "id": "alarm",
+  "title": "Alarm",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "utility",
+  "color": "0xFCE0",
+  "description": "Wall clock, alarm toggle & ES8311 chime test",
+  "entry": "alarm/app.eapp"
+}

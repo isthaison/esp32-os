@@ -1,0 +1,9 @@
+H|Camera|Live MIPI-CSI Viewfinder
+V|camera
+C|Sensor|{cam}
+B|Capture|cam:capture
+B|Filter|cam:filter
+B|Zoom|cam:zoom
+B|EV+|cam:ev+
+B|EV-|cam:ev-
+B|Home|home

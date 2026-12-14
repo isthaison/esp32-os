@@ -1,0 +1,10 @@
+{
+  "id": "power",
+  "title": "Power",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0x368B",
+  "description": "Battery status, uptime & reboot control",
+  "entry": "power/app.eapp"
+}

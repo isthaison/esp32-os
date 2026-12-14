@@ -1,0 +1,10 @@
+{
+  "id": "about",
+  "title": "About",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x2965",
+  "description": "Board, kernel heap, IP & OS version info",
+  "entry": "about/app.eapp"
+}

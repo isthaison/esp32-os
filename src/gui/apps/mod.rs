@@ -1,28 +1,20 @@
-//! Modular GUI applications driven by a single declarative [`APP_TABLE`].
+//! Modular Core OS GUI applications driven by a single declarative [`APP_TABLE`].
 //!
-//! All built-in screens register their `draw` and `on_touch` entry points,
-//! icon, color, category, parent, and home-visibility in [`APP_TABLE`] so the
-//! compositor, launcher, switcher, and shell never maintain manual `match`
-//! dispatch lists.
+//! Only strictly essential Core OS screens (Shell, Hardware Radio/Audio, System
+//! Monitor, App Store, and Sandboxed AppHost) live in firmware. User apps and
+//! modular Settings sub-apps (`camera`, `alarm`, `theme`, `language`, `time`,
+//! `power`, `about`, etc.) are distributed as `.eapp` packages in `apps/` and
+//! installed dynamically into Flash `/apps`.
 
-pub mod about;
-pub mod alarm;
 pub mod app_host;
 pub mod bluetooth;
-pub mod camera;
 pub mod control;
 pub mod dashboard;
-pub mod language;
 pub mod launcher;
-pub mod maps;
-pub mod power;
 pub mod settings;
 pub mod store;
 pub mod switcher;
 pub mod tasks;
-pub mod theme_app;
-pub mod time_settings;
-pub mod touch_test;
 pub mod wifi;
 
 use core::fmt::Write;
@@ -35,14 +27,13 @@ use super::icons::Icon;
 use super::screens::Frame;
 use super::theme::{self, Color};
 
-/// Functional category for built-in applications (Ubuntu-style grouping).
+/// Functional category for built-in Core OS screens.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum AppCategory {
     Shell,
     System,
     Settings,
-    Utility,
     Store,
 }
 
@@ -58,7 +49,7 @@ pub struct TouchCtx<'a> {
     pub recent_apps: &'a [Screen],
 }
 
-/// Declarative descriptor for a built-in OS screen (single source of truth).
+/// Declarative descriptor for a built-in Core OS screen (single source of truth).
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
 pub struct AppDescriptor {
@@ -76,31 +67,19 @@ pub struct AppDescriptor {
     pub on_touch: fn(&TouchCtx<'_>),
 }
 
-fn touch_noop(_ctx: &TouchCtx<'_>) {}
 fn touch_dashboard(c: &TouchCtx<'_>) { dashboard::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_tasks(c: &TouchCtx<'_>) { tasks::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_control(c: &TouchCtx<'_>) { control::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_wifi(c: &TouchCtx<'_>) { wifi::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_bluetooth(c: &TouchCtx<'_>) { bluetooth::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_theme(c: &TouchCtx<'_>) { theme_app::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_language(c: &TouchCtx<'_>) { language::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_maps(c: &TouchCtx<'_>) { maps::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_camera(c: &TouchCtx<'_>) { camera::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_power(c: &TouchCtx<'_>) { power::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_alarm(c: &TouchCtx<'_>) { alarm::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_settings(c: &TouchCtx<'_>) { settings::on_touch(c.x, c.y, c.width, c.height, c.settings_scroll); }
-fn touch_time(c: &TouchCtx<'_>) { time_settings::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_test_hit(c: &TouchCtx<'_>) { touch_test::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_launcher(c: &TouchCtx<'_>) { launcher::on_touch(c.x, c.y, c.width, c.height, c.apps_scroll); }
 fn touch_switcher(c: &TouchCtx<'_>) { switcher::on_touch(c.x, c.y, c.width, c.height, c.recent_apps, c.switcher_scroll); }
 fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_store(c: &TouchCtx<'_>) { store::on_touch(c.x, c.y, c.width, c.height); }
 
-/// Central data-driven registry of all built-in OS screens (ordered by `Screen::index()`).
-///
-/// Only essential Core OS apps (`show_on_home: true`) appear on SpringBoard by
-/// default; user apps are downloaded and installed dynamically into Flash `/apps`.
-pub const APP_TABLE: [AppDescriptor; 19] = [
+/// Central data-driven registry of Core OS screens (ordered by `Screen::index()`).
+pub const APP_TABLE: [AppDescriptor; 10] = [
     AppDescriptor {
         screen: Screen::Dashboard,
         id: "dashboard",
@@ -167,84 +146,6 @@ pub const APP_TABLE: [AppDescriptor; 19] = [
         on_touch: touch_bluetooth,
     },
     AppDescriptor {
-        screen: Screen::Theme,
-        id: "theme",
-        title: "Theme",
-        icon: Icon::Brightness,
-        color: theme::rgb(191, 90, 242),
-        category: AppCategory::Settings,
-        is_scrollable: false,
-        show_on_home: false, // Accessed via Settings
-        parent: Screen::Settings,
-        draw: theme_app::draw,
-        on_touch: touch_theme,
-    },
-    AppDescriptor {
-        screen: Screen::Language,
-        id: "language",
-        title: "Language",
-        icon: Icon::Globe,
-        color: theme::rgb(48, 176, 199),
-        category: AppCategory::Settings,
-        is_scrollable: false,
-        show_on_home: false, // Accessed via Settings
-        parent: Screen::Settings,
-        draw: language::draw,
-        on_touch: touch_language,
-    },
-    AppDescriptor {
-        screen: Screen::Maps,
-        id: "maps",
-        title: "Maps",
-        icon: Icon::Map,
-        color: theme::rgb(48, 209, 88),
-        category: AppCategory::Utility,
-        is_scrollable: false,
-        show_on_home: false, // Optional / Pinned in Dock
-        parent: Screen::Apps,
-        draw: maps::draw,
-        on_touch: touch_maps,
-    },
-    AppDescriptor {
-        screen: Screen::Camera,
-        id: "camera",
-        title: "Camera",
-        icon: Icon::Camera,
-        color: theme::rgb(58, 58, 60),
-        category: AppCategory::Utility,
-        is_scrollable: false,
-        show_on_home: true,
-        parent: Screen::Apps,
-        draw: camera::draw,
-        on_touch: touch_camera,
-    },
-    AppDescriptor {
-        screen: Screen::Power,
-        id: "power",
-        title: "Power",
-        icon: Icon::Power,
-        color: theme::rgb(48, 209, 88),
-        category: AppCategory::System,
-        is_scrollable: false,
-        show_on_home: false, // Accessed via Settings / System
-        parent: Screen::Apps,
-        draw: power::draw,
-        on_touch: touch_power,
-    },
-    AppDescriptor {
-        screen: Screen::Alarm,
-        id: "alarm",
-        title: "Alarm",
-        icon: Icon::Bell,
-        color: theme::rgb(255, 159, 10),
-        category: AppCategory::Utility,
-        is_scrollable: false,
-        show_on_home: false,
-        parent: Screen::Apps,
-        draw: alarm::draw,
-        on_touch: touch_alarm,
-    },
-    AppDescriptor {
         screen: Screen::Settings,
         id: "settings",
         title: "Settings",
@@ -256,45 +157,6 @@ pub const APP_TABLE: [AppDescriptor; 19] = [
         parent: Screen::Apps,
         draw: settings::draw,
         on_touch: touch_settings,
-    },
-    AppDescriptor {
-        screen: Screen::TimeSettings,
-        id: "time",
-        title: "Time",
-        icon: Icon::Bell,
-        color: theme::rgb(255, 69, 58),
-        category: AppCategory::Settings,
-        is_scrollable: false,
-        show_on_home: false, // Accessed via Settings
-        parent: Screen::Settings,
-        draw: time_settings::draw,
-        on_touch: touch_time,
-    },
-    AppDescriptor {
-        screen: Screen::About,
-        id: "about",
-        title: "About",
-        icon: Icon::OsLogo,
-        color: theme::rgb(44, 44, 46),
-        category: AppCategory::System,
-        is_scrollable: true,
-        show_on_home: false, // Accessed via Settings
-        parent: Screen::Settings,
-        draw: about::draw,
-        on_touch: touch_noop,
-    },
-    AppDescriptor {
-        screen: Screen::TouchTest,
-        id: "touch",
-        title: "Touch",
-        icon: Icon::Search,
-        color: theme::rgb(255, 149, 0),
-        category: AppCategory::Utility,
-        is_scrollable: true,
-        show_on_home: false, // Diagnostic tool via shell `ui touch`
-        parent: Screen::Apps,
-        draw: touch_test::draw,
-        on_touch: touch_test_hit,
     },
     AppDescriptor {
         screen: Screen::Apps,
@@ -373,8 +235,6 @@ pub fn find_by_arg(text: &str) -> Option<Screen> {
         "ps" => Some(Screen::Tasks),
         "ctrl" => Some(Screen::Control),
         "bt" | "ble" => Some(Screen::Bluetooth),
-        "lang" => Some(Screen::Language),
-        "cam" => Some(Screen::Camera),
         "pkg" | "appstore" => Some(Screen::Store),
         _ => None,
     }

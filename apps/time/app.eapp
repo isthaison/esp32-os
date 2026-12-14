@@ -1,0 +1,6 @@
+H|Date & Time|Timezone & clock format
+C|Clock|{clock} | {tz} | {24h}
+B|TZ -1h|sys:tz-
+B|TZ +1h|sys:tz+
+B|12H/24H|sys:24h
+B|Home|home

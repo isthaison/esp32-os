@@ -1,0 +1,6 @@
+H|Alarm & Clock|Wall clock & chime alerts
+C|Current Time|{clock} ({tz} {24h})
+T|Alarm Armed|0
+B|Test Chime|beep:880:220
+B|Snooze +5m|inc1
+B|Home|home

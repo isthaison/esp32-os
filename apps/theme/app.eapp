@@ -1,0 +1,7 @@
+H|Theme & Display|Appearance & backlight brightness
+C|Theme Mode|Mode: {theme} | Brightness: {brightness}
+B|Dark/Light|sys:theme
+B|Accent|sys:accent
+B|Bright -|sys:bright-
+B|Bright +|sys:bright+
+B|Home|home

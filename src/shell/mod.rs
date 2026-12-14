@@ -203,6 +203,7 @@ fn execute(line: &str) {
         "config" => cmd_config(args),
         "notify" => cmd_notify(args),
         "lock" => cmd_lock(args),
+        "alarm" => cmd_alarm(args),
         "remote" => cmd_remote(args),
         "lang" => cmd_lang(args),
         "ble" | "bt" => cmd_ble(args),
@@ -240,6 +241,7 @@ fn cmd_help() {
          \x20 pkg <subcmd>      apps: repo|update|search|install|push-begin|list|run|remove\r\n\
          \x20 notify <subcmd>   alerts: list|push <title> <body>|dnd [on|off]|clear\r\n\
          \x20 lock [subcmd]     lock screen: now|unlock|boot [on|off]|autolock <secs>\r\n\
+         \x20 alarm [subcmd]    daily alarm: status|set <h> <m>|on|off|snooze|dismiss|test\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -1697,6 +1699,56 @@ fn cmd_lock(args: &[&str]) {
         }
         _ => console::print_fmt(format_args!(
             "usage: lock now | unlock | boot [on|off] | autolock <secs>\r\n"
+        )),
+    }
+}
+
+fn cmd_alarm(args: &[&str]) {
+    use crate::services::locale;
+    let cfg = crate::kernel::config::current();
+    match args.get(1).copied().unwrap_or("status") {
+        "status" => console::print_fmt(format_args!(
+            "alarm: {:02}:{:02} | armed={} | ringing={}\r\n",
+            cfg.alarm_hour,
+            cfg.alarm_min,
+            locale::is_alarm_armed(),
+            locale::is_alarm_ringing()
+        )),
+        "set" => {
+            if let (Some(h), Some(m)) = (
+                args.get(2).and_then(|s| s.parse::<u8>().ok()),
+                args.get(3).and_then(|s| s.parse::<u8>().ok()),
+            ) {
+                locale::alarm_set(h, m, true);
+                console::print_fmt(format_args!("alarm: set {:02}:{:02} (armed)\r\n", h % 24, m % 60));
+            } else {
+                console::print_fmt(format_args!("usage: alarm set <hour 0..23> <min 0..59>\r\n"));
+            }
+        }
+        "on" => {
+            locale::alarm_set(cfg.alarm_hour, cfg.alarm_min, true);
+            console::print_fmt(format_args!("alarm: armed {:02}:{:02}\r\n", cfg.alarm_hour, cfg.alarm_min));
+        }
+        "off" => {
+            locale::alarm_set(cfg.alarm_hour, cfg.alarm_min, false);
+            locale::alarm_dismiss();
+            console::print_fmt(format_args!("alarm: off\r\n"));
+        }
+        "snooze" => {
+            let mins = args.get(2).and_then(|s| s.parse::<u8>().ok()).unwrap_or(5);
+            locale::alarm_snooze(mins);
+            console::print_fmt(format_args!("alarm: snoozed +{}m\r\n", mins));
+        }
+        "dismiss" => {
+            locale::alarm_dismiss();
+            console::print_fmt(format_args!("alarm: dismissed\r\n"));
+        }
+        "test" => {
+            locale::trigger_alarm_now();
+            console::print_fmt(format_args!("alarm: ringing test triggered\r\n"));
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: alarm status | set <h> <m> | on | off | snooze [m] | dismiss | test\r\n"
         )),
     }
 }

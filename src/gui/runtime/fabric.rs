@@ -1395,8 +1395,6 @@ fn flush_dep_effects(script: &str) {
 /// Fast-paths with lock-free atomic checks when idle (0 allocs, 0 locks).
 pub fn tick(now_ms: u64) {
     if services::locale::poll_alarm() {
-        services::notify::push("Alarm", "Daily alarm triggered!");
-        show_toast("Alarm! Time is up");
         mark_dirty();
     }
     if services::net::poll_fetch() {

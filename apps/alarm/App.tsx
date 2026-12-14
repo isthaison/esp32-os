@@ -7,10 +7,15 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  NativeModules,
   DateTime,
-  Alert,
 } from "@esp32-os/react-native";
+
+const PRESETS = [
+  { label: "06:30", h: 6, m: 30 },
+  { label: "07:00", h: 7, m: 0 },
+  { label: "07:30", h: 7, m: 30 },
+  { label: "08:00", h: 8, m: 0 },
+];
 
 export default function AlarmApp() {
   const [tick, setTick] = useState(0);
@@ -23,8 +28,19 @@ export default function AlarmApp() {
     <SafeAreaView title="Alarm" subtitle="{clock}" icon="bell">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
-          <Text style={styles.heroSub}>Daily Alarm ({alarm_state}) - Now {clock}</Text>
+          <Text style={styles.heroSub}>Daily Alarm ({alarm_state}) - {alarm_countdown}</Text>
           <Text style={styles.heroClock}>{alarm_time}</Text>
+        </View>
+        <View style={styles.actions}>
+          {PRESETS.map((p) => (
+            <TouchableOpacity
+              key={p.label}
+              variant="secondary"
+              onPress={() => DateTime.setAlarm(p.h, p.m)}
+            >
+              <Text>{p.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
         <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmHourDown()}>
@@ -39,19 +55,22 @@ export default function AlarmApp() {
           <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmMinUp()}>
             <Text>+5m</Text>
           </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmMin1Down()}>
+            <Text>-1m</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmMin1Up()}>
+            <Text>+1m</Text>
+          </TouchableOpacity>
         </View>
         <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => DateTime.toggleAlarm()}>
-            <Text>Arm / Disarm</Text>
+            <Text>Arm / Off</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            variant="secondary"
-            onPress={() => {
-              NativeModules.Audio.beep(880, 200);
-              Alert.alert("Alarm chimed");
-            }}
-          >
-            <Text>Test Chime</Text>
+          <TouchableOpacity variant="secondary" onPress={() => DateTime.snoozeAlarm()}>
+            <Text>Snooze 5m</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="danger" onPress={() => DateTime.testAlarm()}>
+            <Text>Ring Test</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -60,9 +79,9 @@ export default function AlarmApp() {
 }
 
 const styles = StyleSheet.create({
-  col: { flex: 1, gap: 10 },
+  col: { flex: 1, gap: 8 },
   hero: { height: 92, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 18 },
   heroSub: { color: "muted", textAlign: "center" },
   heroClock: { fontSize: 26, textAlign: "center", flex: 1, color: "accent" },
-  actions: { flexDirection: "row", gap: 8, height: 42 },
+  actions: { flexDirection: "row", gap: 6, height: 40 },
 });

@@ -112,6 +112,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         let y_off = super::anim::lerp_i32(-canvas.height(), 0, frame.lock_anim);
         draw_lock_screen(canvas, frame, y_off);
     }
+    if crate::services::locale::is_alarm_ringing() {
+        draw_alarm_overlay(canvas, frame);
+    }
 }
 
 /// First frame shown before the backlight is switched on.
@@ -255,6 +258,11 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     icons::draw(canvas, bx, ico_y, Icon::Bluetooth, 1, bt_col);
     let wx = bx - 22;
     icons::draw(canvas, wx, ico_y, Icon::Wifi, 1, wifi_col);
+    if crate::services::locale::is_alarm_armed() {
+        let ax = wx - 22;
+        let bell_col = if on_home { white } else { theme::AMBER };
+        icons::draw(canvas, ax, ico_y, Icon::Bell, 1, bell_col);
+    }
 }
 
 fn footer(canvas: &mut Canvas, _frame: &Frame) {
@@ -852,4 +860,86 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
         };
         canvas.text_center(pad_x + pad_w / 2, layout.keys[11].1 + layout.keys[11].3 + 12 + y_off, hint, 1, dim_white);
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct AlarmOverlayLayout {
+    pub card: (i32, i32, i32, i32),
+    pub snooze_btn: (i32, i32, i32, i32),
+    pub dismiss_btn: (i32, i32, i32, i32),
+}
+
+pub fn alarm_overlay_geometry(width: i32, height: i32) -> AlarmOverlayLayout {
+    let compact = height < 240;
+    let cw = if compact { (width - 24).min(280) } else { (width - 48).min(420) };
+    let ch = if compact { (height - 20).min(150) } else { 260 };
+    let cx = (width - cw) / 2;
+    let cy = (height - ch) / 2;
+    let btn_h = if compact { 32 } else { 48 };
+    let gap = 12;
+    let bw = (cw - 32 - gap) / 2;
+    let by = cy + ch - btn_h - if compact { 12 } else { 20 };
+    AlarmOverlayLayout {
+        card: (cx, cy, cw, ch),
+        snooze_btn: (cx + 16, by, bw, btn_h),
+        dismiss_btn: (cx + 16 + bw + gap, by, bw, btn_h),
+    }
+}
+
+fn draw_alarm_overlay(canvas: &mut Canvas, frame: &Frame) {
+    let cw = canvas.width();
+    let ch = canvas.height();
+    let compact = ch < 240;
+    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(4, 8, 16), 210);
+
+    let layout = alarm_overlay_geometry(cw, ch);
+    let (x, y, w, h) = layout.card;
+    let pulse = ((frame.now_ms / 500) & 1) == 0;
+    let rim = if pulse { theme::AMBER } else { theme::RED };
+    canvas.liquid_glass(x, y, w, h, 28, theme::surface(), 242);
+    canvas.round_rect_stroke(x, y, w, h, 28, rim);
+
+    let cx = x + w / 2;
+    let icon_scale = if compact { 1 } else { 2 };
+    let g = 16 * icon_scale;
+    let iy = y + if compact { 12 } else { 24 };
+    icons::draw(canvas, cx - g / 2, iy, Icon::Bell, icon_scale, rim);
+
+    let mut clk = FmtBuf::<12>::new();
+    if let Some((hh, mm, _)) = crate::kernel::time::wall_hms() {
+        let mut tmp = alloc::string::String::new();
+        crate::kernel::time::format_clock(&mut tmp, hh, mm, None);
+        let _ = clk.write_str(&tmp);
+    } else {
+        let cfg = crate::kernel::config::current();
+        let _ = write!(clk, "{:02}:{:02}", cfg.alarm_hour, cfg.alarm_min);
+    }
+
+    canvas.text_center(cx, iy + g + if compact { 6 } else { 14 }, "ALARM", 1, rim);
+    let clk_scale = if compact { 2 } else { 4 };
+    canvas.text_center(
+        cx,
+        iy + g + if compact { 20 } else { 36 },
+        clk.as_str(),
+        clk_scale,
+        theme::text(),
+    );
+    if !compact {
+        canvas.text_center(cx, iy + g + 78, "Wake up! Tap Snooze or Dismiss", 1, theme::text_dim());
+    }
+
+    components::button(
+        canvas,
+        layout.snooze_btn,
+        "Snooze 5m",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.snooze_btn, 4),
+    );
+    components::button(
+        canvas,
+        layout.dismiss_btn,
+        "Dismiss",
+        ButtonStyle::Danger,
+        components::is_pressed(frame.press_pos, layout.dismiss_btn, 4),
+    );
 }

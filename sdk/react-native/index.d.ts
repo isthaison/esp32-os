@@ -64,10 +64,16 @@ export declare const DateTime: {
   setTime(hour: number, minute: number): void;
   setDate(year: number, month: number, day: number): void;
   toggleAlarm(): void;
+  setAlarm(hour: number, minute: number): void;
+  snoozeAlarm(): void;
+  dismissAlarm(): void;
+  testAlarm(): void;
   alarmHourUp(): void;
   alarmHourDown(): void;
   alarmMinUp(): void;
   alarmMinDown(): void;
+  alarmMin1Up(): void;
+  alarmMin1Down(): void;
 };
 
 export declare const Notifications: {
@@ -357,6 +363,8 @@ declare global {
   const time_synced: string;
   const alarm_time: string;
   const alarm_state: string;
+  const alarm_countdown: string;
+  const alarm_ringing: string;
   const tz: string;
   const h24: string;
   const wifi: string;

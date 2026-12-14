@@ -933,6 +933,9 @@ def _compile_js_stmt(
     m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setTime\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"locale:set_time:{m.group(1)}:{m.group(2)}"
+    m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setAlarm\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
+    if m:
+        return f"locale:alarm_set:{m.group(1)}:{m.group(2)}"
     m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setDate\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"locale:set_date:{m.group(1)}:{m.group(2)}:{m.group(3)}"
@@ -977,10 +980,15 @@ def _compile_js_stmt(
         "DateTime.nextDay()": "locale:day+",
         "DateTime.prevDay()": "locale:day-",
         "DateTime.toggleAlarm()": "locale:alarm_toggle",
+        "DateTime.snoozeAlarm()": "locale:alarm_snooze",
+        "DateTime.dismissAlarm()": "locale:alarm_dismiss",
+        "DateTime.testAlarm()": "locale:alarm_test",
         "DateTime.alarmHourUp()": "locale:alarm_h+",
         "DateTime.alarmHourDown()": "locale:alarm_h-",
         "DateTime.alarmMinUp()": "locale:alarm_m+",
         "DateTime.alarmMinDown()": "locale:alarm_m-",
+        "DateTime.alarmMin1Up()": "locale:alarm_m1+",
+        "DateTime.alarmMin1Down()": "locale:alarm_m1-",
         "NativeModules.Audio.volumeUp()": "beep:vol+",
         "NativeModules.Audio.volumeDown()": "beep:vol-",
         "NativeModules.Audio.toggleMute()": "beep:mute",

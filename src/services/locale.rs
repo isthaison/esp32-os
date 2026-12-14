@@ -1,7 +1,7 @@
 //! Locale, language, calendar date & clock OS service (`locale:*`, `{lang}`, `{clock}`, `{date}`, `{datetime}`, `{iso_date}`, `{weekday}`, `{tz}`, `{24h}`).
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::kernel::{config, time};
 
@@ -9,27 +9,129 @@ use super::OsService;
 
 static LAST_ALARM_CHECK_SEC: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_ALARM_FIRED_MIN: AtomicU32 = AtomicU32::new(u32::MAX);
+static ALARM_RINGING: AtomicBool = AtomicBool::new(false);
+static ALARM_SNOOZE_MIN: AtomicU32 = AtomicU32::new(u32::MAX);
+static ALARM_RING_STARTED_SEC: AtomicU32 = AtomicU32::new(0);
+static ALARM_LAST_CHIME_SEC: AtomicU32 = AtomicU32::new(u32::MAX);
 
-/// Poll OS-wide persisted daily alarm once per second (1 atomic load fast-path on idle ticks).
-/// Returns `true` when the alarm triggers so the GUI shows an alert toast and repaints.
+const ALARM_AUTO_STOP_SECS: u32 = 60;
+
+/// Returns `true` while the full-screen Alarm ringing overlay is active.
+pub fn is_alarm_ringing() -> bool {
+    ALARM_RINGING.load(Ordering::Relaxed)
+}
+
+/// Returns `true` if a daily alarm is armed or a snooze timer is pending.
+pub fn is_alarm_armed() -> bool {
+    config::current().alarm_enabled != 0 || ALARM_SNOOZE_MIN.load(Ordering::Relaxed) != u32::MAX
+}
+
+/// Trigger the active alarm ringing state immediately (wakes screen, chimes, pushes notification).
+pub fn trigger_alarm_now() {
+    let sec = time::seconds() as u32;
+    ALARM_RINGING.store(true, Ordering::Relaxed);
+    ALARM_RING_STARTED_SEC.store(sec, Ordering::Relaxed);
+    ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
+    let _ = super::dispatch("beep:880:220");
+    super::notify::push("Alarm", "Wake up! Alarm is ringing.");
+    #[cfg(feature = "has-display")]
+    {
+        crate::gui::note_activity();
+        crate::gui::mark_dirty();
+    }
+}
+
+/// Stop ringing and clear any pending snooze.
+pub fn alarm_dismiss() {
+    ALARM_RINGING.store(false, Ordering::Relaxed);
+    ALARM_SNOOZE_MIN.store(u32::MAX, Ordering::Relaxed);
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+/// Silence the ringing alarm and schedule a snooze `mins` minutes from now.
+pub fn alarm_snooze(mins: u8) {
+    ALARM_RINGING.store(false, Ordering::Relaxed);
+    let m_add = (mins.max(1) as u32) % 1440;
+    let cur_min = if let Some((h, m, _)) = time::wall_hms() {
+        (h as u32) * 60 + (m as u32)
+    } else {
+        ((time::seconds() as u32) / 60) % 1440
+    };
+    let target = (cur_min + m_add) % 1440;
+    ALARM_SNOOZE_MIN.store(target, Ordering::Relaxed);
+    super::notify::push("Alarm", "Snoozed for 5 minutes");
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+/// Set daily alarm hour/minute and armed state (persisted to Flash NVS).
+pub fn alarm_set(hour: u8, min: u8, enabled: bool) {
+    config::set_alarm(enabled, hour % 24, min % 60);
+    LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+    ALARM_SNOOZE_MIN.store(u32::MAX, Ordering::Relaxed);
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+/// Poll OS-wide persisted daily alarm & snooze once per second (1 atomic load fast-path on idle ticks).
+/// Returns `true` when the alarm triggers or needs a ringing redraw.
 pub fn poll_alarm() -> bool {
     let sec = time::seconds() as u32;
     if LAST_ALARM_CHECK_SEC.load(Ordering::Relaxed) == sec {
         return false;
     }
     LAST_ALARM_CHECK_SEC.store(sec, Ordering::Relaxed);
+
+    // Repeating chime while alarm is actively ringing (auto-stops after 60s)
+    if ALARM_RINGING.load(Ordering::Relaxed) {
+        let started = ALARM_RING_STARTED_SEC.load(Ordering::Relaxed);
+        if sec.saturating_sub(started) >= ALARM_AUTO_STOP_SECS {
+            ALARM_RINGING.store(false, Ordering::Relaxed);
+            return true;
+        }
+        let last_chime = ALARM_LAST_CHIME_SEC.load(Ordering::Relaxed);
+        if sec.saturating_sub(last_chime) >= 2 {
+            ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
+            let tone = if (sec & 2) == 0 { "beep:880:180" } else { "beep:1175:180" };
+            let _ = super::dispatch(tone);
+        }
+        return true;
+    }
+
+    let cur_min = if let Some((h, m, _)) = time::wall_hms() {
+        (h as u32) * 60 + (m as u32)
+    } else {
+        // Allow snooze to work even when wall clock is unsynced
+        let snz = ALARM_SNOOZE_MIN.load(Ordering::Relaxed);
+        if snz != u32::MAX {
+            let up_min = (sec / 60) % 1440;
+            if up_min == snz {
+                ALARM_SNOOZE_MIN.store(u32::MAX, Ordering::Relaxed);
+                trigger_alarm_now();
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // 1. Check pending snooze first
+    let snz = ALARM_SNOOZE_MIN.load(Ordering::Relaxed);
+    if snz != u32::MAX && cur_min == snz {
+        ALARM_SNOOZE_MIN.store(u32::MAX, Ordering::Relaxed);
+        trigger_alarm_now();
+        return true;
+    }
+
+    // 2. Check daily persisted alarm
     let cfg = config::current();
     if cfg.alarm_enabled == 0 {
         return false;
     }
-    let Some((h, m, _)) = time::wall_hms() else {
-        return false;
-    };
-    let cur_min = (h as u32) * 60 + (m as u32);
-    if h == cfg.alarm_hour && m == cfg.alarm_min {
+    let alarm_min = (cfg.alarm_hour as u32) * 60 + (cfg.alarm_min as u32);
+    if cur_min == alarm_min {
         if LAST_ALARM_FIRED_MIN.swap(cur_min, Ordering::Relaxed) != cur_min {
-            let _ = super::dispatch("beep:880:250");
-            super::notify::push("Alarm", "Daily alarm time is up!");
+            trigger_alarm_now();
             return true;
         }
     } else if LAST_ALARM_FIRED_MIN.load(Ordering::Relaxed) == cur_min {
@@ -172,7 +274,52 @@ impl OsService for LocaleService {
             }
             "alarm_state" => {
                 let cfg = config::current();
-                let _ = out.write_str(if cfg.alarm_enabled != 0 { "Armed" } else { "Off" });
+                let st = if is_alarm_ringing() {
+                    "Ringing"
+                } else if ALARM_SNOOZE_MIN.load(Ordering::Relaxed) != u32::MAX {
+                    "Snoozed"
+                } else if cfg.alarm_enabled != 0 {
+                    "Armed"
+                } else {
+                    "Off"
+                };
+                let _ = out.write_str(st);
+                true
+            }
+            "alarm_ringing" => {
+                let _ = out.write_str(if is_alarm_ringing() { "1" } else { "0" });
+                true
+            }
+            "alarm_countdown" => {
+                if is_alarm_ringing() {
+                    let _ = out.write_str("Ringing now!");
+                } else {
+                    let snz = ALARM_SNOOZE_MIN.load(Ordering::Relaxed);
+                    let cfg = config::current();
+                    if snz != u32::MAX {
+                        let cur_min = time::wall_hms()
+                            .map(|(h, m, _)| (h as u32) * 60 + (m as u32))
+                            .unwrap_or(((time::seconds() as u32) / 60) % 1440);
+                        let diff = (snz + 1440 - cur_min) % 1440;
+                        let _ = write!(out, "Snooze in {}m", diff.max(1));
+                    } else if cfg.alarm_enabled == 0 {
+                        let _ = out.write_str("Alarm off");
+                    } else if let Some((h, m, _)) = time::wall_hms() {
+                        let cur_min = (h as u32) * 60 + (m as u32);
+                        let target = (cfg.alarm_hour as u32) * 60 + (cfg.alarm_min as u32);
+                        let diff = (target + 1440 - cur_min) % 1440;
+                        let diff = if diff == 0 { 1440 } else { diff };
+                        let dh = diff / 60;
+                        let dm = diff % 60;
+                        if dh > 0 {
+                            let _ = write!(out, "in {}h {}m", dh, dm);
+                        } else {
+                            let _ = write!(out, "in {}m", dm);
+                        }
+                    } else {
+                        let _ = out.write_str("Sync clock for countdown");
+                    }
+                }
                 true
             }
             _ => false,
@@ -205,6 +352,15 @@ impl OsService for LocaleService {
                 }
             }
             return Some("Invalid date format");
+        }
+        if let Some(rest) = cmd.strip_prefix("alarm_set:") {
+            if let Some((hs, ms)) = rest.split_once(':') {
+                if let (Ok(h), Ok(m)) = (hs.trim().parse::<u8>(), ms.trim().parse::<u8>()) {
+                    alarm_set(h, m, true);
+                    return Some("Alarm set & armed");
+                }
+            }
+            return Some("Invalid alarm time");
         }
         match cmd {
             "en" => {
@@ -254,33 +410,53 @@ impl OsService for LocaleService {
             "alarm_toggle" => {
                 let cfg = config::current();
                 let next = cfg.alarm_enabled == 0;
-                config::set_alarm(next, cfg.alarm_hour, cfg.alarm_min);
-                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                alarm_set(cfg.alarm_hour, cfg.alarm_min, next);
+                if !next {
+                    alarm_dismiss();
+                }
                 Some(if next { "Alarm armed" } else { "Alarm off" })
+            }
+            "alarm_snooze" => {
+                alarm_snooze(5);
+                Some("Snoozed +5m")
+            }
+            "alarm_dismiss" => {
+                alarm_dismiss();
+                Some("Alarm dismissed")
+            }
+            "alarm_test" => {
+                trigger_alarm_now();
+                None
             }
             "alarm_h+" => {
                 let cfg = config::current();
-                config::set_alarm(cfg.alarm_enabled != 0, (cfg.alarm_hour + 1) % 24, cfg.alarm_min);
-                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                alarm_set((cfg.alarm_hour + 1) % 24, cfg.alarm_min, cfg.alarm_enabled != 0);
                 Some("Alarm +1h")
             }
             "alarm_h-" => {
                 let cfg = config::current();
-                config::set_alarm(cfg.alarm_enabled != 0, (cfg.alarm_hour + 23) % 24, cfg.alarm_min);
-                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                alarm_set((cfg.alarm_hour + 23) % 24, cfg.alarm_min, cfg.alarm_enabled != 0);
                 Some("Alarm -1h")
             }
             "alarm_m+" => {
                 let cfg = config::current();
-                config::set_alarm(cfg.alarm_enabled != 0, cfg.alarm_hour, (cfg.alarm_min + 5) % 60);
-                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                alarm_set(cfg.alarm_hour, (cfg.alarm_min + 5) % 60, cfg.alarm_enabled != 0);
                 Some("Alarm +5m")
             }
             "alarm_m-" => {
                 let cfg = config::current();
-                config::set_alarm(cfg.alarm_enabled != 0, cfg.alarm_hour, (cfg.alarm_min + 55) % 60);
-                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                alarm_set(cfg.alarm_hour, (cfg.alarm_min + 55) % 60, cfg.alarm_enabled != 0);
                 Some("Alarm -5m")
+            }
+            "alarm_m1+" => {
+                let cfg = config::current();
+                alarm_set(cfg.alarm_hour, (cfg.alarm_min + 1) % 60, cfg.alarm_enabled != 0);
+                Some("Alarm +1m")
+            }
+            "alarm_m1-" => {
+                let cfg = config::current();
+                alarm_set(cfg.alarm_hour, (cfg.alarm_min + 59) % 60, cfg.alarm_enabled != 0);
+                Some("Alarm -1m")
             }
             "sync" => {
                 #[cfg(feature = "drv-net-c6")]

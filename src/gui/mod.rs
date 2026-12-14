@@ -1428,6 +1428,17 @@ fn notif_shade_touch(x: i32, y: i32, width: i32, height: i32) {
 
 fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
     note_activity();
+    if crate::services::locale::is_alarm_ringing() {
+        let layout = screens::alarm_overlay_geometry(width as i32, height as i32);
+        if in_rect(x, y, layout.snooze_btn) {
+            crate::services::locale::alarm_snooze(5);
+            show_toast("Alarm snoozed +5 min");
+        } else if in_rect(x, y, layout.dismiss_btn) {
+            crate::services::locale::alarm_dismiss();
+            show_toast("Alarm dismissed");
+        }
+        return;
+    }
     if STATE.with(|s| s.locked) {
         lock_screen_touch(x, y, width as i32, height as i32);
         return;

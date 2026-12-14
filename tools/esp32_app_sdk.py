@@ -859,6 +859,12 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Fs\.loadSd\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:sd_load:{m.group(1)}:{m.group(2)}"
+    m = re.match(r'^NativeModules\.Fs\.importSd\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"fs:sd_import:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Fs\.installSd\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"fs:sd_install:{m.group(1)}"
     m = re.match(r'^NativeModules\.Fs\.(save|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"

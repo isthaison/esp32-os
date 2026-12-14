@@ -124,6 +124,8 @@ export declare const NativeModules: {
     save(filename: string, stateKey: string): void;
     load(filename: string, stateKey: string): void;
     loadSd(filename: string, stateKey: string): void;
+    importSd(filenameOrStateKey: string): void;
+    installSd(filenameOrStateKey: string): void;
     remove(filename: string): void;
     mountSd(): void;
   };

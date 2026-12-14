@@ -95,10 +95,16 @@ export default function FilesApp() {
           <List source="sd_files" onSelect="fname" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={handleOpenSd}>
-              <Text>Read File</Text>
+              <Text>Read</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.importSd("fname")}>
+              <Text>Copy Flash</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.installSd("fname")}>
+              <Text>Install .eapp</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.mountSd()}>
-              <Text>Refresh SD</Text>
+              <Text>Refresh</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -111,7 +117,10 @@ export default function FilesApp() {
             <Text style={styles.previewBody}>{content}</Text>
           </View>
           <View style={styles.actions}>
-            <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.loadSd("fname", "content")}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.importSd("fname")}>
+              <Text>Copy to Flash</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.loadSd("fname", "content")}>
               <Text>Reload SD</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>

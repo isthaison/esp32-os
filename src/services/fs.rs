@@ -135,6 +135,62 @@ impl OsService for FsService {
                 };
             }
         }
+        if let Some(arg) = cmd.strip_prefix("sd_import:") {
+            let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+            let file = resolve_filename(arg, &mut fbuf);
+            if file.is_empty() {
+                return Some("Select an SD file first");
+            }
+            let mut buf = alloc::vec![0u8; 1024];
+            return match crate::drivers::sdcard::read_file(file, &mut buf) {
+                Ok(n) => match storage::write(file, &buf[..n]) {
+                    Ok(()) => Some("Imported to /home"),
+                    Err(e) => Some(e),
+                },
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("sd_install:") {
+            let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+            let file = resolve_filename(arg, &mut fbuf);
+            if file.is_empty() {
+                return Some("Select an .eapp file first");
+            }
+            let mut buf = alloc::vec![0u8; pkg::MAX_CODE_SIZE];
+            let n = match crate::drivers::sdcard::read_file(file, &mut buf) {
+                Ok(n) if n > 0 => n,
+                Ok(_) => return Some("Empty .eapp file"),
+                Err(e) => return Some(e),
+            };
+            // Strip `.eapp` / `.EAPP` extension and lowercase FAT 8.3 names cleanly
+            let stem = file
+                .strip_suffix(".eapp")
+                .or_else(|| file.strip_suffix(".EAPP"))
+                .unwrap_or(file);
+            let mut id_buf = [0u8; pkg::MAX_ID_LEN];
+            let mut id_len = 0usize;
+            for &b in stem.as_bytes() {
+                if id_len >= pkg::MAX_ID_LEN {
+                    break;
+                }
+                id_buf[id_len] = b.to_ascii_lowercase();
+                id_len += 1;
+            }
+            let id = core::str::from_utf8(&id_buf[..id_len]).unwrap_or("sdapp");
+            return match pkg::install(id, id, 0x05BF, &buf[..n]) {
+                Ok(()) => {
+                    app_vm::reset();
+                    let _ = pkg::launch(id);
+                    #[cfg(feature = "has-display")]
+                    {
+                        crate::gui::set_screen(crate::gui::Screen::AppHost);
+                        crate::gui::mark_dirty();
+                    }
+                    Some("Installed & launched app")
+                }
+                Err(e) => Some(e),
+            };
+        }
         if let Some(rest) = cmd.strip_prefix("load:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];

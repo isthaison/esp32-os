@@ -203,22 +203,6 @@ impl SoftSpi {
     }
 }
 
-#[cfg(feature = "chip-esp32p4")]
-fn enable_p4_ldo4_3v3() {
-    use esp_hal::peripherals::PMU;
-    let pmu = PMU::regs();
-    pmu.ext_ldo_p1_0p3a().modify(|_, w| unsafe {
-        w._0p3a_xpd_1()
-            .set_bit()
-            ._0p3a_force_tieh_sel_1()
-            .set_bit()
-            ._0p3a_tieh_sel_1()
-            .bits(3)
-            ._0p3a_tieh_1()
-            .set_bit()
-    });
-}
-
 fn parse_csd_capacity_mib(csd: &[u8; 16]) -> u32 {
     let csd_ver = (csd[0] >> 6) & 0x03;
     if csd_ver == 1 {
@@ -409,8 +393,48 @@ pub fn remount() -> Result<SdInfo, &'static str> {
     probe_and_mount(profile)
 }
 
+#[cfg(feature = "chip-esp32p4")]
+fn enable_p4_ldo4_3v3(delay: &Delay) {
+    // ESP32-P4-Function-EV V1.4:
+    // 1. Internal LDO_VO4 (PMU EXT_LDO_P1_0P3A) powers VDD_IO_5 (GPIO39-48) at 3.3V.
+    //    Soft-start with hardware current limit enabled to prevent USB brownout.
+    let pmu = esp_hal::peripherals::PMU::regs();
+    pmu.ext_ldo_p1_0p3a_ana().modify(|_, w| unsafe {
+        w.ana_0p3a_en_cur_lim_1()
+            .set_bit()
+            .ana_0p3a_en_vdet_1()
+            .clear_bit()
+            .ana_0p3a_dref_1()
+            .bits(15)
+            .ana_0p3a_mul_1()
+            .bits(7)
+    });
+    pmu.ext_ldo_p1_0p3a().modify(|_, w| unsafe {
+        w._0p3a_force_tieh_sel_1()
+            .set_bit()
+            ._0p3a_tieh_sel_1()
+            .bits(0)
+            ._0p3a_tieh_1()
+            .clear_bit()
+            ._0p3a_xpd_1()
+            .set_bit()
+    });
+    delay.delay_millis(20);
+    pmu.ext_ldo_p1_0p3a().modify(|_, w| w._0p3a_tieh_1().set_bit());
+    delay.delay_millis(15);
+
+    // 2. GPIO45 = SD_PWRn (active-LOW power switch MOSFET for MicroSD slot on Function-EV V1.4).
+    let sd_pwr_n = Output::new(unsafe { AnyPin::steal(45) }, Level::Low, OutputConfig::default());
+    core::mem::forget(sd_pwr_n);
+    delay.delay_millis(30);
+}
+
 fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
     let delay = Delay::new();
+    #[cfg(feature = "chip-esp32p4")]
+    if profile.ldo4_3v3 {
+        enable_p4_ldo4_3v3(&delay);
+    }
     delay.delay_millis(10);
 
     let mut spi = SoftSpi::new(profile);
@@ -431,6 +455,7 @@ fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
     }
     if r1 != 0x01 {
         spi.deselect();
+        crate::kprintln!("sdcard: CMD0 failed (r1=0x{:02X})", r1);
         SD.with(|st| {
             st.info = SdInfo::unmounted();
             st.files = [None; MAX_SD_FILES];

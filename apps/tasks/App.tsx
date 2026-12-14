@@ -24,6 +24,9 @@ export default function TasksApp() {
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Sys.spawnCounter()}>
               <Text>Spawn Worker</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}>
+              <Text>Reap Done</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("services")}>
               <Text>OS Services</Text>
             </TouchableOpacity>

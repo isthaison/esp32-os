@@ -51,6 +51,112 @@ def _is_valid_action(act: str, defined_events: set[str]) -> bool:
     )
 
 
+def validate_eapp_text(app_name: str, text: str) -> list[str]:
+    errors: list[str] = []
+    lines = [
+        (lineno, raw_line.strip())
+        for lineno, raw_line in enumerate(text.splitlines(), start=1)
+        if raw_line.strip() and not raw_line.strip().startswith("#")
+    ]
+    defined_events: set[str] = set()
+    defined_screens: set[str] = set()
+    for lineno, line in lines:
+        parts = line.split("|")
+        if parts[0] == "ON" and len(parts) >= 3 and parts[1]:
+            defined_events.add(parts[1])
+        elif parts[0] == "SCR":
+            if len(parts) < 2 or not parts[1]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: SCR requires SCR|name|title|[sub]")
+            elif parts[1] in defined_screens:
+                errors.append(f"{app_name}:app.eapp:{lineno}: duplicate screen name '{parts[1]}'")
+            else:
+                defined_screens.add(parts[1])
+
+    in_screen = False
+    nest_depth = 0
+    nav_refs: list[tuple[int, str]] = []
+
+    def check_nav_target(lineno: int, act: str) -> None:
+        if act.startswith("nav:"):
+            target = act[4:]
+            if target != "back":
+                nav_refs.append((lineno, target))
+
+    for lineno, line in lines:
+        parts = line.split("|")
+        op = parts[0]
+        if op not in VALID_OPCODES:
+            errors.append(f"{app_name}:app.eapp:{lineno}: unknown opcode '{op}'")
+            continue
+        if op == "SCR":
+            if in_screen:
+                errors.append(f"{app_name}:app.eapp:{lineno}: nested SCR without ENDSCR")
+            in_screen = True
+            nest_depth = 0
+        elif op == "ENDSCR":
+            if not in_screen:
+                errors.append(f"{app_name}:app.eapp:{lineno}: ENDSCR without matching SCR")
+            if nest_depth != 0:
+                errors.append(f"{app_name}:app.eapp:{lineno}: unclosed COL/ROW before ENDSCR (depth={nest_depth})")
+            in_screen = False
+            nest_depth = 0
+        elif op in ("ROW", "COL"):
+            nest_depth += 1
+            if len(parts) >= 9 and parts[8]:
+                if not _is_valid_action(parts[8], defined_events):
+                    errors.append(f"{app_name}:app.eapp:{lineno}: unknown container action '{parts[8]}'")
+                else:
+                    check_nav_target(lineno, parts[8])
+        elif op == "END":
+            if nest_depth <= 0:
+                errors.append(f"{app_name}:app.eapp:{lineno}: stray END without matching COL/ROW")
+            else:
+                nest_depth -= 1
+        elif op == "B":
+            if len(parts) < 3:
+                errors.append(f"{app_name}:app.eapp:{lineno}: B requires B|label|action")
+            elif not _is_valid_action(parts[2], defined_events):
+                errors.append(f"{app_name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
+            else:
+                check_nav_target(lineno, parts[2])
+        elif op == "BTN":
+            if len(parts) < 3:
+                errors.append(f"{app_name}:app.eapp:{lineno}: BTN requires BTN|label|action|...")
+            elif not _is_valid_action(parts[2], defined_events):
+                errors.append(f"{app_name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
+            else:
+                check_nav_target(lineno, parts[2])
+        elif op == "L":
+            if len(parts) < 2 or parts[1] not in VALID_LIST_SOURCES:
+                src = parts[1] if len(parts) >= 2 else ""
+                errors.append(f"{app_name}:app.eapp:{lineno}: unknown List source '{src}'")
+        elif op == "STATE":
+            if len(parts) < 2 or "=" not in parts[1]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: STATE requires STATE|key=val")
+            else:
+                k = parts[1].split("=", 1)[0].strip()
+                if not k or len(k.encode("utf-8")) > 16:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: STATE key '{k}' must be 1..16 bytes")
+        elif op == "ON":
+            if len(parts) < 3 or not parts[1] or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
+            else:
+                for st in parts[2].split(";"):
+                    s = st.strip()
+                    if " then " in s:
+                        s = s.split(" then ", 1)[1].strip()
+                    check_nav_target(lineno, s)
+
+    if in_screen:
+        errors.append(f"{app_name}:app.eapp: unclosed SCR (missing ENDSCR)")
+    if nest_depth != 0:
+        errors.append(f"{app_name}:app.eapp: unclosed COL/ROW at EOF (depth={nest_depth})")
+    for lineno, target in nav_refs:
+        if target not in defined_screens:
+            errors.append(f"{app_name}:app.eapp:{lineno}: nav:{target} references unknown screen '{target}'")
+    return errors
+
+
 def validate_app_dir(app_dir: Path) -> list[str]:
     errors: list[str] = []
     manifest_path = app_dir / "manifest.json"
@@ -83,50 +189,7 @@ def validate_app_dir(app_dir: Path) -> list[str]:
         errors.append(f"{app_dir.name}: app.eapp is not valid UTF-8 ({exc})")
         return errors
 
-    lines = [
-        (lineno, raw_line.strip())
-        for lineno, raw_line in enumerate(text.splitlines(), start=1)
-        if raw_line.strip() and not raw_line.strip().startswith("#")
-    ]
-    defined_events: set[str] = set()
-    for _lineno, line in lines:
-        parts = line.split("|")
-        if parts[0] == "ON" and len(parts) >= 3 and parts[1]:
-            defined_events.add(parts[1])
-
-    for lineno, line in lines:
-        parts = line.split("|")
-        op = parts[0]
-        if op not in VALID_OPCODES:
-            errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown opcode '{op}'")
-            continue
-        if op == "B":
-            if len(parts) < 3:
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: B requires B|label|action")
-            elif not _is_valid_action(parts[2], defined_events):
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
-        elif op == "BTN":
-            if len(parts) < 3:
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: BTN requires BTN|label|action|...")
-            elif not _is_valid_action(parts[2], defined_events):
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
-        elif op in ("ROW", "COL"):
-            if len(parts) >= 9 and parts[8] and not _is_valid_action(parts[8], defined_events):
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown container action '{parts[8]}'")
-        elif op == "L":
-            if len(parts) < 2 or parts[1] not in VALID_LIST_SOURCES:
-                src = parts[1] if len(parts) >= 2 else ""
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown List source '{src}'")
-        elif op == "STATE":
-            if len(parts) < 2 or "=" not in parts[1]:
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: STATE requires STATE|key=val")
-            else:
-                k = parts[1].split("=", 1)[0].strip()
-                if not k or len(k.encode("utf-8")) > 16:
-                    errors.append(f"{app_dir.name}:app.eapp:{lineno}: STATE key '{k}' must be 1..16 bytes")
-        elif op == "ON":
-            if len(parts) < 3 or not parts[1] or not parts[2]:
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
+    errors.extend(validate_eapp_text(app_dir.name, text))
     return errors
 
 
@@ -214,6 +277,24 @@ def cmd_validate(args: argparse.Namespace) -> int:
         else:
             size = (d / "app.eapp").stat().st_size
             print(f"OK:   {d.name} ({size} B)")
+
+    if args.target == "all" and INDEX_PATH.is_file():
+        try:
+            idx_data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+            idx_ids = {str(a.get("id", "")) for a in idx_data.get("apps", [])}
+            dir_ids = {d.name for d in targets}
+            for missing in sorted(dir_ids - idx_ids):
+                total_errors += 1
+                print(f"FAIL: apps/{missing} is not registered in apps/index.json", file=sys.stderr)
+            for entry in idx_data.get("apps", []):
+                ep = APPS_DIR / str(entry.get("entry", ""))
+                if not ep.is_file():
+                    total_errors += 1
+                    print(f"FAIL: apps/index.json entry '{entry.get('id')}' points to missing '{entry.get('entry')}'", file=sys.stderr)
+        except Exception as exc:
+            total_errors += 1
+            print(f"FAIL: invalid apps/index.json ({exc})", file=sys.stderr)
+
     return 1 if total_errors else 0
 
 
@@ -944,7 +1025,21 @@ export default function MultiApp() {
         print("MULTI-SCREEN TEST FAILED. Missing:", mfailed, file=sys.stderr)
         print("Output:\n" + mout, file=sys.stderr)
         return 1
-    print(f"COMPILER TEST PASSED ({len(expected_snippets) + len(multi_expected)} assertions OK)")
+
+    # Validator tests: valid multi-screen passes; bad nav / unclosed SCR / unbalanced END fail
+    val_checks = [
+        ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
+        ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
+        ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
+        ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
+    ]
+    vfailed = [name for name, ok in val_checks if not ok]
+    if vfailed:
+        print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(val_checks)
+    print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 
 

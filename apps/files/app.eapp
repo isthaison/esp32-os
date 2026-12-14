@@ -1,4 +1,5 @@
 STATE|fname=""
+STATE|content=""
 ICON|search
 SCR|main|Files|
 COL|8|1|0
@@ -34,10 +35,23 @@ ENDSCR
 SCR|internal|On My ESP32|
 COL|8|1|0
 L|fs_files|fname|1
-INP|Selected File|fname|Tap a file above
+INP|File Name|fname|Tap file or type new name
 ROW|8|0|40
-BTN|Edit Note|sys:app:notes|secondary|1
+BTN|Open / Edit|ev1|primary|1
 BTN|Delete|fs:rm:fname|danger|1
+END
+END
+ENDSCR
+SCR|viewer|File Editor|
+COL|8|1|0
+COL|6|0|92|0|14|card|16
+TEXT|/home/{fname}|1|accent
+TEXT|{content}|1|||1
+END
+INP|Content|content|Tap to edit file contents...
+ROW|8|0|40
+BTN|Save Flash|fs:save:fname:content|primary|1
+BTN|Reload|fs:load:fname:content|secondary|1
 END
 END
 ENDSCR
@@ -49,3 +63,4 @@ BTN|Refresh SD Card|fs:mount_sd|primary|1
 END
 END
 ENDSCR
+ON|ev1|fs:load:fname:content;nav:viewer

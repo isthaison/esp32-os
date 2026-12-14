@@ -8,6 +8,7 @@ END
 L|tasks||1
 ROW|8|0|40
 BTN|Spawn Worker|sys:spawn|primary|1
+BTN|Reap Done|sys:reap|secondary|1
 BTN|OS Services|nav:services|secondary|1
 END
 END

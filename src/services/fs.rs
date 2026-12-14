@@ -8,6 +8,13 @@ use super::OsService;
 
 pub struct FsService;
 
+fn resolve_filename<'a>(arg: &'a str, buf: &'a mut [u8; app_vm::MAX_STR_LEN]) -> &'a str {
+    match app_vm::read_str(arg, buf) {
+        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        None => arg.trim(),
+    }
+}
+
 impl OsService for FsService {
     fn name(&self) -> &'static str {
         "fs"
@@ -93,7 +100,12 @@ impl OsService for FsService {
             };
         }
         if let Some(rest) = cmd.strip_prefix("save:") {
-            if let Some((file, key)) = rest.split_once(':') {
+            if let Some((file_arg, key)) = rest.split_once(':') {
+                let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+                let file = resolve_filename(file_arg, &mut fbuf);
+                if file.is_empty() {
+                    return Some("Enter a filename first");
+                }
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 let len = app_vm::read_str(key, &mut buf).unwrap_or(0);
                 return match storage::write(file, &buf[..len]) {
@@ -103,7 +115,12 @@ impl OsService for FsService {
             }
         }
         if let Some(rest) = cmd.strip_prefix("load:") {
-            if let Some((file, key)) = rest.split_once(':') {
+            if let Some((file_arg, key)) = rest.split_once(':') {
+                let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+                let file = resolve_filename(file_arg, &mut fbuf);
+                if file.is_empty() {
+                    return Some("Select a file first");
+                }
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 return match storage::read(file, &mut buf) {
                     Ok(n) => {
@@ -111,18 +128,16 @@ impl OsService for FsService {
                         app_vm::set_str(key, txt);
                         Some("Loaded from Flash")
                     }
-                    Err(e) => Some(e),
+                    Err(e) => {
+                        app_vm::set_str(key, "");
+                        Some(e)
+                    }
                 };
             }
         }
         if let Some(arg) = cmd.strip_prefix("rm:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let n = app_vm::read_str(arg, &mut buf).unwrap_or(0);
-            let name = if n > 0 {
-                core::str::from_utf8(&buf[..n]).unwrap_or("").trim()
-            } else {
-                arg.trim()
-            };
+            let name = resolve_filename(arg, &mut buf);
             if name.is_empty() {
                 return Some("Select a file first");
             }

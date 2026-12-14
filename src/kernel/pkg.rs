@@ -463,7 +463,7 @@ pub fn install(id: &str, title: &str, color: u16, code: &[u8]) -> Result<(), &'s
         return Err("invalid app title");
     }
     if code.is_empty() || code.len() > MAX_CODE_SIZE {
-        return Err("invalid app code size (1..=2048 B)");
+        return Err("invalid app code size (1..=3968 B)");
     }
 
     PKG.with(|st| {

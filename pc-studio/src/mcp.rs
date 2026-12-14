@@ -314,42 +314,76 @@ impl McpServerState {
                 }
                 std::thread::sleep(Duration::from_millis(200));
 
-                let mut cmd = Command::new("powershell");
-                cmd.args([
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    &self
-                        .repo_root
-                        .join("tools")
-                        .join("flash.ps1")
-                        .to_string_lossy(),
-                    "-Mode",
-                    mode,
-                    "-Board",
-                    board,
-                ])
-                .current_dir(&self.repo_root);
-                if let Some(p) = flash_port.as_deref() {
-                    cmd.args(["-Port", p]);
-                }
-                if args
+                let release = args
                     .get("release")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
-                    cmd.arg("-Release");
-                }
-                if args
+                    .unwrap_or(false);
+                let skip_build = args
                     .get("skip_build")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
-                    cmd.arg("-SkipBuild");
-                }
+                    .unwrap_or(false);
 
-                let res = cmd.output();
+                #[cfg(windows)]
+                let res = {
+                    let mut cmd = Command::new("powershell");
+                    cmd.args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        &self
+                            .repo_root
+                            .join("tools")
+                            .join("flash.ps1")
+                            .to_string_lossy(),
+                        "-Mode",
+                        mode,
+                        "-Board",
+                        board,
+                    ])
+                    .current_dir(&self.repo_root);
+                    if let Some(p) = flash_port.as_deref() {
+                        cmd.args(["-Port", p]);
+                    }
+                    if release {
+                        cmd.arg("-Release");
+                    }
+                    if skip_build {
+                        cmd.arg("-SkipBuild");
+                    }
+                    cmd.output()
+                };
+
+                #[cfg(not(windows))]
+                let res = {
+                    let (feature, target, chip) = firmware_profile(board).unwrap();
+                    let profile_dir = if release { "release" } else { "debug" };
+                    let rel_flag = if release { "--release" } else { "" };
+                    let toolchain = if chip == "esp32p4" { "+nightly" } else { "+esp" };
+                    let port_arg = flash_port
+                        .as_deref()
+                        .map(|p| format!("--port {p}"))
+                        .unwrap_or_default();
+                    let elf = format!("target/{target}/{profile_dir}/esp32-os");
+                    let build_step = if skip_build {
+                        String::new()
+                    } else if chip == "esp32p4" {
+                        format!(
+                            "cargo {toolchain} build --target {target} --no-default-features --features {feature} {rel_flag} && "
+                        )
+                    } else {
+                        format!(
+                            "source ~/export-esp.sh 2>/dev/null || true; cargo {toolchain} build --target {target} --no-default-features --features {feature} {rel_flag} && "
+                        )
+                    };
+                    let script = format!(
+                        "{build_step}espflash flash --chip {chip} {port_arg} --baud 460800 --non-interactive {elf}"
+                    );
+                    Command::new("bash")
+                        .args(["-lc", &script])
+                        .current_dir(&self.repo_root)
+                        .output()
+                };
                 if let Some(p) = &flash_port {
                     std::thread::sleep(Duration::from_millis(800));
                     if let Err(e) = self.bridge.connect(p) {

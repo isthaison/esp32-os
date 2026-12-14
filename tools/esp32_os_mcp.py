@@ -1041,7 +1041,7 @@ def build_mcp_config_stdio() -> Dict[str, Any]:
         "mcpServers": {
             "esp32-os": {
                 "command": py_cmd,
-                "args": [script_path, "--no-proxy"],
+                "args": [script_path],
             }
         }
     }

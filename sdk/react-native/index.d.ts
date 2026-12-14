@@ -106,6 +106,7 @@ export declare const NativeModules: {
   Display: {
     toggleTheme(): void;
     cycleAccent(): void;
+    setAccent(preset: "teal" | "blue" | "violet" | "green" | "amber"): void;
     brightnessUp(): void;
     brightnessDown(): void;
   };
@@ -332,6 +333,7 @@ declare global {
   const ble_state: string;
   const ble_devices: string;
   const theme: string;
+  const accent: string;
   const brightness: string;
   const fs_files: string;
   const fs_free: string;

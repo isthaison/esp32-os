@@ -47,6 +47,17 @@ impl OsService for DisplayService {
                     let _ = write!(out, "{}%", crate::gui::brightness());
                     true
                 }
+                "accent" => {
+                    let name = match theme::accent_preset() {
+                        theme::AccentPreset::Teal => "Teal",
+                        theme::AccentPreset::Blue => "Blue",
+                        theme::AccentPreset::Violet => "Violet",
+                        theme::AccentPreset::Green => "Green",
+                        theme::AccentPreset::Amber => "Amber",
+                    };
+                    let _ = out.write_str(name);
+                    true
+                }
                 _ => false,
             }
         }
@@ -72,6 +83,23 @@ impl OsService for DisplayService {
             if let Some(pct_str) = cmd.strip_prefix("bright:") {
                 if let Ok(pct) = pct_str.parse::<u8>() {
                     let _ = crate::gui::set_brightness(pct);
+                }
+                return None;
+            }
+            if let Some(acc_str) = cmd.strip_prefix("accent:") {
+                let next = match acc_str.trim() {
+                    "teal" => Some(AccentPreset::Teal),
+                    "blue" => Some(AccentPreset::Blue),
+                    "violet" => Some(AccentPreset::Violet),
+                    "green" => Some(AccentPreset::Green),
+                    "amber" => Some(AccentPreset::Amber),
+                    _ => None,
+                };
+                if let Some(preset) = next {
+                    theme::set_accent(preset);
+                    let cfg = config::current();
+                    config::set_theme(cfg.theme_mode, preset as u8);
+                    return Some("Accent updated");
                 }
                 return None;
             }

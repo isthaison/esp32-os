@@ -811,6 +811,9 @@ def _compile_js_stmt(
     m = re.match(r"^(?:Native\.beep|NativeModules\.Audio\.beep)\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"beep:{m.group(1)}:{m.group(2)}"
+    m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
+    if m:
+        return f"display:accent:{m.group(1)}"
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"

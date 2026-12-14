@@ -4,35 +4,47 @@ import {
   View,
   Text,
   TouchableOpacity,
+  ProgressBar,
   StyleSheet,
   NativeModules,
 } from "@esp32-os/react-native";
 
 export default function ThemeApp() {
+  const accents = [
+    { id: "teal" as const, label: "Teal", bg: styles.swTeal },
+    { id: "blue" as const, label: "Blue", bg: styles.swBlue },
+    { id: "violet" as const, label: "Violet", bg: styles.swViolet },
+    { id: "green" as const, label: "Green", bg: styles.swGreen },
+    { id: "amber" as const, label: "Amber", bg: styles.swAmber },
+  ];
+
   return (
-    <SafeAreaView title="Appearance" subtitle="{theme}" icon="brightness">
+    <SafeAreaView title="Appearance" subtitle="{theme} - {accent}" icon="brightness">
       <ScrollView style={styles.list}>
         <View style={styles.row}>
-          <Text style={styles.label}>Current Mode</Text>
-          <Text style={styles.val}>{theme}</Text>
+          <Text style={styles.label}>Mode / Accent</Text>
+          <Text style={styles.val}>{theme} - {accent}</Text>
         </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Backlight</Text>
-          <Text style={styles.val}>{brightness}</Text>
-        </View>
-        <View style={styles.previewRow}>
-          <TouchableOpacity style={[styles.tile, styles.tileLight]} onPress={() => NativeModules.Display.toggleTheme()}>
-            <Text style={styles.txtDark}>Light / Dark</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.tile, styles.tileBlue]} onPress={() => NativeModules.Display.cycleAccent()}>
-            <Text style={styles.txtWhite}>Cycle Accent</Text>
-          </TouchableOpacity>
+        <ProgressBar label="Backlight" state="brightness" max={100} />
+        <View style={styles.swatchRow}>
+          {accents.map((a) => (
+            <TouchableOpacity
+              key={a.id}
+              style={[styles.swatch, a.bg]}
+              onPress={() => NativeModules.Display.setAccent(a.id)}
+            >
+              <Text style={styles.swTxt}>{a.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
         <View style={styles.actions}>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Display.toggleTheme()}>
+            <Text>Light / Dark</Text>
+          </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Display.brightnessDown()}>
             <Text>Dimmer -</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Display.brightnessUp()}>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Display.brightnessUp()}>
             <Text>Brighter +</Text>
           </TouchableOpacity>
         </View>
@@ -43,14 +55,16 @@ export default function ThemeApp() {
 
 const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 12 },
+  row: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
   label: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 160 },
-  previewRow: { flexDirection: "row", gap: 10, height: 84 },
-  tile: { flex: 1, borderRadius: 18, padding: 14 },
-  tileLight: { backgroundColor: "#E5E5EA" },
-  tileBlue: { backgroundColor: "#007AFF" },
-  txtDark: { color: "black", textAlign: "center", flex: 1, fontSize: 20 },
-  txtWhite: { color: "white", textAlign: "center", flex: 1, fontSize: 20 },
+  val: { color: "muted", textAlign: "right", width: 180 },
+  swatchRow: { flexDirection: "row", gap: 6, height: 56 },
+  swatch: { flex: 1, borderRadius: 16, padding: 10 },
+  swTeal: { backgroundColor: "#14B8A6" },
+  swBlue: { backgroundColor: "#007AFF" },
+  swViolet: { backgroundColor: "#8A5CF6" },
+  swGreen: { backgroundColor: "#34C759" },
+  swAmber: { backgroundColor: "#FF9500" },
+  swTxt: { color: "white", textAlign: "center", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 40 },
 });

@@ -1,24 +1,31 @@
 ICON|brightness
-H|Appearance|{theme}
+H|Appearance|{theme} - {accent}
 COL|8|1|0
-ROW|8|0|42|0|10|card|12
-TEXT|Current Mode|1|||1
-TEXT|{theme}|1|muted|right|0|160
+ROW|8|0|42|0|10|card|14
+TEXT|Mode / Accent|1|||1
+TEXT|{theme} - {accent}|1|muted|right|0|180
 END
-ROW|8|0|42|0|10|card|12
-TEXT|Backlight|1|||1
-TEXT|{brightness}|1|muted|right|0|160
+BAR|Backlight|brightness|100
+ROW|6|0|56
+COL|8|1|0|0|10|#14B8A6|16|display:accent:teal
+TEXT|Teal|1|white|center|1
 END
-ROW|10|0|84
-COL|8|1|0|0|14|#E5E5EA|18|display:theme
-TEXT|Light / Dark|2|black|center|1
+COL|8|1|0|0|10|#007AFF|16|display:accent:blue
+TEXT|Blue|1|white|center|1
 END
-COL|8|1|0|0|14|#007AFF|18|display:accent
-TEXT|Cycle Accent|2|white|center|1
+COL|8|1|0|0|10|#8A5CF6|16|display:accent:violet
+TEXT|Violet|1|white|center|1
+END
+COL|8|1|0|0|10|#34C759|16|display:accent:green
+TEXT|Green|1|white|center|1
+END
+COL|8|1|0|0|10|#FF9500|16|display:accent:amber
+TEXT|Amber|1|white|center|1
 END
 END
 ROW|8|0|40
+BTN|Light / Dark|display:theme|primary|1
 BTN|Dimmer -|display:bright-|secondary|1
-BTN|Brighter +|display:bright+|primary|1
+BTN|Brighter +|display:bright+|secondary|1
 END
 END

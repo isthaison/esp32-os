@@ -3,7 +3,7 @@ ICON|bell
 H|Alarm|{clock}
 COL|10|1|0
 COL|4|0|92|0|14|card|18
-TEXT|Daily Alarm ({alarm_state}) · Now {clock}|1|muted|center
+TEXT|Daily Alarm ({alarm_state}) - Now {clock}|1|muted|center
 TEXT|{alarm_time}|2|accent|center|1
 END
 ROW|8|0|42

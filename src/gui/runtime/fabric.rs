@@ -1062,7 +1062,9 @@ fn draw_script(
             } => {
                 let raw_val = app_vm::get_var(state_key).unwrap_or_else(|| {
                     let mut vbuf = FmtBuf::<24>::new();
-                    if services::resolve_var(state_key, &mut vbuf) {
+                    if app_vm::resolve_var(state_key, &mut vbuf)
+                        || services::resolve_var(state_key, &mut vbuf)
+                    {
                         let s = vbuf.as_str().trim();
                         let digits_end = s
                             .bytes()

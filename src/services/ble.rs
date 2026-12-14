@@ -78,7 +78,7 @@ impl OsService for BleService {
                 {
                     let (devs, count) = crate::drivers::ble::devices();
                     if count == 0 {
-                        let _ = out.write_str("No BLE devices — tap Scan BLE");
+                        let _ = out.write_str("No BLE devices - tap Scan BLE");
                     } else {
                         let _ = write!(out, "{} found: ", count);
                         for (i, d) in devs[..count.min(3)].iter().enumerate() {
@@ -105,7 +105,7 @@ impl OsService for BleService {
                 {
                     let (devs, count) = crate::drivers::ble_s3::devices();
                     if count == 0 {
-                        let _ = out.write_str("No BLE devices — tap Scan BLE");
+                        let _ = out.write_str("No BLE devices - tap Scan BLE");
                     } else {
                         let _ = write!(out, "{} found: ", count);
                         for (i, d) in devs[..count.min(3)].iter().enumerate() {

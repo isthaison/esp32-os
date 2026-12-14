@@ -1,14 +1,22 @@
 STATE|relayA=0
 STATE|relayB=0
+STATE|relayC=0
+STATE|relayD=0
+MEMO|active=relayA+relayB+relayC+relayD
 ICON|control
-H|Smart Home|Relays
-COL|10|1|0
-TOG|Living Room Light (Relay A)|relayA
-TOG|Desk Fan (Relay B)|relayB
+H|Smart Home|{active} / 4 ON
+COL|8|1|0
+BAR|Active Loads|active|4
+TOG|Living Room Light (Ch 1)|relayA
+TOG|Desk Fan (Ch 2)|relayB
+TOG|Air Purifier (Ch 3)|relayC
+TOG|Night Lamp (Ch 4)|relayD
 ROW|8|0|42
 BTN|All On|ev1|primary|1
-BTN|All Off|ev2|secondary|1
+BTN|Night|ev2|secondary|1
+BTN|All Off|ev3|danger|1
 END
 END
-ON|ev1|set relayA=1;set relayB=1;toast:All relays ON
-ON|ev2|set relayA=0;set relayB=0;toast:All relays OFF
+ON|ev1|set relayA=1;set relayB=1;set relayC=1;set relayD=1;toast:All loads ON
+ON|ev2|set relayA=0;set relayB=0;set relayC=1;set relayD=1;toast:Night scene active
+ON|ev3|set relayA=0;set relayB=0;set relayC=0;set relayD=0;toast:All loads OFF

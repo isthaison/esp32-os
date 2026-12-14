@@ -1,11 +1,15 @@
+STATE|selected="Tap a device below"
 ICON|bluetooth
 H|Bluetooth|{ble_state}
-COL|8|1|0
+COL|6|1|0
 ROW|8|0|40|0|10|card|14
-TEXT|BLE Radio: {ble_state}|1|accent||1
-TEXT|{board}|1|muted|right|0|140
+TEXT|BLE: {ble_state}|1|accent||0|130
+TEXT|{selected}|1|muted|right|1
 END
-L|ble_devices||1
+COL|8|0|32|0|8|card|12
+TEXT|{ble_devices}|1|muted||1
+END
+L|ble_devices|selected|1
 ROW|8|0|40
 BTN|Scan BLE|ble:scan|primary|1
 BTN|On / Off|ble:toggle|secondary|1

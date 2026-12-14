@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  ProgressBar,
   RecentList,
   StyleSheet,
   NativeModules,
@@ -14,10 +15,14 @@ export default function SwitcherApp() {
       <View style={styles.col}>
         <View style={styles.statusRow}>
           <Text style={styles.lbl}>Recent Apps: {recent_count}</Text>
-          <Text style={styles.val}>Heap: {heap}</Text>
+          <Text style={styles.val}>{ram_free}</Text>
         </View>
+        <ProgressBar label="Kernel Heap" state="heap_pct" max={100} />
         <RecentList flex={1} />
         <View style={styles.actions}>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.System.goHome()}>
+            <Text>Home</Text>
+          </TouchableOpacity>
           <TouchableOpacity variant="danger" onPress={() => NativeModules.Sys.clearRecent()}>
             <Text>Clear All Recent</Text>
           </TouchableOpacity>

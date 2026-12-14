@@ -8,6 +8,7 @@ import {
   Slider,
   StyleSheet,
   NativeModules,
+  Notifications,
 } from "@esp32-os/react-native";
 
 export default function ControlApp() {
@@ -30,21 +31,24 @@ export default function ControlApp() {
         <View style={styles.tilesRow}>
           <TouchableOpacity style={[styles.tile, styles.bgOrange]} onPress={() => NativeModules.Display.toggleTheme()}>
             <Text style={styles.tileTitle}>Appearance</Text>
-            <Text style={styles.tileSub}>{theme}</Text>
+            <Text style={styles.tileSub}>{theme} - {accent}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.tile, styles.bgPurple]} onPress={() => NativeModules.Display.cycleAccent()}>
-            <Text style={styles.tileTitle}>Accent Color</Text>
-            <Text style={styles.tileSub}>{battery}</Text>
+          <TouchableOpacity style={[styles.tile, styles.bgPurple]} onPress={() => Notifications.toggleDnd()}>
+            <Text style={styles.tileTitle}>Focus / DND</Text>
+            <Text style={styles.tileSub}>{dnd_state}</Text>
           </TouchableOpacity>
         </View>
         <Slider label="Brightness %" state="bri" min={10} max={100} onValueChange="display:bright" />
         <Slider label="Volume %" state="vol" min={0} max={100} onValueChange="beep:vol" />
         <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}>
-            <Text>Mute / Unmute</Text>
+            <Text>Mute</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Audio.beep(880, 180)}>
-            <Text>Test Beep</Text>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Power.lock()}>
+            <Text>Lock</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Sys.openSettings()}>
+            <Text>Settings</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

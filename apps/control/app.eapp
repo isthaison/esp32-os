@@ -16,17 +16,18 @@ END
 ROW|10|0|74
 COL|4|1|0|0|12|#FF9500|20|display:theme
 TEXT|Appearance|2|white
-TEXT|{theme}|1|white
+TEXT|{theme} - {accent}|1|white
 END
-COL|4|1|0|0|12|#AF52DE|20|display:accent
-TEXT|Accent Color|2|white
-TEXT|{battery}|1|white
+COL|4|1|0|0|12|#AF52DE|20|notify:dnd
+TEXT|Focus / DND|2|white
+TEXT|{dnd_state}|1|white
 END
 END
 SLD|Brightness %|bri|10|100|display:bright
 SLD|Volume %|vol|0|100|beep:vol
 ROW|8|0|40
-BTN|Mute / Unmute|beep:mute|secondary|1
-BTN|Test Beep|beep:880:180|primary|1
+BTN|Mute|beep:mute|secondary|1
+BTN|Lock|power:lock|secondary|1
+BTN|Settings|sys:settings|primary|1
 END
 END

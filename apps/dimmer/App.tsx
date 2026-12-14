@@ -20,7 +20,11 @@ export default function DimmerApp() {
       <ScrollView style={styles.list}>
         <View style={styles.row}>
           <Text style={styles.label}>Appearance</Text>
-          <Text style={styles.val}>{theme}</Text>
+          <Text style={styles.val}>{theme} - {accent}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>Audio / Backlight</Text>
+          <Text style={styles.val}>{volume} / {brightness}</Text>
         </View>
         <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => NativeModules.Display.toggleTheme()}>

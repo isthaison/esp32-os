@@ -7,7 +7,7 @@ pub const BOARD: Board = Board {
     short_name: "WS-S3-LCD-4.3",
     manufacturer: "Waveshare",
     chip: "ESP32-S3",
-    console: ConsoleKind::Uart,
+    console: ConsoleKind::UsbSerialJtag,
     uart: Some(UartPins { tx: 43, rx: 44 }),
     led: None,
     button: None,

@@ -201,6 +201,8 @@ fn execute(line: &str) {
         "wifi" => cmd_wifi(args),
         "net" => cmd_net(args),
         "config" => cmd_config(args),
+        "notify" => cmd_notify(args),
+        "lock" => cmd_lock(args),
         "remote" => cmd_remote(args),
         "lang" => cmd_lang(args),
         "ble" | "bt" => cmd_ble(args),
@@ -235,7 +237,9 @@ fn cmd_help() {
          \x20 cat <path>        read VFS or /home/<file>\r\n\
          \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
          \x20 rm <path>         delete /home/<name> or uninstall /apps/<id>\r\n\
-         \x20 pkg <subcmd>      apps: repo|update|search|install|fetch|list|run|remove\r\n\
+         \x20 pkg <subcmd>      apps: repo|update|search|install|push-begin|list|run|remove\r\n\
+         \x20 notify <subcmd>   alerts: list|push <title> <body>|dnd [on|off]|clear\r\n\
+         \x20 lock [subcmd]     lock screen: now|unlock|boot [on|off]|autolock <secs>\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -1600,6 +1604,101 @@ fn cmd_config(args: &[&str]) {
         c.auto_lock_secs,
         c.dnd_enabled != 0
     ));
+}
+
+fn cmd_notify(args: &[&str]) {
+    use crate::services::notify;
+    match args.get(1).copied().unwrap_or("list") {
+        "list" => {
+            let (items, count) = notify::snapshot();
+            console::print_fmt(format_args!(
+                "notify: {} alerts ({} unread) | dnd={}\r\n",
+                count,
+                notify::unread_count(),
+                if notify::is_dnd() { "on" } else { "off" }
+            ));
+            for (i, it) in items[..count].iter().enumerate() {
+                console::print_fmt(format_args!(
+                    "  [{}] {} {} — {}\r\n",
+                    i + 1,
+                    it.time_str(),
+                    it.title_str(),
+                    it.body_str()
+                ));
+            }
+        }
+        "push" => {
+            let Some(title) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: notify push <title> <body...>\r\n"));
+                return;
+            };
+            let body = args.get(3..).unwrap_or(&[]).join(" ");
+            notify::push(title, if body.is_empty() { title } else { body.as_str() });
+            console::print_fmt(format_args!("notify: pushed '{}'\r\n", title));
+        }
+        "dnd" => {
+            let on = match args.get(2).copied() {
+                Some("on" | "1" | "true") => {
+                    crate::kernel::config::set_dnd(true);
+                    true
+                }
+                Some("off" | "0" | "false") => {
+                    crate::kernel::config::set_dnd(false);
+                    false
+                }
+                _ => notify::toggle_dnd(),
+            };
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+            console::print_fmt(format_args!("notify: dnd={}\r\n", if on { "on" } else { "off" }));
+        }
+        "clear" => {
+            notify::clear_all();
+            console::print_fmt(format_args!("notify: cleared\r\n"));
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: notify list | push <title> <body...> | dnd [on|off] | clear\r\n"
+        )),
+    }
+}
+
+fn cmd_lock(args: &[&str]) {
+    match args.get(1).copied().unwrap_or("now") {
+        "now" | "on" => {
+            #[cfg(feature = "has-display")]
+            crate::gui::set_locked(true);
+            console::print_fmt(format_args!("lock: screen locked\r\n"));
+        }
+        "unlock" | "off" => {
+            #[cfg(feature = "has-display")]
+            crate::gui::set_locked(false);
+            console::print_fmt(format_args!("lock: screen unlocked\r\n"));
+        }
+        "boot" => {
+            let cfg = crate::kernel::config::current();
+            let next = match args.get(2).copied() {
+                Some("on" | "1") => true,
+                Some("off" | "0") => false,
+                _ => cfg.lock_enabled == 0,
+            };
+            crate::kernel::config::set_lock(next, cfg.pin);
+            console::print_fmt(format_args!("lock: boot_lock={}\r\n", next));
+        }
+        "autolock" => {
+            if let Some(secs) = args.get(2).and_then(|s| s.parse::<u8>().ok()) {
+                crate::kernel::config::set_auto_lock(secs);
+                #[cfg(feature = "has-display")]
+                crate::gui::note_activity();
+                console::print_fmt(format_args!("lock: autolock={}s\r\n", secs));
+            } else {
+                let cur = crate::kernel::config::current().auto_lock_secs;
+                console::print_fmt(format_args!("lock: autolock={}s (usage: lock autolock <0..255>)\r\n", cur));
+            }
+        }
+        _ => console::print_fmt(format_args!(
+            "usage: lock now | unlock | boot [on|off] | autolock <secs>\r\n"
+        )),
+    }
 }
 
 #[cfg(any(feature = "drv-wifi-s3", feature = "drv-net-c6"))]

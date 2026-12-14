@@ -428,7 +428,7 @@ class Esp32OsStudio:
 
         quick = tk.Frame(parent, bg="#111822")
         quick.pack(fill="x", padx=12, pady=4)
-        for c in ["help", "mem", "tasks", "net status", "ble scan", "ble list", "config", "ui status"]:
+        for c in ["help", "mem", "tasks", "config", "notify list", "lock", "dmesg", "ui status"]:
             tk.Button(quick, text=c, command=lambda cmd=c: self.send_shell_cmd(cmd), bg="#1e293b", fg="#94a2b4", relief="flat", padx=7).pack(side="left", padx=2)
 
     def _build_mcp_tab(self, parent):

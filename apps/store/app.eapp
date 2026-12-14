@@ -11,8 +11,9 @@ TEXT|>|1|faint|center|0|14
 END
 L|pkg_remote|appid|1
 ROW|8|0|40
-BTN|Sync Repo|pkg:sync|primary|1
+BTN|Sync|pkg:sync|primary|1
 BTN|Installed ({apps_count})|nav:installed|secondary|1
+BTN|SD|nav:sd|secondary|1
 BTN|Server|nav:repo|secondary|1
 END
 END
@@ -42,6 +43,19 @@ INP|Port|port|8088
 ROW|8|0|40
 BTN|Save &amp; Sync|ev1|primary|1
 BTN|Cancel|nav:back|secondary|1
+END
+END
+ENDSCR
+SCR|sd|SD Sideload|
+COL|8|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|SD Card|1|||1
+TEXT|{sd_storage}|1|muted|right|1
+END
+L|sd_files|appid|1
+ROW|8|0|40
+BTN|Install .eapp|fs:sd_install:appid|primary|1
+BTN|Refresh SD|fs:mount_sd|secondary|1
 END
 END
 ENDSCR

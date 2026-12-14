@@ -36,10 +36,13 @@ export default function StoreApp() {
           <List source="pkg_remote" onSelect="appid" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Pkg.sync()}>
-              <Text>Sync Repo</Text>
+              <Text>Sync</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("installed")}>
               <Text>Installed ({apps_count})</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("sd")}>
+              <Text>SD</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("repo")}>
               <Text>Server</Text>
@@ -84,6 +87,24 @@ export default function StoreApp() {
             </TouchableOpacity>
           </View>
         </ScrollView>
+      </Screen>
+
+      <Screen name="sd" title="SD Sideload">
+        <View style={styles.col}>
+          <View style={styles.banner}>
+            <Text style={styles.title}>SD Card</Text>
+            <Text style={styles.valWide}>{sd_storage}</Text>
+          </View>
+          <List source="sd_files" onSelect="appid" flex={1} />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.installSd("appid")}>
+              <Text>Install .eapp</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.mountSd()}>
+              <Text>Refresh SD</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Screen>
     </Navigator>
   );

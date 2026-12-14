@@ -106,6 +106,10 @@ struct UiState {
     ble_enabled: bool,
     /// Pending Flash NVS brightness save timestamp (`0` = no save pending; debounced 300ms).
     bright_save_at_ms: u64,
+    /// Pending Flash NVS volume save timestamp (`0` = no save pending; debounced 300ms).
+    vol_save_at_ms: u64,
+    /// Latest live volume value waiting for debounced NVS persistence.
+    vol_pending: u8,
     /// Smooth spring-interpolated brightness for silky 60 FPS slider animation.
     disp_brightness: u8,
     /// Smooth spring-interpolated volume for silky 60 FPS slider animation.
@@ -147,6 +151,8 @@ impl UiState {
             wifi_enabled: false,
             ble_enabled: false,
             bright_save_at_ms: 0,
+            vol_save_at_ms: 0,
+            vol_pending: 70,
             disp_brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
             disp_volume: 70,
             control_shade: false,
@@ -441,6 +447,20 @@ pub fn set_brightness_live(pct: u8) -> u8 {
 /// Set display brightness (`10..=100`%), redraw immediately, and schedule debounced Flash NVS save.
 pub fn set_brightness(pct: u8) -> u8 {
     set_brightness_live(pct)
+}
+
+/// Set speaker volume live during touch drag with 300ms time-debounced Flash NVS persistence.
+pub fn set_volume_live(pct: u8) -> u8 {
+    let clamped = pct.min(100);
+    #[cfg(feature = "drv-audio-es8311")]
+    let _ = crate::drivers::audio::set_volume(clamped);
+    let save_at = time::millis().saturating_add(300);
+    STATE.with(|state| {
+        state.vol_pending = clamped;
+        state.vol_save_at_ms = save_at;
+        state.dirty = true;
+    });
+    clamped
 }
 
 /// Enable or disable rendering (the panel keeps showing the last frame).
@@ -1072,6 +1092,17 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
         if let Some(b) = persist_bright {
             crate::kernel::config::set_brightness(b);
         }
+        let persist_vol = STATE.with(|state| {
+            if state.vol_save_at_ms != 0 && now_ms >= state.vol_save_at_ms {
+                state.vol_save_at_ms = 0;
+                Some(state.vol_pending)
+            } else {
+                None
+            }
+        });
+        if let Some(v) = persist_vol {
+            crate::kernel::config::set_volume(v);
+        }
 
         if tick % 5 == 0 {
             runtime::fabric::tick(now_ms);
@@ -1521,7 +1552,7 @@ fn apply_shade_slider(which: u8, cur_x: i32, layout: screens::ShadeLayout) -> bo
             {
                 let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
                 if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
-                    let _ = crate::drivers::audio::set_volume(val);
+                    set_volume_live(val);
                     return true;
                 }
             }
@@ -1549,7 +1580,7 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
             {
                 let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
                 if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
-                    let _ = crate::drivers::audio::set_volume(val);
+                    set_volume_live(val);
                     changed = true;
                 }
             }
@@ -1583,7 +1614,7 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         #[cfg(feature = "drv-audio-es8311")]
         {
             let val = components::slider_value(x, layout.vol_slider, 0, 100) as u8;
-            let _ = crate::drivers::audio::set_volume(val);
+            set_volume_live(val);
         }
         return;
     }

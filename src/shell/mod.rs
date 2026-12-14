@@ -1218,7 +1218,10 @@ fn cmd_audio(args: &[&str]) {
                 return;
             };
             match audio::set_volume(v) {
-                Ok(actual) => console::print_fmt(format_args!("audio: volume {}%\r\n", actual)),
+                Ok(actual) => {
+                    crate::kernel::config::set_volume(actual);
+                    console::print_fmt(format_args!("audio: volume {}% (saved)\r\n", actual));
+                }
                 Err(e) => console::print_fmt(format_args!("audio: vol failed ({})\r\n", e)),
             }
         }
@@ -1616,7 +1619,7 @@ fn cmd_config(args: &[&str]) {
     let c = crate::kernel::config::current();
     let ssid = if c.wifi_ssid_len > 0 { c.ssid_str() } else { "<none>" };
     console::print_fmt(format_args!(
-        "config: wifi={} auto={} ssid='{}' | ble={} disc={} | theme={} accent={} bri={}% | lock={} autolock={}s dnd={}\r\n",
+        "config: wifi={} auto={} ssid='{}' | ble={} disc={} | theme={} accent={} bri={}% vol={}% | lock={} autolock={}s dnd={}\r\n",
         c.wifi_enabled != 0,
         c.wifi_auto != 0,
         ssid,
@@ -1625,6 +1628,7 @@ fn cmd_config(args: &[&str]) {
         c.theme_mode,
         c.accent,
         c.brightness,
+        c.volume,
         c.lock_enabled != 0,
         c.auto_lock_secs,
         c.dnd_enabled != 0

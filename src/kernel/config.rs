@@ -33,6 +33,7 @@ pub struct OsConfig {
     pub pin: [u8; 4],
     pub auto_lock_secs: u8,
     pub dnd_enabled: u8,
+    pub volume: u8,
     pub checksum: u32,
 }
 
@@ -62,6 +63,7 @@ impl OsConfig {
             pin: [1, 2, 3, 4],
             auto_lock_secs: 0,
             dnd_enabled: 0,
+            volume: 70,
             checksum: 0,
         }
     }
@@ -250,6 +252,13 @@ pub fn set_auto_lock(secs: u8) {
 pub fn set_dnd(enabled: bool) {
     CONFIG.with(|c| {
         c.dnd_enabled = if enabled { 1 } else { 0 };
+        save_inner(c);
+    });
+}
+
+pub fn set_volume(volume: u8) {
+    CONFIG.with(|c| {
+        c.volume = volume.min(100);
         save_inner(c);
     });
 }

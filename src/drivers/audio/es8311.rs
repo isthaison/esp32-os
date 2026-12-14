@@ -177,8 +177,8 @@ pub fn init(
     es8311_write(a, 0x16, 0x24)?;
     es8311_write(a, 0x17, 0xBF)?;
 
-    // Speaker path: unmute DAC, default 70% volume.
-    let default_vol = 70u8;
+    // Speaker path: unmute DAC and restore saved volume from NVS config.
+    let default_vol = crate::kernel::config::current().volume.min(100);
     es8311_write(a, 0x31, 0x00)?;
     es8311_write(a, 0x32, volume_to_reg(default_vol))?;
 

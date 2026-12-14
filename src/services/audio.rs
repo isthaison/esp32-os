@@ -209,36 +209,65 @@ impl OsService for AudioService {
             return Some("Voice alarm played");
         }
         if let Some(vol_str) = cmd.strip_prefix("vol:") {
-            #[cfg(feature = "drv-audio-es8311")]
             if let Ok(v) = vol_str.parse::<u8>() {
-                let _ = crate::drivers::audio::set_volume(v.min(100));
+                let clamped = v.min(100);
+                #[cfg(feature = "has-display")]
+                crate::gui::set_volume_live(clamped);
+                #[cfg(not(feature = "has-display"))]
+                {
+                    #[cfg(feature = "drv-audio-es8311")]
+                    let _ = crate::drivers::audio::set_volume(clamped);
+                    config::set_volume(clamped);
+                }
             }
-            #[cfg(not(feature = "drv-audio-es8311"))]
-            let _ = vol_str;
             return None;
         }
         match cmd {
             "vol+" => {
                 #[cfg(feature = "drv-audio-es8311")]
+                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
+                #[cfg(not(feature = "drv-audio-es8311"))]
+                let cur = config::current().volume;
+                let next = cur.saturating_add(10).min(100);
+                #[cfg(feature = "has-display")]
+                crate::gui::set_volume_live(next);
+                #[cfg(not(feature = "has-display"))]
                 {
-                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(50);
-                    let _ = crate::drivers::audio::set_volume(v.saturating_add(10).min(100));
+                    #[cfg(feature = "drv-audio-es8311")]
+                    let _ = crate::drivers::audio::set_volume(next);
+                    config::set_volume(next);
                 }
                 return Some("Volume +");
             }
             "vol-" => {
                 #[cfg(feature = "drv-audio-es8311")]
+                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
+                #[cfg(not(feature = "drv-audio-es8311"))]
+                let cur = config::current().volume;
+                let next = cur.saturating_sub(10);
+                #[cfg(feature = "has-display")]
+                crate::gui::set_volume_live(next);
+                #[cfg(not(feature = "has-display"))]
                 {
-                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(50);
-                    let _ = crate::drivers::audio::set_volume(v.saturating_sub(10));
+                    #[cfg(feature = "drv-audio-es8311")]
+                    let _ = crate::drivers::audio::set_volume(next);
+                    config::set_volume(next);
                 }
                 return Some("Volume -");
             }
             "mute" => {
                 #[cfg(feature = "drv-audio-es8311")]
+                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
+                #[cfg(not(feature = "drv-audio-es8311"))]
+                let cur = config::current().volume;
+                let next = if cur == 0 { 70 } else { 0 };
+                #[cfg(feature = "has-display")]
+                crate::gui::set_volume_live(next);
+                #[cfg(not(feature = "has-display"))]
                 {
-                    let v = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(0);
-                    let _ = crate::drivers::audio::set_volume(if v == 0 { 70 } else { 0 });
+                    #[cfg(feature = "drv-audio-es8311")]
+                    let _ = crate::drivers::audio::set_volume(next);
+                    config::set_volume(next);
                 }
                 return Some("Audio mute toggled");
             }

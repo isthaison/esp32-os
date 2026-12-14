@@ -1,0 +1,171 @@
+//! Shared ESP32-P4 Device-Tree-driven hardware bring-up.
+//!
+//! Instead of duplicating peripheral initialization in every ESP32-P4 board
+//! module, each board declares a static [`Board`] manifest and delegates its
+//! bring-up here. Every subsystem reports its lifecycle state into
+//! [`crate::kernel::service`].
+
+#[cfg(feature = "has-display")]
+use alloc::boxed::Box;
+#[cfg(feature = "has-display")]
+use esp_hal::peripherals::{MIPI_DSI, PSRAM, VDMA_CH0};
+use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0};
+
+use crate::boards::{Board, report_service};
+use crate::drivers;
+#[cfg(feature = "has-display")]
+use crate::gui;
+
+/// Bring up all peripherals declared by an ESP32-P4 [`Board`] manifest.
+pub fn bring_up(board: &Board, flush_console: fn()) {
+    // 1. Shared I2C0 bus (touch, audio codec, camera sensor, optional RTC).
+    let (sda, scl) = match board.touch {
+        Some(t) => (t.sda, t.scl),
+        None => (7, 8),
+    };
+    let i2c_res = drivers::i2c_bus::init(unsafe { I2C0::steal() }, sda, scl, 400);
+    report_service("i2c0", "bus", "I2C0 400kHz", &i2c_res);
+    if let Err(reason) = i2c_res {
+        kprintln!("i2c0: init failed ({})", reason);
+    } else if board.display.is_none() {
+        let rtc_res = drivers::rtc_pcf85063::init(drivers::rtc_pcf85063::DEFAULT_ADDR);
+        if rtc_res.is_ok() {
+            report_service("rtc", "driver", "PCF85063 0x51", &rtc_res);
+            kprintln!("rtc: PCF85063 ready at 0x51");
+        }
+    }
+
+    // 2. MIPI-DSI panel + GT911 touch + GUI compositor (if this board has a display).
+    #[cfg(feature = "has-display")]
+    if let Some(profile) = board.display {
+        kprintln!(
+            "display: initialising {}x{} MIPI-DSI panel...",
+            profile.width,
+            profile.height
+        );
+        flush_console();
+
+        let disp_res = drivers::display::Display::init(
+            unsafe { PSRAM::steal() },
+            unsafe { MIPI_DSI::steal() },
+            unsafe { VDMA_CH0::steal() },
+            profile,
+        );
+        report_service("display", "driver", "MIPI-DSI 1024x600", &disp_res);
+        match disp_res {
+            Ok(display) => {
+                let touch: Option<Box<dyn drivers::TouchDevice>> = match board.touch {
+                    Some(tcfg) => {
+                        let t_res = drivers::touch::Touch::init(tcfg);
+                        report_service("touch", "input", "GT911 I2C0", &t_res);
+                        match t_res {
+                            Ok(touch) => {
+                                kprintln!(
+                                    "touch: GT911 ready on I2C GPIO{}/GPIO{}",
+                                    tcfg.sda,
+                                    tcfg.scl
+                                );
+                                Some(Box::new(touch))
+                            }
+                            Err(reason) => {
+                                kprintln!("touch: unavailable ({})", reason);
+                                None
+                            }
+                        }
+                    }
+                    None => None,
+                };
+                gui::start(Box::new(display), touch);
+                kprintln!("display: video streaming from PSRAM framebuffers");
+            }
+            Err(reason) => kprintln!(
+                "display: unavailable ({}); continuing with the serial console",
+                reason
+            ),
+        }
+        flush_console();
+    }
+
+    // 3. Onboard ES8311 I2S audio codec.
+    if let Some(audio_cfg) = board.audio {
+        let res = drivers::audio::init(
+            unsafe { I2S0::steal() },
+            unsafe { DMA_CH0::steal() },
+            audio_cfg,
+        );
+        report_service("audio", "driver", "ES8311 I2S0", &res);
+        match res {
+            Ok(info) => kprintln!(
+                "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
+                info.chip_id[0],
+                info.chip_id[1],
+                info.sample_rate,
+                info.volume
+            ),
+            Err(reason) => kprintln!("audio: unavailable ({})", reason),
+        }
+    }
+
+    // 4. Optional MIPI-CSI camera sensor (SC2336).
+    #[cfg(feature = "drv-camera-p4")]
+    {
+        let cam_res = drivers::camera::init();
+        report_service("camera", "driver", "SC2336 MIPI-CSI", &cam_res);
+        match cam_res {
+            Ok(cam) => kprintln!(
+                "camera: {} ready on I2C0 ({:#04x}, id={:#06x}, {}x{}; run 'camera csi' to stream)",
+                cam.sensor_name,
+                cam.i2c_addr,
+                cam.chip_id,
+                cam.width,
+                cam.height
+            ),
+            Err(reason) => kprintln!("camera: {} (preview simulation active)", reason),
+        }
+    }
+
+    // 5. Onboard ESP32-C6 SDIO coprocessor (Wi-Fi STA, TCP/IP, BLE HCI).
+    if let Some(c6_cfg) = board.c6 {
+        kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
+        flush_console();
+        let c6_res = drivers::c6_link::init(c6_cfg);
+        report_service("c6-sdio", "bus", "ESP32-C6 SDIO Slot1", &c6_res);
+        match c6_res {
+            Ok(card) => {
+                kprintln!(
+                    "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
+                    card.rca,
+                    card.manfid,
+                    card.prodid,
+                    card.bus_width,
+                    card.clock_khz
+                );
+                let wifi_res = drivers::wifi::start_sta();
+                report_service("wifi", "net", "C6 STA", &wifi_res);
+                match wifi_res {
+                    Ok(()) => {
+                        kprintln!("wifi: ESP32-C6 station mode started");
+                        #[cfg(feature = "drv-net-c6")]
+                        {
+                            let net_res = drivers::net_c6::init();
+                            report_service("net", "net", "C6 TCP/IP", &net_res);
+                            if let Err(reason) = net_res {
+                                kprintln!("net: C6 TCP/IP init failed ({})", reason);
+                            }
+                        }
+                    }
+                    Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
+                }
+                let ble_res = drivers::ble::reset();
+                report_service("ble", "net", "C6 HCI", &ble_res);
+                match ble_res {
+                    Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
+                    Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
+                }
+            }
+            Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
+        }
+    }
+
+    flush_console();
+}

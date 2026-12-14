@@ -11,12 +11,6 @@
 //! - ESP32-C6 over SDIO using the Espressif P4 reference wiring
 //! - BOOT button GPIO35, status LED GPIO26
 
-use alloc::boxed::Box;
-use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0, MIPI_DSI, PSRAM, VDMA_CH0};
-
-use crate::drivers;
-use crate::gui;
-
 use super::{
     AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, LedKind, PanelKind, TouchProfile,
     UartPins,
@@ -76,113 +70,5 @@ pub const BOARD: Board = Board {
 };
 
 pub fn bring_up_board(flush_console: fn()) {
-    let profile = BOARD
-        .display
-        .expect("the Guition JC1060P470 profile must declare its panel");
-    kprintln!(
-        "display: initialising {}x{} MIPI-DSI panel...",
-        profile.width,
-        profile.height
-    );
-    flush_console();
-
-    if let Some(touch_cfg) = BOARD.touch {
-        if let Err(reason) =
-            drivers::i2c_bus::init(unsafe { I2C0::steal() }, touch_cfg.sda, touch_cfg.scl, 400)
-        {
-            kprintln!("i2c0: init failed ({})", reason);
-        }
-    }
-
-    let disp_res = drivers::display::Display::init(
-        unsafe { PSRAM::steal() },
-        unsafe { MIPI_DSI::steal() },
-        unsafe { VDMA_CH0::steal() },
-        profile,
-    );
-    crate::boards::report_service("display", "driver", "MIPI-DSI 1024x600", &disp_res);
-    match disp_res {
-        Ok(display) => {
-            let touch: Option<Box<dyn drivers::TouchDevice>> = match BOARD.touch {
-                Some(profile) => {
-                    let t_res = drivers::touch::Touch::init(profile);
-                    crate::boards::report_service("touch", "input", "GT911 I2C0", &t_res);
-                    match t_res {
-                        Ok(touch) => {
-                            kprintln!(
-                                "touch: GT911 ready on I2C GPIO{}/GPIO{}",
-                                profile.sda,
-                                profile.scl
-                            );
-                            Some(Box::new(touch))
-                        }
-                        Err(reason) => {
-                            kprintln!("touch: unavailable ({})", reason);
-                            None
-                        }
-                    }
-                }
-                None => None,
-            };
-            gui::start(Box::new(display), touch);
-            kprintln!("display: video streaming from PSRAM framebuffers");
-        }
-        Err(reason) => kprintln!(
-            "display: unavailable ({}); continuing with the serial console",
-            reason
-        ),
-    }
-    flush_console();
-
-    if let Some(audio_cfg) = BOARD.audio {
-        let res = drivers::audio::init(
-            unsafe { I2S0::steal() },
-            unsafe { DMA_CH0::steal() },
-            audio_cfg,
-        );
-        crate::boards::report_service("audio", "driver", "ES8311 I2S0", &res);
-        match res {
-            Ok(info) => kprintln!(
-                "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
-                info.chip_id[0],
-                info.chip_id[1],
-                info.sample_rate,
-                info.volume
-            ),
-            Err(reason) => kprintln!("audio: unavailable ({})", reason),
-        }
-    }
-
-    if let Some(c6_cfg) = BOARD.c6 {
-        kprintln!("c6: initialising ESP32-C6 SDIO link (Slot 1)...");
-        flush_console();
-        let c6_res = drivers::c6_link::init(c6_cfg);
-        crate::boards::report_service("c6-sdio", "bus", "ESP32-C6 SDIO Slot1", &c6_res);
-        match c6_res {
-            Ok(card) => {
-                kprintln!(
-                    "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
-                    card.rca,
-                    card.manfid,
-                    card.prodid,
-                    card.bus_width,
-                    card.clock_khz
-                );
-                let wifi_res = drivers::wifi::start_sta();
-                crate::boards::report_service("wifi", "net", "C6 STA", &wifi_res);
-                match wifi_res {
-                    Ok(()) => kprintln!("wifi: ESP32-C6 station mode started"),
-                    Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
-                }
-                let ble_res = drivers::ble::reset();
-                crate::boards::report_service("ble", "net", "C6 HCI", &ble_res);
-                match ble_res {
-                    Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
-                    Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
-                }
-            }
-            Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
-        }
-    }
-    flush_console();
+    super::p4_common::bring_up(&BOARD, flush_console);
 }

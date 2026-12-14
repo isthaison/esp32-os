@@ -1,0 +1,138 @@
+//! Lightweight Ubuntu/Linux-style Virtual Filesystem (`/proc`, `/etc`, `/dev`).
+//!
+//! Provides a uniform, read-only hierarchical view of kernel state, board
+//! hardware manifests, and device nodes without needing a block filesystem.
+//! Future LittleFS/FAT mounts on the `storage` partition can attach under
+//! `/var` or `/home` alongside these virtual trees.
+
+use core::fmt::Write;
+
+use crate::board::{BOARD, ConsoleKind};
+use crate::kernel::{NAME, VERSION, executor, heap, input, service, time};
+
+const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/"];
+const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services"];
+const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname"];
+const DEV_ENTRIES: &[&str] = &["console", "input", "fb0"];
+
+fn normalize(path: &str) -> &str {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed == "/" {
+        "/"
+    } else {
+        trimmed.trim_end_matches('/')
+    }
+}
+
+/// List entries in a virtual directory.
+pub fn list_dir(path: &str) -> Option<&'static [&'static str]> {
+    match normalize(path) {
+        "/" => Some(ROOT_ENTRIES),
+        "/proc" | "proc" => Some(PROC_ENTRIES),
+        "/etc" | "etc" => Some(ETC_ENTRIES),
+        "/dev" | "dev" => Some(DEV_ENTRIES),
+        _ => None,
+    }
+}
+
+/// Read a virtual file into `out`.
+pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> {
+    match normalize(path) {
+        "/proc/version" | "proc/version" => {
+            let _ = writeln!(out, "{} {} (bare-metal no_std, {})", NAME, VERSION, BOARD.chip);
+            Ok(())
+        }
+        "/proc/uptime" | "proc/uptime" => {
+            let ms = time::millis();
+            let _ = writeln!(
+                out,
+                "{}.{:03}s ({} ticks @ {} Hz)",
+                ms / 1000,
+                ms % 1000,
+                time::ticks(),
+                time::TICK_HZ
+            );
+            Ok(())
+        }
+        "/proc/meminfo" | "proc/meminfo" => {
+            let stats = heap::stats();
+            let _ = writeln!(out, "HeapTotal:   {:>8} B", stats.total);
+            let _ = writeln!(out, "HeapUsed:    {:>8} B", stats.used);
+            let _ = writeln!(out, "HeapFree:    {:>8} B", stats.free);
+            let _ = writeln!(out, "FlashSize:   {:>8} MiB", BOARD.flash_mb);
+            let _ = writeln!(out, "PsramSize:   {:>8} MiB", BOARD.psram_mb);
+            Ok(())
+        }
+        "/proc/tasks" | "proc/tasks" => {
+            for t in executor::EXECUTOR.task_info() {
+                let _ = writeln!(out, "{:>3}  {:<16} {:<9} {}", t.id, t.name, t.state, t.polls);
+            }
+            Ok(())
+        }
+        "/proc/services" | "proc/services" => {
+            for entry in service::list().iter().flatten() {
+                let _ = writeln!(
+                    out,
+                    "{:<14} {:<10} {:<9} {}",
+                    entry.name,
+                    entry.kind,
+                    entry.state.as_str(),
+                    entry.detail
+                );
+            }
+            Ok(())
+        }
+        "/etc/os-release" | "etc/os-release" => {
+            let _ = writeln!(out, "NAME=\"{}\"", NAME);
+            let _ = writeln!(out, "VERSION=\"{}\"", VERSION);
+            let _ = writeln!(out, "ID=esp32os");
+            let _ = writeln!(out, "ARCH={}", BOARD.chip);
+            let _ = writeln!(out, "BOARD=\"{}\"", BOARD.short_name);
+            Ok(())
+        }
+        "/etc/board" | "etc/board" => {
+            let _ = writeln!(out, "name: {}", BOARD.name);
+            let _ = writeln!(out, "manufacturer: {}", BOARD.manufacturer);
+            let _ = writeln!(out, "chip: {}", BOARD.chip);
+            let _ = writeln!(out, "flash_mb: {}", BOARD.flash_mb);
+            let _ = writeln!(out, "psram_mb: {}", BOARD.psram_mb);
+            let _ = writeln!(out, "notes: {}", BOARD.notes);
+            Ok(())
+        }
+        "/etc/hostname" | "etc/hostname" => {
+            let _ = writeln!(out, "{}", BOARD.short_name);
+            Ok(())
+        }
+        "/dev/console" | "dev/console" => {
+            let kind = match BOARD.console {
+                ConsoleKind::Uart => "uart0",
+                ConsoleKind::UsbSerialJtag => "usb-serial-jtag",
+            };
+            let _ = writeln!(out, "transport={} baud=115200", kind);
+            Ok(())
+        }
+        "/dev/input" | "dev/input" => {
+            let _ = writeln!(
+                out,
+                "pending={} dropped={}",
+                input::pending(),
+                input::dropped()
+            );
+            Ok(())
+        }
+        "/dev/fb0" | "dev/fb0" => {
+            if let Some(d) = BOARD.display {
+                let _ = writeln!(out, "mipi-dsi {}x{} rgb565", d.width, d.height);
+            } else {
+                #[cfg(feature = "chip-esp32s3")]
+                if let Some(rgb) = BOARD.rgb_display {
+                    let _ = writeln!(out, "rgb565-lcd {}x{}", rgb.width, rgb.height);
+                    return Ok(());
+                }
+                let _ = writeln!(out, "none");
+            }
+            Ok(())
+        }
+        _ => Err("no such file"),
+    }
+}

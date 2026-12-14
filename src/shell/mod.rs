@@ -170,6 +170,8 @@ fn execute(line: &str) {
         )),
         "tasks" | "ps" => cmd_tasks(),
         "services" | "svc" => cmd_services(),
+        "ls" => cmd_ls(args),
+        "cat" => cmd_cat(args),
         "board" => cmd_board(),
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
@@ -213,6 +215,8 @@ fn cmd_help() {
          \x20 version           kernel version\r\n\
          \x20 tasks | ps        list scheduler tasks\r\n\
          \x20 services | svc    list registered kernel/driver services\r\n\
+         \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev)\r\n\
+         \x20 cat <path>        read VFS file (e.g. /etc/os-release, /proc/meminfo)\r\n\
          \x20 board             board and chip information\r\n\
          \x20 mem | heap        heap usage\r\n\
          \x20 uptime            time since boot\r\n\
@@ -272,6 +276,50 @@ fn cmd_services() {
         ));
     }
     console::print_fmt(format_args!("{} services registered\r\n", count));
+}
+
+fn cmd_ls(args: &[&str]) {
+    let path = args.get(1).copied().unwrap_or("/");
+    match crate::kernel::vfs::list_dir(path) {
+        Some(entries) => {
+            for (i, name) in entries.iter().enumerate() {
+                if i > 0 {
+                    console::print_fmt(format_args!("  "));
+                }
+                console::print_fmt(format_args!("{}", name));
+            }
+            console::print_fmt(format_args!("\r\n"));
+        }
+        None => console::print_fmt(format_args!("ls: cannot access '{}': no such directory\r\n", path)),
+    }
+}
+
+fn cmd_cat(args: &[&str]) {
+    struct CrlfConsole;
+    impl core::fmt::Write for CrlfConsole {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let mut first = true;
+            for part in s.split('\n') {
+                if !first {
+                    console::print_fmt(format_args!("\r\n"));
+                }
+                first = false;
+                if !part.is_empty() {
+                    console::print_fmt(format_args!("{}", part));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let Some(path) = args.get(1).copied() else {
+        console::print_fmt(format_args!("usage: cat <path> (try 'ls /proc' or 'ls /etc')\r\n"));
+        return;
+    };
+    let mut out = CrlfConsole;
+    if let Err(err) = crate::kernel::vfs::read_file(path, &mut out) {
+        console::print_fmt(format_args!("cat: {}: {}\r\n", path, err));
+    }
 }
 
 fn cmd_board() {

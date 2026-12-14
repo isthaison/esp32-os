@@ -8,6 +8,7 @@ pub mod service;
 pub mod sync;
 pub mod task;
 pub mod time;
+pub mod vfs;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NAME: &str = "esp32-os";

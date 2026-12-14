@@ -10,6 +10,9 @@
 //! 1. Adding a feature in `Cargo.toml` that enables its chip + `drv-*` capabilities.
 //! 2. Creating a new file in `src/boards/` with `pub const BOARD: Board` and `bring_up`.
 
+#[cfg(feature = "chip-esp32p4")]
+pub mod p4_common;
+
 #[cfg(feature = "board-s3-devkitc-1")]
 mod espressif_s3_devkitc_1;
 #[cfg(feature = "board-s3-devkitc-1")]

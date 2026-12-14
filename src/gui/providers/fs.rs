@@ -2,7 +2,7 @@
 
 use core::fmt::Write;
 
-use crate::kernel::{pkg, storage};
+use crate::kernel::{app_vm, pkg, storage};
 
 use super::AppProvider;
 use super::super::canvas::FmtBuf;
@@ -35,6 +35,29 @@ impl AppProvider for FsProvider {
     }
 
     fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(rest) = cmd.strip_prefix("save:") {
+            if let Some((file, key)) = rest.split_once(':') {
+                let mut buf = [0u8; app_vm::MAX_STR_LEN];
+                let len = app_vm::read_str(key, &mut buf).unwrap_or(0);
+                return match storage::write(file, &buf[..len]) {
+                    Ok(()) => Some("Saved to Flash"),
+                    Err(e) => Some(e),
+                };
+            }
+        }
+        if let Some(rest) = cmd.strip_prefix("load:") {
+            if let Some((file, key)) = rest.split_once(':') {
+                let mut buf = [0u8; app_vm::MAX_STR_LEN];
+                return match storage::read(file, &mut buf) {
+                    Ok(n) => {
+                        let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
+                        app_vm::set_str(key, txt);
+                        Some("Loaded from Flash")
+                    }
+                    Err(e) => Some(e),
+                };
+            }
+        }
         if let Some(name) = cmd.strip_prefix("rm:") {
             return match storage::remove(name) {
                 Ok(()) => Some("File removed"),

@@ -26,6 +26,7 @@ export declare const StyleSheet: {
 };
 
 export declare function useState(initial: number): [number, (next: number) => void];
+export declare function useState(initial: string): [string, (next: string) => void];
 
 export declare const Alert: {
   alert(message: string): void;
@@ -58,6 +59,8 @@ export declare const NativeModules: {
     toggle24h(): void;
   };
   Fs: {
+    save(filename: string, stateKey: string): void;
+    load(filename: string, stateKey: string): void;
     remove(filename: string): void;
   };
   Net: {
@@ -125,6 +128,12 @@ export declare function Slider(props: {
   min?: number;
   max?: number;
   onValueChange?: string;
+}): any;
+
+export declare function TextInput(props: {
+  label: string;
+  state: string;
+  placeholder?: string;
 }): any;
 
 declare global {

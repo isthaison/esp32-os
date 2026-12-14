@@ -10,12 +10,80 @@ use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::kernel::app_vm::{self, VmEffect};
 use crate::kernel::pkg;
+use crate::kernel::sync::Mutex;
 
 static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
 
-/// Reset vertical scroll offset when launching a new app.
+struct FocusState {
+    key: [u8; app_vm::MAX_KEY_LEN],
+    len: usize,
+}
+
+static FOCUS: Mutex<FocusState> = Mutex::new(FocusState {
+    key: [0; app_vm::MAX_KEY_LEN],
+    len: 0,
+});
+
+/// Reset vertical scroll offset and input focus when launching a new app.
 pub fn reset_scroll() {
     APP_SCROLL.store(0, Ordering::Relaxed);
+    FOCUS.with(|f| f.len = 0);
+}
+
+/// Whether an `<TextInput>` inside `AppHost` is currently focused.
+pub fn has_focused_input() -> bool {
+    FOCUS.with(|f| f.len > 0)
+}
+
+/// Clear active `<TextInput>` focus. Returns `true` if one was focused.
+pub fn cancel_input() -> bool {
+    FOCUS.with(|f| {
+        if f.len > 0 {
+            f.len = 0;
+            true
+        } else {
+            false
+        }
+    })
+}
+
+fn is_focused(key: &str) -> bool {
+    FOCUS.with(|f| f.len > 0 && core::str::from_utf8(&f.key[..f.len]).unwrap_or("") == key)
+}
+
+fn set_focus(key: &str) {
+    let b = key.as_bytes();
+    let n = b.len().min(app_vm::MAX_KEY_LEN);
+    FOCUS.with(|f| {
+        f.key[..n].copy_from_slice(&b[..n]);
+        f.len = n;
+    });
+}
+
+/// Forward a keyboard event (BLE / USB-Serial / `kbd`) to the focused `<TextInput>`.
+pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
+    let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
+    let klen = FOCUS.with(|f| {
+        if f.len == 0 {
+            return 0;
+        }
+        kbuf[..f.len].copy_from_slice(&f.key[..f.len]);
+        f.len
+    });
+    if klen == 0 {
+        return false;
+    }
+    let key = core::str::from_utf8(&kbuf[..klen]).unwrap_or("");
+    match ev {
+        components::KeyboardEvent::Char(ch) => app_vm::push_str_char(key, ch),
+        components::KeyboardEvent::Backspace => app_vm::pop_str_char(key),
+        components::KeyboardEvent::Submit => {
+            FOCUS.with(|f| f.len = 0);
+        }
+        _ => {}
+    }
+    mark_dirty();
+    true
 }
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
@@ -39,6 +107,7 @@ enum NodeKind<'a> {
     Toggle { label: &'a str, state_key: &'a str },
     Progress { label: &'a str, state_key: &'a str, max_val: i32 },
     Slider { label: &'a str, state_key: &'a str, min_val: u32, max_val: u32, on_change: &'a str },
+    TextInput { label: &'a str, state_key: &'a str, placeholder: &'a str },
     Spacer,
 }
 
@@ -340,6 +409,21 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     tree.layout.add_child(parent, id);
                 }
             }
+            Some("INP") => {
+                // INP|label|state_key|placeholder
+                let label = parts.next().unwrap_or("Input");
+                let state_key = state_key_from_token(parts.next().unwrap_or("text"));
+                let placeholder = parts.next().unwrap_or("Type here...");
+                let h = if compact { 38 } else { 48 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::TextInput {
+                        label,
+                        state_key,
+                        placeholder,
+                    };
+                    tree.layout.add_child(parent, id);
+                }
+            }
             Some("SPACER") => {
                 let flex = parse_i32_prop(parts.next(), 1).max(1);
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
@@ -602,6 +686,25 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 let active = components::is_pressed(frame.press_pos, track_rect, 6);
                 components::slider(canvas, track_rect, val, min_val, max_val, theme::accent(), active);
             }
+            NodeKind::TextInput {
+                label,
+                state_key,
+                placeholder,
+            } => {
+                canvas.text(x, y, label, 1, theme::text_dim());
+                let field_rect = (x, y + 12, w, (h - 12).max(24));
+                let mut buf = [0u8; app_vm::MAX_STR_LEN];
+                let len = app_vm::read_str(state_key, &mut buf).unwrap_or(0);
+                let val = core::str::from_utf8(&buf[..len]).unwrap_or("");
+                components::text_field(
+                    canvas,
+                    field_rect,
+                    val,
+                    placeholder,
+                    is_focused(state_key),
+                    false,
+                );
+            }
         }
     }
 }
@@ -691,6 +794,12 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                         show_toast(toast);
                     }
                 }
+                mark_dirty();
+                return;
+            }
+            NodeKind::TextInput { state_key, .. } => {
+                set_focus(state_key);
+                show_toast("Input focused (type via kbd/BLE)");
                 mark_dirty();
                 return;
             }

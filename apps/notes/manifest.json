@@ -1,0 +1,10 @@
+{
+  "id": "notes",
+  "title": "Notes",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "productivity",
+  "color": "0xFEA0",
+  "description": "TextInput scratchpad saved to Flash /home/note.txt",
+  "entry": "notes/app.eapp"
+}

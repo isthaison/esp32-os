@@ -11,6 +11,37 @@ use crate::kernel::sync::Mutex;
 
 pub const MAX_STATE_VARS: usize = 16;
 pub const MAX_KEY_LEN: usize = 16;
+pub const MAX_STR_VARS: usize = 4;
+pub const MAX_STR_LEN: usize = 64;
+
+#[derive(Clone, Copy)]
+struct StrEntry {
+    used: bool,
+    key: [u8; MAX_KEY_LEN],
+    key_len: usize,
+    val: [u8; MAX_STR_LEN],
+    val_len: usize,
+}
+
+impl StrEntry {
+    const fn empty() -> Self {
+        Self {
+            used: false,
+            key: [0; MAX_KEY_LEN],
+            key_len: 0,
+            val: [0; MAX_STR_LEN],
+            val_len: 0,
+        }
+    }
+
+    fn key_str(&self) -> &str {
+        core::str::from_utf8(&self.key[..self.key_len]).unwrap_or("")
+    }
+
+    fn val_str(&self) -> &str {
+        core::str::from_utf8(&self.val[..self.val_len]).unwrap_or("")
+    }
+}
 
 #[derive(Clone, Copy)]
 struct StateEntry {
@@ -39,6 +70,7 @@ struct AppVmState {
     app_id: [u8; 24],
     app_id_len: usize,
     entries: [StateEntry; MAX_STATE_VARS],
+    strs: [StrEntry; MAX_STR_VARS],
 }
 
 impl AppVmState {
@@ -47,12 +79,79 @@ impl AppVmState {
             app_id: [0; 24],
             app_id_len: 0,
             entries: [StateEntry::empty(); MAX_STATE_VARS],
+            strs: [StrEntry::empty(); MAX_STR_VARS],
         }
     }
 
     fn clear(&mut self) {
         for e in &mut self.entries {
             *e = StateEntry::empty();
+        }
+        for s in &mut self.strs {
+            *s = StrEntry::empty();
+        }
+    }
+
+    fn set_str(&mut self, key: &str, text: &str) {
+        let kb = key.as_bytes();
+        if kb.is_empty() || kb.len() > MAX_KEY_LEN {
+            return;
+        }
+        let tb = text.as_bytes();
+        let tn = tb.len().min(MAX_STR_LEN);
+        for s in &mut self.strs {
+            if s.used && s.key_str() == key {
+                s.val[..tn].copy_from_slice(&tb[..tn]);
+                s.val_len = tn;
+                return;
+            }
+        }
+        for s in &mut self.strs {
+            if !s.used {
+                s.used = true;
+                s.key[..kb.len()].copy_from_slice(kb);
+                s.key_len = kb.len();
+                s.val[..tn].copy_from_slice(&tb[..tn]);
+                s.val_len = tn;
+                return;
+            }
+        }
+    }
+
+    fn push_str_char(&mut self, key: &str, ch: u8) {
+        let kb = key.as_bytes();
+        if kb.is_empty() || kb.len() > MAX_KEY_LEN {
+            return;
+        }
+        for s in &mut self.strs {
+            if s.used && s.key_str() == key {
+                if s.val_len < MAX_STR_LEN {
+                    s.val[s.val_len] = ch;
+                    s.val_len += 1;
+                }
+                return;
+            }
+        }
+        for s in &mut self.strs {
+            if !s.used {
+                s.used = true;
+                s.key[..kb.len()].copy_from_slice(kb);
+                s.key_len = kb.len();
+                s.val[0] = ch;
+                s.val_len = 1;
+                return;
+            }
+        }
+    }
+
+    fn pop_str_char(&mut self, key: &str) {
+        for s in &mut self.strs {
+            if s.used && s.key_str() == key {
+                if s.val_len > 0 {
+                    s.val_len -= 1;
+                }
+                return;
+            }
         }
     }
 
@@ -109,8 +208,12 @@ pub fn ensure_initialized(app_id: &str, script: &str) {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("STATE|") {
                 if let Some((k, v)) = rest.split_once('=') {
-                    let init = v.trim().parse::<i32>().unwrap_or(0);
-                    vm.set(k.trim(), init);
+                    let v_trim = v.trim();
+                    if let Ok(init) = v_trim.parse::<i32>() {
+                        vm.set(k.trim(), init);
+                    } else {
+                        vm.set_str(k.trim(), v_trim.trim_matches('"'));
+                    }
                 }
             }
         }
@@ -136,14 +239,48 @@ pub fn set_var(key: &str, val: i32) {
     VM.with(|vm| vm.set(key, val));
 }
 
-/// Format a named state variable into `out`. Returns `true` if found.
+/// Read a named string state variable into `buf`, returning its byte length.
+pub fn read_str(key: &str, buf: &mut [u8; MAX_STR_LEN]) -> Option<usize> {
+    VM.with(|vm| {
+        for s in &vm.strs {
+            if s.used && s.key_str() == key {
+                let n = s.val_len.min(MAX_STR_LEN);
+                buf[..n].copy_from_slice(&s.val[..n]);
+                return Some(n);
+            }
+        }
+        None
+    })
+}
+
+/// Set a named string state variable.
+pub fn set_str(key: &str, text: &str) {
+    VM.with(|vm| vm.set_str(key, text));
+}
+
+/// Append one ASCII byte to a named string state variable.
+pub fn push_str_char(key: &str, ch: u8) {
+    VM.with(|vm| vm.push_str_char(key, ch));
+}
+
+/// Delete the last byte from a named string state variable.
+pub fn pop_str_char(key: &str) {
+    VM.with(|vm| vm.pop_str_char(key));
+}
+
+/// Format a named state variable (integer or string) into `out`. Returns `true` if found.
 pub fn resolve_var<W: Write>(key: &str, out: &mut W) -> bool {
     if let Some(v) = get_var(key) {
         let _ = write!(out, "{}", v);
-        true
-    } else {
-        false
+        return true;
     }
+    let mut buf = [0u8; MAX_STR_LEN];
+    if let Some(n) = read_str(key, &mut buf) {
+        let s = core::str::from_utf8(&buf[..n]).unwrap_or("");
+        let _ = out.write_str(s);
+        return true;
+    }
+    false
 }
 
 /// Evaluate a simple arithmetic/boolean expression against app state:

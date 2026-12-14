@@ -494,7 +494,13 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
 
 /// Whether a GUI screen currently has an active text input field focused.
 pub fn has_active_text_input() -> bool {
-    STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open)
+    let (wifi_active, host_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::AppHost,
+        )
+    });
+    wifi_active || (host_active && runtime::fabric::has_focused_input())
 }
 
 /// Drain queued [`crate::kernel::input::InputEvent`] items and dispatch them to the UI.
@@ -530,24 +536,42 @@ fn drain_input_events() {
 
 /// Forward a BLE, USB-Serial, or UART keyboard event to the active TextInput.
 pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
-    let wifi_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
-    if !wifi_active {
-        return false;
+    let (wifi_active, host_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::AppHost,
+        )
+    });
+    if wifi_active {
+        apps::wifi::on_keyboard_event(ev);
+        mark_dirty();
+        return true;
     }
-    apps::wifi::on_keyboard_event(ev);
-    mark_dirty();
-    true
+    if host_active && runtime::fabric::on_keyboard_event(ev) {
+        return true;
+    }
+    false
 }
 
 /// Type a string from an external non-BLE keyboard into the active TextInput.
 pub fn type_external_text(text: &str) -> bool {
-    let wifi_active = STATE.with(|s| s.screen == Screen::Wifi && s.wifi_kb_open);
-    if !wifi_active {
+    let (wifi_active, host_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::AppHost,
+        )
+    });
+    if !wifi_active && !(host_active && runtime::fabric::has_focused_input()) {
         return false;
     }
     for &b in text.as_bytes() {
         if (0x20..=0x7E).contains(&b) {
-            apps::wifi::on_keyboard_event(components::KeyboardEvent::Char(b));
+            let ev = components::KeyboardEvent::Char(b);
+            if wifi_active {
+                apps::wifi::on_keyboard_event(ev);
+            } else {
+                let _ = runtime::fabric::on_keyboard_event(ev);
+            }
         }
     }
     mark_dirty();
@@ -556,15 +580,16 @@ pub fn type_external_text(text: &str) -> bool {
 
 /// Cancel/close the active TextInput from an external keyboard (`Esc`).
 pub fn cancel_external_input() -> bool {
-    let cancelled = STATE.with(|s| {
+    let (wifi_cancelled, host_active) = STATE.with(|s| {
         if s.screen == Screen::Wifi && s.wifi_kb_open {
             s.wifi_kb_open = false;
             s.dirty = true;
-            true
+            (true, false)
         } else {
-            false
+            (false, s.screen == Screen::AppHost)
         }
     });
+    let cancelled = wifi_cancelled || (host_active && runtime::fabric::cancel_input());
     if cancelled {
         mark_dirty();
     }

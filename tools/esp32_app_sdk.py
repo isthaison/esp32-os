@@ -32,7 +32,7 @@ MAX_CODE_SIZE = 2048
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON",
-    "COL", "ROW", "END", "SPACER", "STATE", "SLD",
+    "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:")
@@ -311,6 +311,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Fs\.(save|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"
     m = re.match(r'^NativeModules\.Fs\.remove\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:rm:{m.group(1)}"
@@ -487,7 +490,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     ev_idx = 0
 
     for m in re.finditer(
-        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+)\s*\)",
+        r'const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+|"[^"]*")\s*\)',
         tsx_source,
     ):
         var, setter, init = m.group(1), m.group(2), m.group(3)
@@ -582,6 +585,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         elif tag == "Slider":
             out_lines.append(
                 f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{p.get('onValueChange', '')}"
+            )
+        elif tag == "TextInput":
+            out_lines.append(
+                f"INP|{p.get('label', 'Input')}|{p.get('state', 'text')}|{p.get('placeholder', 'Type here...')}"
             )
         elif tag == "Spacer":
             out_lines.append(f"SPACER|{p.get('flex', '1')}")

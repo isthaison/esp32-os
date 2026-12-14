@@ -18,8 +18,8 @@ pub const BOARD: Board = Board {
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
-        // Official Waveshare ST7262 800x480 RGB timing (16 MHz PCLK with full ST7262 blanking porches).
-        pclk_mhz: 16,
+        // 14 MHz PCLK (lowest ST7262 lock freq) + full porches eliminates Octal PSRAM DMA drift on 800x480.
+        pclk_mhz: 14,
         vsync: 3,
         hsync: 46,
         de: 5,

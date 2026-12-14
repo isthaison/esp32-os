@@ -196,29 +196,37 @@ impl S3RgbDisplay {
     /// Wait for the VSYNC_END flag.
     pub fn wait_vsync(&mut self) {}
 
-    /// Mutable RGB565 backbuffer slice for the GUI canvas (never torn by DMA).
+    /// Mutable RGB565 framebuffer slice for the GUI canvas.
+    ///
+    /// On binary-backlight CH422G boards (800x480), render directly into the front
+    /// buffer to eliminate the 1.5 MiB PSRAM->PSRAM copy burst that starves LCD_CAM DMA.
     pub fn framebuffer(&mut self) -> &mut [u16] {
-        // SAFETY: `back_ptr` points to `fb_len` u16 pixels in PSRAM, accessed only by the GUI task.
-        unsafe { core::slice::from_raw_parts_mut(self.back_ptr, self.fb_len) }
+        let ptr = if cfg!(feature = "drv-ch422g") {
+            self.front_ptr
+        } else {
+            self.back_ptr
+        };
+        unsafe { core::slice::from_raw_parts_mut(ptr, self.fb_len) }
     }
 
-    /// Copy the backbuffer to the DMA frontbuffer and flush D-cache.
+    /// Copy the backbuffer to the DMA frontbuffer (when double-buffered) and flush D-cache.
     pub fn present(&mut self) {
         let fb_bytes = self.fb_len * BYTES_PER_PIXEL;
-        unsafe {
-            let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);
-            let back = core::slice::from_raw_parts(self.back_ptr, self.fb_len);
-            // Fast memcpy when brightness is high (or on binary CH422G backlight) to avoid PSRAM contention.
-            if self.brightness >= 90 || cfg!(feature = "drv-ch422g") {
-                front.copy_from_slice(back);
-            } else {
-                let scale = ((self.brightness as u32) * 32 / 100).max(2);
-                for (dst, &src) in front.iter_mut().zip(back.iter()) {
-                    let p = src as u32;
-                    let r = (((p >> 11) & 0x1F) * scale) >> 5;
-                    let g = (((p >> 5) & 0x3F) * scale) >> 5;
-                    let b = ((p & 0x1F) * scale) >> 5;
-                    *dst = ((r << 11) | (g << 5) | b) as u16;
+        if !cfg!(feature = "drv-ch422g") {
+            unsafe {
+                let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);
+                let back = core::slice::from_raw_parts(self.back_ptr, self.fb_len);
+                if self.brightness >= 90 {
+                    front.copy_from_slice(back);
+                } else {
+                    let scale = ((self.brightness as u32) * 32 / 100).max(2);
+                    for (dst, &src) in front.iter_mut().zip(back.iter()) {
+                        let p = src as u32;
+                        let r = (((p >> 11) & 0x1F) * scale) >> 5;
+                        let g = (((p >> 5) & 0x3F) * scale) >> 5;
+                        let b = ((p & 0x1F) * scale) >> 5;
+                        *dst = ((r << 11) | (g << 5) | b) as u16;
+                    }
                 }
             }
         }

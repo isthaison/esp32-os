@@ -366,12 +366,18 @@ impl McpServerState {
                         .unwrap_or_default();
                     let target_dir = resolve_cargo_target_dir(&self.repo_root);
                     let elf = format!("{target_dir}/{target}/{profile_dir}/esp32-os");
-                    let extra_flash = if chip == "esp32p4" {
-                        format!(
-                            "--min-chip-rev 0.1 --bootloader {target_dir}/p4-bootloader.bin --partition-table partitions/p4-16m.csv"
-                        )
+                    let part_csv = format!("partitions/{board}.csv");
+                    let part_arg = if self.repo_root.join(&part_csv).exists() {
+                        format!("--partition-table {part_csv}")
                     } else {
                         String::new()
+                    };
+                    let extra_flash = if chip == "esp32p4" {
+                        format!(
+                            "--min-chip-rev 0.1 --bootloader {target_dir}/p4-bootloader.bin {part_arg}"
+                        )
+                    } else {
+                        part_arg
                     };
                     let build_step = if skip_build {
                         String::new()

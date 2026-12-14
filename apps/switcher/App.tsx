@@ -1,38 +1,36 @@
 import {
-  Screen,
-  StatRow,
-  RecentList,
+  SafeAreaView,
   View,
-  TouchableOpacity,
   Text,
-  NativeModules,
+  TouchableOpacity,
+  RecentList,
   StyleSheet,
+  NativeModules,
 } from "@esp32-os/react-native";
 
-export default function App() {
-  const goHome = () => {
-    NativeModules.App.open("launcher");
-  };
-  const onClear = () => {
-    NativeModules.Sys.clearRecent();
-  };
-
+export default function SwitcherApp() {
   return (
-    <Screen title="App Switcher" icon="dashboard">
-      <StatRow label1="Recent Apps" value1="{recent_count}" label2="Heap" value2="{heap_pct}" />
-      <RecentList />
-      <View style={styles.row}>
-        <TouchableOpacity variant="primary" onPress={goHome}>
-          <Text>Home</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="danger" onPress={onClear}>
-          <Text>Clear All</Text>
-        </TouchableOpacity>
+    <SafeAreaView title="App Switcher" subtitle="{recent_count} recent" icon="dashboard">
+      <View style={styles.col}>
+        <View style={styles.statusRow}>
+          <Text style={styles.lbl}>Recent Apps: {recent_count}</Text>
+          <Text style={styles.val}>Heap: {heap}</Text>
+        </View>
+        <RecentList flex={1} />
+        <View style={styles.actions}>
+          <TouchableOpacity variant="danger" onPress={() => NativeModules.Sys.clearRecent()}>
+            <Text>Clear All Recent</Text>
+          </TouchableOpacity>
+        </View>
       </View>
-    </Screen>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8 },
+  col: { flex: 1, gap: 8 },
+  statusRow: { flexDirection: "row", height: 40, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  lbl: { color: "accent", flex: 1 },
+  val: { color: "muted", textAlign: "right", width: 140 },
+  actions: { flexDirection: "row", gap: 8, height: 40 },
 });

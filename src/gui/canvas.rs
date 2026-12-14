@@ -184,7 +184,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// WWDC 2025 Liquid Glass floating surface: soft elevation shadow +
-    /// translucent tinted body + top/bottom optical specular lensing rim.
+    /// translucent tinted body + top glass sheen + full curved specular lensing rim.
     pub fn liquid_glass(
         &mut self,
         x: i32,
@@ -199,17 +199,45 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Soft elevation drop shadow
-        self.round_rect_alpha(x, y + 4, w, h, r, Color(0x0000), 50);
+        // 1. Soft multi-layer elevation drop shadow
+        self.round_rect_alpha(x, y + 5, w, h, r, Color(0x0000), 34);
+        self.round_rect_alpha(x, y + 2, w, h, r, Color(0x0000), 38);
         // 2. Alpha-blended translucent glass body
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Top specular lensing highlight + subtle bottom refraction rim
-        let inset = r.max(2);
-        if w > inset * 2 {
-            self.fill_rect_alpha(x + inset, y, w - inset * 2, 1, Color(0xFFFF), 145);
-            if h >= 12 {
-                self.fill_rect_alpha(x + inset, y + 1, w - inset * 2, 1, Color(0xFFFF), 55);
-                self.fill_rect_alpha(x + inset, y + h - 1, w - inset * 2, 1, Color(0xFFFF), 42);
+        // 3. Subtle upper-half glass reflection sheen
+        let sheen_h = (h * 2 / 5).max(2);
+        for row in 0..sheen_h {
+            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
+            let a = (32 - (row * 28 / sheen_h)).clamp(4, 32) as u8;
+            self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, Color(0xFFFF), a);
+        }
+        // 4. Full curved perimeter specular lensing rim (brighter top, softer sides/bottom)
+        for row in 0..h {
+            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
+            let rim_a: u8 = if row < r {
+                185
+            } else if row < h / 2 {
+                105
+            } else if row < h - r {
+                65
+            } else {
+                85
+            };
+            if row == 0 || row == h - 1 {
+                self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, Color(0xFFFF), rim_a);
+            } else if row < r {
+                let next_dx = corner_inset(row + 1, h, r);
+                let span = (dx - next_dx).max(1);
+                self.fill_rect_alpha(x + dx - span + 1, y + row, span, 1, Color(0xFFFF), rim_a);
+                self.fill_rect_alpha(x + w - 1 - dx, y + row, span, 1, Color(0xFFFF), rim_a);
+            } else if row >= h - r {
+                let prev_dx = corner_inset(row - 1, h, r);
+                let span = (dx - prev_dx).max(1);
+                self.fill_rect_alpha(x + dx - span + 1, y + row, span, 1, Color(0xFFFF), rim_a);
+                self.fill_rect_alpha(x + w - 1 - dx, y + row, span, 1, Color(0xFFFF), rim_a);
+            } else {
+                self.fill_rect_alpha(x, y + row, 1, 1, Color(0xFFFF), rim_a);
+                self.fill_rect_alpha(x + w - 1, y + row, 1, 1, Color(0xFFFF), rim_a);
             }
         }
     }
@@ -367,17 +395,48 @@ impl<'a> Canvas<'a> {
 
     // ── Text ────────────────────────────────────────────────────────────────
 
-    /// Width in pixels of `text` at the given scale (no character tracking).
+    /// Compute tight proportional `(left_trim, advance_w)` for an 8x8 glyph.
+    fn proportional_metrics(ch: char) -> (i32, i32) {
+        if ch == ' ' {
+            return (0, 4);
+        }
+        if super::cjk_font::lookup_cjk(ch).is_some() {
+            return (0, 12);
+        }
+        let (base, _, _) = decompose_vi(ch);
+        let bitmap = BASIC_FONTS.get(base).unwrap_or_else(|| {
+            BASIC_FONTS
+                .get('?')
+                .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
+        });
+        let mut min_c = 8i32;
+        let mut max_c = -1i32;
+        for &bits in &bitmap {
+            if bits == 0 {
+                continue;
+            }
+            for col in 0..8i32 {
+                if bits & (1u8 << col) != 0 {
+                    if col < min_c {
+                        min_c = col;
+                    }
+                    if col > max_c {
+                        max_c = col;
+                    }
+                }
+            }
+        }
+        if max_c < min_c {
+            (0, 4)
+        } else {
+            (min_c, (max_c - min_c + 2).clamp(3, 8))
+        }
+    }
+
+    /// Width in pixels of `text` at the given scale (proportional SF-style spacing).
     pub fn text_width(text: &str, scale: i32) -> i32 {
         text.chars()
-            .map(|ch| {
-                let w = if super::cjk_font::lookup_cjk(ch).is_some() {
-                    12
-                } else {
-                    GLYPH_W
-                };
-                w * scale
-            })
+            .map(|ch| Self::proportional_metrics(ch).1 * scale)
             .sum()
     }
 
@@ -443,39 +502,80 @@ impl<'a> Canvas<'a> {
         }
 
         let (base, shape, tone) = decompose_vi(ch);
+        if ch == ' ' {
+            return 4;
+        }
         let bitmap = BASIC_FONTS.get(base).unwrap_or_else(|| {
             BASIC_FONTS
                 .get('?')
                 .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
         });
+        let (trim, adv) = Self::proportional_metrics(ch);
 
-        for (row, bits) in bitmap.iter().enumerate() {
-            for col in 0..GLYPH_W {
-                if bits & (1u8 << col) != 0 {
-                    self.fill_rect(x + col * scale, y + row as i32 * scale, scale, scale, color);
+        if scale == 2 {
+            // Smooth EPX / anti-aliased 2x upscaling (rounds jagged diagonals!)
+            let bit = |r: i32, c: i32| -> bool {
+                if !(0..8).contains(&r) || !(0..8).contains(&c) {
+                    return false;
+                }
+                bitmap[r as usize] & (1u8 << c) != 0
+            };
+            for row in 0..8i32 {
+                for col in trim..8i32 {
+                    let px = x + (col - trim) * 2;
+                    let py = y + row * 2;
+                    if bit(row, col) {
+                        self.fill_rect(px, py, 2, 2, color);
+                    } else {
+                        let u = bit(row - 1, col);
+                        let d = bit(row + 1, col);
+                        let l = bit(row, col - 1);
+                        let r_on = bit(row, col + 1);
+                        if u && l {
+                            self.fill_rect_alpha(px, py, 1, 1, color, 165);
+                        }
+                        if u && r_on {
+                            self.fill_rect_alpha(px + 1, py, 1, 1, color, 165);
+                        }
+                        if d && l {
+                            self.fill_rect_alpha(px, py + 1, 1, 1, color, 165);
+                        }
+                        if d && r_on {
+                            self.fill_rect_alpha(px + 1, py + 1, 1, 1, color, 165);
+                        }
+                    }
+                }
+            }
+        } else {
+            for (row, bits) in bitmap.iter().enumerate() {
+                for col in trim..GLYPH_W {
+                    if bits & (1u8 << col) != 0 {
+                        self.fill_rect(x + (col - trim) * scale, y + row as i32 * scale, scale, scale, color);
+                    }
                 }
             }
         }
 
         // Vietnamese diacritic shapes: 1=stroke(đ/Đ), 2=circumflex(^), 3=breve(ă), 4=horn(ơ/ư)
+        let dx = x - trim * scale;
         match shape {
             1 => {
                 let by = if base == 'D' { y + 3 * scale } else { y + 2 * scale };
-                self.fill_rect(x + scale, by, 4 * scale, scale, color);
+                self.fill_rect(dx + scale, by, 4 * scale, scale, color);
             }
             2 => {
-                self.fill_rect(x + 3 * scale, y - 2 * scale, 2 * scale, scale, color);
-                self.fill_rect(x + 2 * scale, y - scale, scale, scale, color);
-                self.fill_rect(x + 5 * scale, y - scale, scale, scale, color);
+                self.fill_rect(dx + 3 * scale, y - 2 * scale, 2 * scale, scale, color);
+                self.fill_rect(dx + 2 * scale, y - scale, scale, scale, color);
+                self.fill_rect(dx + 5 * scale, y - scale, scale, scale, color);
             }
             3 => {
-                self.fill_rect(x + 2 * scale, y - 2 * scale, scale, scale, color);
-                self.fill_rect(x + 5 * scale, y - 2 * scale, scale, scale, color);
-                self.fill_rect(x + 3 * scale, y - scale, 2 * scale, scale, color);
+                self.fill_rect(dx + 2 * scale, y - 2 * scale, scale, scale, color);
+                self.fill_rect(dx + 5 * scale, y - 2 * scale, scale, scale, color);
+                self.fill_rect(dx + 3 * scale, y - scale, 2 * scale, scale, color);
             }
             4 => {
-                self.fill_rect(x + 6 * scale, y, scale, 2 * scale, color);
-                self.fill_rect(x + 7 * scale, y - scale, scale, scale, color);
+                self.fill_rect(dx + 6 * scale, y, scale, 2 * scale, color);
+                self.fill_rect(dx + 7 * scale, y - scale, scale, scale, color);
             }
             _ => {}
         }
@@ -484,28 +584,28 @@ impl<'a> Canvas<'a> {
         let ty = if shape >= 2 { y - 4 * scale } else { y - 2 * scale };
         match tone {
             1 => {
-                self.fill_rect(x + 5 * scale, ty, scale, scale, color);
-                self.fill_rect(x + 4 * scale, ty + scale, scale, scale, color);
+                self.fill_rect(dx + 5 * scale, ty, scale, scale, color);
+                self.fill_rect(dx + 4 * scale, ty + scale, scale, scale, color);
             }
             2 => {
-                self.fill_rect(x + 2 * scale, ty, scale, scale, color);
-                self.fill_rect(x + 3 * scale, ty + scale, scale, scale, color);
+                self.fill_rect(dx + 2 * scale, ty, scale, scale, color);
+                self.fill_rect(dx + 3 * scale, ty + scale, scale, scale, color);
             }
             3 => {
-                self.fill_rect(x + 3 * scale, ty, 2 * scale, scale, color);
-                self.fill_rect(x + 4 * scale, ty + scale, scale, scale, color);
+                self.fill_rect(dx + 3 * scale, ty, 2 * scale, scale, color);
+                self.fill_rect(dx + 4 * scale, ty + scale, scale, scale, color);
             }
             4 => {
-                self.fill_rect(x + 2 * scale, ty + scale, 2 * scale, scale, color);
-                self.fill_rect(x + 4 * scale, ty, 2 * scale, scale, color);
+                self.fill_rect(dx + 2 * scale, ty + scale, 2 * scale, scale, color);
+                self.fill_rect(dx + 4 * scale, ty, 2 * scale, scale, color);
             }
             5 => {
-                self.fill_rect(x + 3 * scale, y + 8 * scale, 2 * scale, scale, color);
+                self.fill_rect(dx + 3 * scale, y + 8 * scale, 2 * scale, scale, color);
             }
             _ => {}
         }
 
-        GLYPH_W
+        adv
     }
 }
 

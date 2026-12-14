@@ -1,10 +1,10 @@
 import {
   useState,
   SafeAreaView,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
-  Card,
   TextInput,
   StyleSheet,
   NativeModules,
@@ -14,27 +14,30 @@ export default function NotesApp() {
   const [note, setNote] = useState("Hello ESP32-OS!");
 
   return (
-    <SafeAreaView title="Notes" subtitle="Persistent Flash /home/note.txt" icon="search">
-      <View style={styles.container}>
-        <TextInput label="Quick Note" state="note" placeholder="Tap & type via kbd/BLE..." />
-        <Card title="Preview" body="{note}" />
-        <View style={styles.row}>
+    <SafeAreaView title="Notes" subtitle="/home/note.txt" icon="note">
+      <ScrollView style={styles.col}>
+        <View style={styles.noteCard}>
+          <Text style={styles.noteHdr}>Quick Note</Text>
+          <Text style={styles.noteBody}>{note}</Text>
+        </View>
+        <TextInput label="Edit Note" state="note" placeholder="Tap to type via keyboard..." />
+        <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.save("note.txt", "note")}>
-            <Text>Save Flash</Text>
+            <Text>Save to Flash</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.load("note.txt", "note")}>
-            <Text>Load Flash</Text>
-          </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
+            <Text>Load Saved</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  col: { flex: 1, gap: 10 },
+  noteCard: { height: 92, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 18 },
+  noteHdr: { color: "orange" },
+  noteBody: { flex: 1 },
+  actions: { flexDirection: "row", gap: 8, height: 42 },
 });

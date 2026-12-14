@@ -1,51 +1,49 @@
 import {
-  Screen,
-  StatRow,
-  List,
-  TextInput,
-  View,
-  TouchableOpacity,
-  Text,
   useState,
-  NativeModules,
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  List,
   StyleSheet,
+  NativeModules,
 } from "@esp32-os/react-native";
 
-export default function App() {
+export default function WifiApp() {
   const [ssid, setSsid] = useState("");
   const [pass, setPass] = useState("");
 
-  const onScan = () => {
-    NativeModules.Net.scan();
-  };
-  const onConnect = () => {
-    NativeModules.Net.connect("ssid", "pass");
-  };
-  const onDisconnect = () => {
-    NativeModules.Net.disconnect();
-  };
-
   return (
-    <Screen title="Wi-Fi" icon="wifi">
-      <StatRow label1="Status" value1="{wifi_state}" label2="IP" value2="{wifi}" />
-      <List source="wifi_aps" onSelect="ssid" />
-      <TextInput label="SSID" state="ssid" placeholder="Tap AP above or type SSID" />
-      <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" />
-      <View style={styles.row}>
-        <TouchableOpacity variant="primary" onPress={onScan}>
-          <Text>Scan APs</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="primary" onPress={onConnect}>
-          <Text>Connect</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="danger" onPress={onDisconnect}>
-          <Text>Disconnect</Text>
-        </TouchableOpacity>
+    <SafeAreaView title="Wi-Fi" subtitle="{wifi_state}" icon="wifi">
+      <View style={styles.col}>
+        <View style={styles.statusRow}>
+          <Text style={styles.lbl}>{wifi_state}</Text>
+          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
+        </View>
+        <List source="wifi_aps" onSelect="ssid" flex={1} />
+        <TextInput label="Network SSID" state="ssid" placeholder="Tap a network above or type SSID" />
+        <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" />
+        <View style={styles.actions}>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.scan()}>
+            <Text>Scan</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.connect("ssid", "pass")}>
+            <Text>Connect</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="danger" onPress={() => NativeModules.Net.disconnect()}>
+            <Text>Disconnect</Text>
+          </TouchableOpacity>
+        </View>
       </View>
-    </Screen>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8 },
+  col: { flex: 1, gap: 8 },
+  statusRow: { flexDirection: "row", height: 40, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  lbl: { color: "accent", width: 110 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
+  actions: { flexDirection: "row", gap: 8, height: 40 },
 });

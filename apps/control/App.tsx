@@ -54,9 +54,9 @@ export default function ControlApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 10 },
-  tilesRow: { flexDirection: "row", gap: 10, height: 64 },
-  tile: { flex: 1, borderRadius: 18, padding: 12, gap: 4 },
-  tileTitle: { color: "white", fontSize: 16 },
+  tilesRow: { flexDirection: "row", gap: 10, height: 74 },
+  tile: { flex: 1, borderRadius: 20, padding: 12, gap: 4 },
+  tileTitle: { color: "white", fontSize: 20 },
   tileSub: { color: "white" },
   bgBlue: { backgroundColor: "#007AFF" },
   bgIndigo: { backgroundColor: "#5856D6" },

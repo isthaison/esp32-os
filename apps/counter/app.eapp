@@ -1,18 +1,25 @@
 STATE|count=0
-ICON|tasks
-H|Counter|React Native for ESP32-OS
-COL|8|1|0
-CARD|Value|Current count: {count}|0
-BAR|Goal (20)|count|20
-ROW|8|0|36
-BTN|-1|ev1|secondary|1
-BTN|+1|ev2|primary|1
-BTN|Reset|ev3|secondary|1
+ICON|control
+H|Counter|Tally
+COL|10|1|0
+COL|4|0|96|0|14|card|20|
+TEXT|Current Tally|1|muted|center|0|0
+TEXT|{count}|2|accent|center|1|0
 END
-ROW|8|0|36
-BTN|Home|home|secondary|1
+ROW|10|1|36
+COL|8|1|0|0|14|#FF9500|20|ev1
+TEXT|- 1|2|white|center|1|0
+END
+COL|8|1|0|0|14|#007AFF|20|ev2
+TEXT|+ 1|2|white|center|1|0
 END
 END
-ON|ev1|set count=count-1
-ON|ev2|set count=count+1
-ON|ev3|set count=0
+ROW|8|0|42
+BTN|+ 10|ev3|secondary|1
+BTN|Reset|ev4|danger|1
+END
+END
+ON|ev1|set count=count-1;beep:520:40
+ON|ev2|set count=count+1;beep:880:40
+ON|ev3|set count=count+10
+ON|ev4|set count=0

@@ -863,13 +863,22 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     }
                     let r = radius.clamp(0, (h / 2).min(w / 2));
                     if bg == "card" || bg == "surface" {
-                        canvas.round_rect_alpha(x, y, w, h, r, col, 232);
+                        // Soft subtle elevation shadow + crisp grouped surface card
+                        canvas.round_rect_alpha(x, y + 2, w, h, r, theme::rgb(0, 0, 0), 20);
+                        canvas.round_rect_alpha(x, y, w, h, r, col, 240);
                     } else if w <= 48 && h <= 48 && r >= 4 {
                         let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 45);
                         let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
                         canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
                     } else {
-                        canvas.round_rect(x, y, w, h, r, col);
+                        // Subtle top specular highlight on vibrant colored tiles
+                        canvas.round_rect_alpha(x, y + 3, w, h, r, theme::rgb(0, 0, 0), 35);
+                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 24);
+                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 18);
+                        canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
+                        if w > r * 2 {
+                            canvas.fill_rect_alpha(x + r, y, w - r * 2, 1, theme::rgb(255, 255, 255), 110);
+                        }
                     }
                 }
             }
@@ -1268,6 +1277,10 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
         Some("dashboard") => Icon::Dashboard,
         Some("wifi") => Icon::Wifi,
         Some("bluetooth") => Icon::Bluetooth,
+        Some("folder") => Icon::Folder,
+        Some("gear") => Icon::Gear,
+        Some("calc") => Icon::Calc,
+        Some("note") => Icon::Note,
         _ => Icon::Tasks,
     }
 }
@@ -1275,18 +1288,18 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
 fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
     let usable_h = height.max(1);
     let is_light = theme::mode() == theme::ThemeMode::Light;
-    // Smooth edge-to-edge per-pixel-row iOS 18 wallpaper gradient
+    // Smooth edge-to-edge iOS 26 Liquid Glass gradient + luminous aurora mesh orbs
     let (c_top, c_mid, c_bot) = if is_light {
         (
-            theme::rgb(112, 168, 250), // Crisp iOS 18 sky sapphire
-            theme::rgb(176, 152, 245), // Soft iOS 18 lavender-violet
-            theme::rgb(138, 206, 240), // Smooth coastal cyan
+            theme::rgb(68, 134, 245),  // Deep sapphire sky
+            theme::rgb(142, 118, 240), // Luminous iris violet
+            theme::rgb(96, 186, 238),  // Crisp coastal aqua
         )
     } else {
         (
-            theme::rgb(8, 14, 42),     // Deep iOS 18 midnight sapphire
-            theme::rgb(34, 18, 72),    // Rich iOS 18 twilight violet
-            theme::rgb(10, 44, 74),    // Deep ocean aurora teal
+            theme::rgb(6, 12, 38),     // Deep midnight sapphire
+            theme::rgb(32, 16, 70),    // Rich twilight violet
+            theme::rgb(8, 40, 72),     // Deep ocean aurora teal
         )
     };
     let half = (usable_h / 2).max(1);
@@ -1299,6 +1312,19 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
             Canvas::lerp_color(c_mid, c_bot, t)
         };
         canvas.fill_rect(0, row, width, 1, col);
+    }
+
+    // Layered 2D luminous aurora mesh orbs for rich Liquid Glass depth
+    let orb1 = if is_light { theme::rgb(255, 160, 215) } else { theme::rgb(130, 52, 220) };
+    let orb2 = if is_light { theme::rgb(120, 235, 255) } else { theme::rgb(16, 140, 210) };
+    let orb3 = if is_light { theme::rgb(255, 215, 145) } else { theme::rgb(210, 75, 140) };
+    let r1 = (width.min(height) / 2).max(90);
+    for step in (0..6).rev() {
+        let rad = r1 * (step + 2) / 7;
+        let a = if is_light { 16 } else { 22 };
+        canvas.round_rect_alpha(width / 5 - rad, height / 4 - rad, rad * 2, rad * 2, rad, orb1, a);
+        canvas.round_rect_alpha(width * 4 / 5 - rad, height * 2 / 3 - rad, rad * 2, rad * 2, rad, orb2, a);
+        canvas.round_rect_alpha(width / 2 - rad / 2, height * 4 / 5 - rad / 2, rad, rad, rad / 2, orb3, a);
     }
 }
 
@@ -1317,11 +1343,15 @@ fn draw_ios_squircle(
     let r = (size / 4).clamp(12, 18);
     let base = if pressed { theme::accent() } else { fill };
     // Soft iOS drop shadow underneath squircle
-    canvas.round_rect_alpha(x, y + 4, size, size, r, theme::rgb(0, 0, 0), 65);
-    // Glossy vertical gradient inside squircle (brighter top -> richer bottom, just like iOS icons)
+    canvas.round_rect_alpha(x, y + 5, size, size, r, theme::rgb(0, 0, 0), 60);
+    // Glossy vertical gradient inside squircle (brighter top -> richer bottom)
     let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 55);
     let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 38);
     canvas.round_rect_gradient(x, y, size, size, r, top_col, bot_col);
+    // Subtle Liquid Glass specular rim along top of squircle
+    if size > r * 2 {
+        canvas.fill_rect_alpha(x + r, y, size - r * 2, 1, theme::rgb(255, 255, 255), 145);
+    }
     let iscale = if size >= 50 { 2 } else { 1 };
     let g = 16 * iscale;
     icons::draw(canvas, cx - g / 2, y + (size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
@@ -1378,8 +1408,9 @@ fn collect_home_apps() -> ([([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_L
             "theme" | "dimmer" => Some("brightness"),
             "about" => Some("oslogo"),
             "mixer" | "piano" => Some("volume"),
-            "notes" => Some("search"),
-            "calc" | "switches" => Some("control"),
+            "notes" => Some("note"),
+            "calc" => Some("calc"),
+            "switches" => Some("control"),
             "sysmon" => Some("dashboard"),
             "power" => Some("power"),
             "language" => Some("globe"),

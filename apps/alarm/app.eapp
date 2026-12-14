@@ -1,15 +1,20 @@
 STATE|armed=0
 STATE|rings=0
 ICON|bell
-H|Alarm & Clock|Wall Clock & Chime Alerts
-COL|8|1|0
-STAT|Clock|{clock}|Zone|{tz} ({24h})
-TOG|Alarm Armed|armed
-CARD|Chime Counter|Triggered {rings} times|0
-ROW|8|0|36
+H|Alarm|{clock}
+COL|10|1|0
+COL|4|0|84|0|14|card|18|
+TEXT|{tz} ({24h})|1|muted|center|0|0
+TEXT|{clock}|2|accent|center|1|0
+END
+TOG|Daily Alarm Armed|armed
+ROW|8|0|44|0|10|card|14|
+TEXT|Chime Count|1|||1|0
+TEXT|{rings} rings|1|muted|right|0|120
+END
+ROW|8|0|42
 BTN|Test Chime|ev1|primary|1
 BTN|Reset|ev2|secondary|1
-BTN|Home|home|secondary|1
 END
 END
 ON|ev1|beep:880:180;set rings=rings+1;toast:Alarm chimed

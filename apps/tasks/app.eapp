@@ -1,12 +1,19 @@
-ICON|dashboard
-H|Task Monitor|Scheduler & Kernel Services
+ICON|tasks
+SCR|tasks|Activity Monitor|
 COL|8|1|0
-STAT|Tasks / Heap|{tasks} ({heap_pct})|Services / Up|{services} ({uptime}s)
+ROW|8|0|42|0|10|card|14|nav:services
+TEXT|Active Tasks: {tasks}|1|accent||1|0
+TEXT|OS Services >|1|muted|right|0|130
+END
 L|tasks||1
+ROW|8|0|40
+BTN|Spawn Worker|sys:spawn|primary|1
+BTN|OS Services|nav:services|secondary|1
+END
+END
+ENDSCR
+SCR|services|OS Services|
+COL|8|1|0
 L|services||1
-ROW|8|0|36
-BTN|Spawn Task|sys:spawn|primary|1
-BTN|Reap Done|sys:reap|secondary|1
-BTN|Home|home|secondary|1
 END
-END
+ENDSCR

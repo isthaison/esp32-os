@@ -1,9 +1,14 @@
 ICON|bluetooth
-H|Bluetooth|EspApp
-STAT|BLE Radio|{ble_state}|Board|{board}
+H|Bluetooth|{ble_state}
+COL|8|1|0
+ROW|8|0|40|0|10|card|14|
+TEXT|BLE Radio: {ble_state}|1|accent||1|0
+TEXT|{board}|1|muted|right|0|140
+END
 L|ble_devices||1
-ROW|8|0|36
+ROW|8|0|40
 BTN|Scan BLE|ble:scan|primary|1
-BTN|Toggle On/Off|ble:toggle|secondary|1
-BTN|Discoverable|ble:adv|secondary|1
+BTN|On / Off|ble:toggle|secondary|1
+BTN|Advertise|ble:adv|secondary|1
+END
 END

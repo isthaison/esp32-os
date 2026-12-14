@@ -1,15 +1,13 @@
 STATE|relayA=0
 STATE|relayB=0
 ICON|control
-H|Switches|IoT Relay & State Panel
-COL|8|1|0
-STAT|Relay A|{relayA}|Relay B|{relayB}
+H|Smart Home|Relays
+COL|10|1|0
 TOG|Living Room Light (Relay A)|relayA
 TOG|Desk Fan (Relay B)|relayB
-ROW|8|0|36
+ROW|8|0|42
 BTN|All On|ev1|primary|1
 BTN|All Off|ev2|secondary|1
-BTN|Home|home|secondary|1
 END
 END
 ON|ev1|set relayA=1;set relayB=1;toast:All relays ON

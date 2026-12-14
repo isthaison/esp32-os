@@ -240,8 +240,8 @@ pub const SYSTEM_APPS: &[SystemAppMeta] = &[
     SystemAppMeta { id: "wifi",      title: "Wi-Fi",     icon: "wifi",      color: 0x043F, show_on_home: true,  code: include_bytes!("../../apps/wifi/app.eapp") },
     SystemAppMeta { id: "bluetooth", title: "Bluetooth", icon: "bluetooth", color: 0x03DF, show_on_home: true,  code: include_bytes!("../../apps/bluetooth/app.eapp") },
     SystemAppMeta { id: "store",     title: "App Store", icon: "oslogo",    color: 0x0C3F, show_on_home: true,  code: include_bytes!("../../apps/store/app.eapp") },
-    SystemAppMeta { id: "files",     title: "Files",     icon: "search",    color: 0x25DF, show_on_home: true,  code: include_bytes!("../../apps/files/app.eapp") },
-    SystemAppMeta { id: "settings",  title: "Settings",  icon: "control",   color: 0x632C, show_on_home: true,  code: include_bytes!("../../apps/settings/app.eapp") },
+    SystemAppMeta { id: "files",     title: "Files",     icon: "folder",    color: 0x25DF, show_on_home: true,  code: include_bytes!("../../apps/files/app.eapp") },
+    SystemAppMeta { id: "settings",  title: "Settings",  icon: "gear",      color: 0x632C, show_on_home: true,  code: include_bytes!("../../apps/settings/app.eapp") },
     SystemAppMeta { id: "camera",    title: "Camera",    icon: "camera",    color: 0x4228, show_on_home: true,  code: include_bytes!("../../apps/camera/app.eapp") },
     SystemAppMeta { id: "control",   title: "Control",   icon: "brightness",color: 0xFBE0, show_on_home: true,  code: include_bytes!("../../apps/control/app.eapp") },
 ];

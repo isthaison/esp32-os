@@ -3,23 +3,23 @@ STATE|vol=70
 ICON|brightness
 H|Control Center|{wifi_ssid}
 COL|10|1|0
-ROW|10|0|64
-COL|4|1|0|0|12|#007AFF|18|sys:app:wifi
-TEXT|Wi-Fi|1|white||0|0
+ROW|10|0|74
+COL|4|1|0|0|12|#007AFF|20|sys:app:wifi
+TEXT|Wi-Fi|2|white||0|0
 TEXT|{wifi_ssid}|1|white||0|0
 END
-COL|4|1|0|0|12|#5856D6|18|ble:toggle
-TEXT|Bluetooth|1|white||0|0
+COL|4|1|0|0|12|#5856D6|20|ble:toggle
+TEXT|Bluetooth|2|white||0|0
 TEXT|{ble_state}|1|white||0|0
 END
 END
-ROW|10|0|64
-COL|4|1|0|0|12|#FF9500|18|display:theme
-TEXT|Appearance|1|white||0|0
+ROW|10|0|74
+COL|4|1|0|0|12|#FF9500|20|display:theme
+TEXT|Appearance|2|white||0|0
 TEXT|{theme}|1|white||0|0
 END
-COL|4|1|0|0|12|#AF52DE|18|display:accent
-TEXT|Accent Color|1|white||0|0
+COL|4|1|0|0|12|#AF52DE|20|display:accent
+TEXT|Accent Color|2|white||0|0
 TEXT|{battery}|1|white||0|0
 END
 END

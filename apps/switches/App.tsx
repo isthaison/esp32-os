@@ -1,13 +1,12 @@
 import {
   useState,
   SafeAreaView,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
   Switch,
-  StatRow,
   StyleSheet,
-  NativeModules,
   Alert,
 } from "@esp32-os/react-native";
 
@@ -16,12 +15,11 @@ export default function SwitchesApp() {
   const [relayB, setRelayB] = useState(0);
 
   return (
-    <SafeAreaView title="Switches" subtitle="IoT Relay & State Panel" icon="control">
-      <View style={styles.container}>
-        <StatRow label1="Relay A" value1="{relayA}" label2="Relay B" value2="{relayB}" />
+    <SafeAreaView title="Smart Home" subtitle="Relays" icon="control">
+      <ScrollView style={styles.col}>
         <Switch label="Living Room Light (Relay A)" state="relayA" value={relayA} />
         <Switch label="Desk Fan (Relay B)" state="relayB" value={relayB} />
-        <View style={styles.row}>
+        <View style={styles.actions}>
           <TouchableOpacity
             variant="primary"
             onPress={() => {
@@ -42,16 +40,13 @@ export default function SwitchesApp() {
           >
             <Text>All Off</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
-          </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  col: { flex: 1, gap: 10 },
+  actions: { flexDirection: "row", gap: 8, height: 42 },
 });

@@ -1,34 +1,51 @@
 import {
   SafeAreaView,
+  ScrollView,
   View,
   Text,
-  TouchableOpacity,
-  StatRow,
   StyleSheet,
-  NativeModules,
 } from "@esp32-os/react-native";
 
-export default function SysMonApp() {
+export default function SysmonApp() {
   return (
-    <SafeAreaView title="SysMon" subtitle="Live Hardware & Storage Telemetry" icon="dashboard">
-      <View style={styles.container}>
-        <StatRow label1="Board" value1="{board}" label2="Uptime" value2="{uptime}s" />
-        <StatRow label1="Heap" value1="{heap}" label2="Wi-Fi IP" value2="{wifi}" />
-        <StatRow label1="Flash /home" value1="{fs_files}" label2="Free Flash" value2="{fs_free}" />
+    <SafeAreaView title="System Monitor" subtitle="{board}" icon="dashboard">
+      <ScrollView style={styles.list}>
         <View style={styles.row}>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.openWifi()}>
-            <Text>Wi-Fi</Text>
-          </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
-          </TouchableOpacity>
+          <Text style={styles.lbl}>Board</Text>
+          <Text style={styles.val}>{board}</Text>
         </View>
-      </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>Kernel Heap</Text>
+          <Text style={styles.val}>{heap}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>Active Tasks</Text>
+          <Text style={styles.val}>{tasks}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>Wi-Fi Network</Text>
+          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>Internal Flash</Text>
+          <Text style={styles.val}>{int_storage}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>External SD</Text>
+          <Text style={styles.val}>{sd_storage}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.lbl}>Uptime</Text>
+          <Text style={styles.val}>{uptime}s</Text>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  list: { flex: 1, gap: 6 },
+  row: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  lbl: { flex: 1 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
 });

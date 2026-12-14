@@ -1,13 +1,15 @@
 STATE|sessions=0
 ICON|bell
-H|Pomodoro|Focus Session Tracker
-COL|8|1|0
-CARD|Focus Progress|Completed sessions: {sessions} / 8|0
-BAR|Daily Target (8)|sessions|8
-ROW|8|0|36
-BTN|+1 Focus|ev1|primary|1
+H|Focus|Pomodoro
+COL|10|1|0
+COL|4|0|88|0|14|card|18|
+TEXT|Completed Focus Sessions|1|muted|center|0|0
+TEXT|{sessions} / 8|2|accent|center|1|0
+END
+BAR|Daily Goal|sessions|8
+ROW|8|0|42
+BTN|+1 Focus Session|ev1|primary|1
 BTN|Reset|ev2|secondary|1
-BTN|Home|home|secondary|1
 END
 END
 ON|ev1|set sessions=sessions+1;beep:880:140;toast:Session complete!

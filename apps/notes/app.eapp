@@ -1,12 +1,14 @@
 STATE|note="Hello ESP32-OS!"
-ICON|search
-H|Notes|Persistent Flash /home/note.txt
-COL|8|1|0
-INP|Quick Note|note|Tap & type via kbd/BLE...
-CARD|Preview|{note}|0
-ROW|8|0|36
-BTN|Save Flash|fs:save:note.txt:note|primary|1
-BTN|Load Flash|fs:load:note.txt:note|secondary|1
-BTN|Home|home|secondary|1
+ICON|note
+H|Notes|/home/note.txt
+COL|10|1|0
+COL|6|0|92|0|14|card|18|
+TEXT|Quick Note|1|orange||0|0
+TEXT|{note}|1|||1|0
+END
+INP|Edit Note|note|Tap to type via keyboard...
+ROW|8|0|42
+BTN|Save to Flash|fs:save:note.txt:note|primary|1
+BTN|Load Saved|fs:load:note.txt:note|secondary|1
 END
 END

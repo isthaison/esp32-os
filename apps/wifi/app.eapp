@@ -1,13 +1,18 @@
 STATE|ssid=""
 STATE|pass=""
 ICON|wifi
-H|Wi-Fi|EspApp
-STAT|Status|{wifi_state}|IP|{wifi}
+H|Wi-Fi|{wifi_state}
+COL|8|1|0
+ROW|8|0|40|0|10|card|14|
+TEXT|{wifi_state}|1|accent||0|110
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|1|0
+END
 L|wifi_aps|ssid|1
-INP|SSID|ssid|Tap AP above or type SSID
+INP|Network SSID|ssid|Tap a network above or type SSID
 INP|Password|pass|Enter Wi-Fi password
-ROW|8|0|36
-BTN|Scan APs|net:scan|primary|1
+ROW|8|0|40
+BTN|Scan|net:scan|primary|1
 BTN|Connect|net:connect:ssid:pass|primary|1
 BTN|Disconnect|net:disconnect|danger|1
+END
 END

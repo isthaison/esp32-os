@@ -135,14 +135,19 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
     let wifi_connected = false;
 
-    let wifi_col = if wifi_connected {
+    let white = theme::rgb(255, 255, 255);
+    let wifi_col = if on_home {
+        if wifi_connected || frame.wifi_enabled { white } else { theme::rgb(200, 215, 240) }
+    } else if wifi_connected {
         theme::GREEN
     } else if frame.wifi_enabled {
         theme::accent()
     } else {
         theme::text_faint()
     };
-    let bt_col = if frame.ble_enabled {
+    let bt_col = if on_home {
+        if frame.ble_enabled { white } else { theme::rgb(200, 215, 240) }
+    } else if frame.ble_enabled {
         theme::BLUE
     } else {
         theme::text_faint()
@@ -158,18 +163,23 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     } else {
         theme::RED
     };
+    let bat_chrome = if on_home { white } else { bat_col };
 
     // Draw battery icon (body + positive nub + proportional fill)
     let bat_w = 24;
     let bat_h = 12;
     let bat_x = width - MARGIN - bat_w - 2;
     let bat_y = (bar_h - bat_h) / 2;
-    canvas.round_rect(bat_x, bat_y, bat_w, bat_h, 3, theme::surface_hi());
-    canvas.round_rect_stroke(bat_x, bat_y, bat_w, bat_h, 3, bat_col);
-    canvas.fill_rect(bat_x + bat_w, bat_y + 3, 2, bat_h - 6, bat_col);
+    if on_home {
+        canvas.round_rect_alpha(bat_x, bat_y, bat_w, bat_h, 3, white, 50);
+    } else {
+        canvas.round_rect(bat_x, bat_y, bat_w, bat_h, 3, theme::surface_hi());
+    }
+    canvas.round_rect_stroke(bat_x, bat_y, bat_w, bat_h, 3, bat_chrome);
+    canvas.fill_rect(bat_x + bat_w, bat_y + 3, 2, bat_h - 6, bat_chrome);
     let fill_max = bat_w - 4;
     let fill_w = ((fill_max * pst.battery_pct.min(100) as i32) / 100).max(2);
-    canvas.fill_rect(bat_x + 2, bat_y + 2, fill_w, bat_h - 4, bat_col);
+    canvas.fill_rect(bat_x + 2, bat_y + 2, fill_w, bat_h - 4, if on_home && pst.battery_pct >= 20 { white } else { bat_col });
 
     // Show % text to the left of battery icon
     let mut pct_txt = FmtBuf::<8>::new();
@@ -179,7 +189,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
         let _ = write!(pct_txt, "{}%", pst.battery_pct);
     }
     let pct_x = bat_x - 4;
-    canvas.text_right(pct_x, (bar_h - 8) / 2, pct_txt.as_str(), 1, bat_col);
+    canvas.text_right(pct_x, (bar_h - 8) / 2, pct_txt.as_str(), 1, bat_chrome);
 
     let pct_w = Canvas::text_width(pct_txt.as_str(), 1);
     let ico_y = (bar_h - 16) / 2;

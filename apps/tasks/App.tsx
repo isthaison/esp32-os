@@ -1,38 +1,49 @@
 import {
-  SafeAreaView,
+  Navigator,
+  Screen,
   View,
   Text,
-  Pressable,
-  StatRow,
+  TouchableOpacity,
   List,
   StyleSheet,
   NativeModules,
+  navigation,
 } from "@esp32-os/react-native";
 
-export default function TaskMonitorApp() {
+export default function TasksApp() {
   return (
-    <SafeAreaView title="Task Monitor" subtitle="Scheduler & Kernel Services" icon="dashboard">
-      <View style={styles.container}>
-        <StatRow label1="Tasks / Heap" value1="{tasks} ({heap_pct})" label2="Services / Up" value2="{services} ({uptime}s)" />
-        <List source="tasks" flex={1} />
-        <List source="services" flex={1} />
-        <View style={styles.row}>
-          <Pressable variant="primary" onPress={() => NativeModules.Sys.spawnCounter()}>
-            <Text>Spawn Task</Text>
-          </Pressable>
-          <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}>
-            <Text>Reap Done</Text>
-          </Pressable>
-          <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}>
-            <Text>Home</Text>
-          </Pressable>
+    <Navigator initial="tasks" icon="tasks">
+      <Screen name="tasks" title="Activity Monitor">
+        <View style={styles.col}>
+          <TouchableOpacity style={styles.banner} onPress={() => navigation.navigate("services")}>
+            <Text style={styles.lbl}>Active Tasks: {tasks}</Text>
+            <Text style={styles.val}>OS Services &gt;</Text>
+          </TouchableOpacity>
+          <List source="tasks" flex={1} />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Sys.spawnCounter()}>
+              <Text>Spawn Worker</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("services")}>
+              <Text>OS Services</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-    </SafeAreaView>
+      </Screen>
+
+      <Screen name="services" title="OS Services">
+        <View style={styles.col}>
+          <List source="services" flex={1} />
+        </View>
+      </Screen>
+    </Navigator>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, flexDirection: "column", gap: 8 },
-  row: { flexDirection: "row", gap: 8, height: 36 },
+  col: { flex: 1, gap: 8 },
+  banner: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  lbl: { color: "accent", flex: 1 },
+  val: { color: "muted", textAlign: "right", width: 130 },
+  actions: { flexDirection: "row", gap: 8, height: 40 },
 });

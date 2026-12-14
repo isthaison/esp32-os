@@ -364,7 +364,15 @@ impl McpServerState {
                         .as_deref()
                         .map(|p| format!("--port {p}"))
                         .unwrap_or_default();
-                    let elf = format!("target/{target}/{profile_dir}/esp32-os");
+                    let target_dir = resolve_cargo_target_dir(&self.repo_root);
+                    let elf = format!("{target_dir}/{target}/{profile_dir}/esp32-os");
+                    let extra_flash = if chip == "esp32p4" {
+                        format!(
+                            "--min-chip-rev 0.1 --bootloader {target_dir}/p4-bootloader.bin --partition-table partitions/p4-16m.csv"
+                        )
+                    } else {
+                        String::new()
+                    };
                     let build_step = if skip_build {
                         String::new()
                     } else if chip == "esp32p4" {
@@ -377,7 +385,7 @@ impl McpServerState {
                         )
                     };
                     let script = format!(
-                        "{build_step}espflash flash --chip {chip} {port_arg} --baud 460800 --non-interactive {elf}"
+                        "{build_step}espflash flash --chip {chip} {port_arg} --baud 460800 --non-interactive {extra_flash} {elf}"
                     );
                     Command::new("bash")
                         .args(["-lc", &script])
@@ -624,6 +632,24 @@ fn write_json_resp(stream: &mut TcpStream, code: u16, reason: &str, body: &str) 
     );
     let _ = stream.write_all(resp.as_bytes());
     let _ = stream.flush();
+}
+
+#[cfg(not(windows))]
+fn resolve_cargo_target_dir(repo_root: &std::path::Path) -> String {
+    if let Ok(cfg) = std::fs::read_to_string(repo_root.join(".cargo").join("config.toml")) {
+        for line in cfg.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("target-dir") {
+                if let Some((_, val)) = rest.split_once('=') {
+                    let clean = val.trim().trim_matches('"').trim_matches('\'');
+                    if !clean.is_empty() {
+                        return clean.to_string();
+                    }
+                }
+            }
+        }
+    }
+    "target".to_string()
 }
 
 pub fn run_stdio_server(state: McpServerState) {

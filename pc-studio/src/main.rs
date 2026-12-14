@@ -1,5 +1,6 @@
 mod mcp;
 mod serial_bridge;
+mod store_server;
 
 use std::collections::BTreeSet;
 use std::io::Read;
@@ -16,6 +17,7 @@ use serial_bridge::{DecodedFrame, PortEntry, SerialBridge};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
+    AppStore,
     BuildFlash,
     SerialShell,
     McpServer,
@@ -47,6 +49,9 @@ struct StudioApp {
     repo_root: PathBuf,
     bridge: SerialBridge,
     mcp_state: mcp::McpServerState,
+    store_state: store_server::StoreServerState,
+    store_catalog: Vec<store_server::StoreAppItem>,
+    store_filter: String,
     ports: Vec<PortEntry>,
     selected_port: String,
     last_port_scan: Instant,
@@ -90,20 +95,36 @@ impl StudioApp {
             .map(|p| p.port.clone())
             .unwrap_or_else(|| "COM4".into());
 
-        // Start embedded Rust HTTP MCP Server automatically on launch.
+        // Start embedded Rust HTTP MCP Server (:8765) and App Store HTTP Server (:8088) automatically on launch.
         mcp::spawn_http_server(mcp_state.clone(), mcp::DEFAULT_MCP_PORT);
+        let store_state = store_server::StoreServerState::new(
+            repo_root.join("apps"),
+            store_server::DEFAULT_STORE_PORT,
+            logs.clone(),
+        );
+        store_server::spawn_store_server(store_state.clone());
+        let store_catalog = store_state.load_catalog();
+
+        let default_board = if cfg!(windows) {
+            "s3-lcd-ev-v1-5"
+        } else {
+            "p4-function-ev"
+        };
 
         let mut app = Self {
             repo_root,
             bridge,
             mcp_state,
+            store_state,
+            store_catalog,
+            store_filter: String::new(),
             ports,
             selected_port,
             last_port_scan: Instant::now() - Duration::from_secs(3),
             connecting_ports: Arc::new(Mutex::new(BTreeSet::new())),
             profile_sync_key: None,
-            tab: Tab::BuildFlash,
-            board: "s3-lcd-ev-v1-5".into(),
+            tab: Tab::AppStore,
+            board: default_board.into(),
             baud_rate: "921600".into(),
             release_build: false,
             auto_refresh: true,
@@ -781,13 +802,28 @@ impl eframe::App for StudioApp {
                                 "Active: {port} ({mode}) | {} board(s)",
                                 boards.len()
                             ))
-                            .color(Color32::from_rgb(52, 211, 153)),
+                            .color(Color32::from_rgb(48, 209, 88)),
                         );
                     } else {
                         ui.label(
-                            RichText::new("Disconnected").color(Color32::from_rgb(251, 191, 36)),
+                            RichText::new("Disconnected").color(Color32::from_rgb(255, 159, 10)),
                         );
                     }
+                    ui.separator();
+                    let store_ok = self.store_state.running.load(Ordering::Relaxed);
+                    let store_lbl = format!(
+                        "Store {}:{} ({} apps)",
+                        self.store_state.lan_ip,
+                        self.store_state.port,
+                        self.store_catalog.len()
+                    );
+                    ui.label(
+                        RichText::new(store_lbl).color(if store_ok {
+                            Color32::from_rgb(10, 132, 255)
+                        } else {
+                            Color32::from_rgb(255, 69, 58)
+                        }),
+                    );
                 });
             });
 
@@ -931,20 +967,19 @@ impl eframe::App for StudioApp {
 
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    for (lbl, scr) in [
-                        ("Home", "apps"),
-                        ("Store", "store"),
-                        ("System", "dashboard"),
-                        ("Settings", "settings"),
-                        ("Wi-Fi", "wifi"),
-                        ("Bluetooth", "bluetooth"),
-                        ("Audio", "control"),
-                        ("Tasks", "tasks"),
-                        ("Switcher", "switcher"),
-                        ("BT", "bluetooth"),
+                    for (lbl, cmd) in [
+                        ("Home", "svc call sys app:launcher"),
+                        ("Switcher", "svc call sys app:switcher"),
+                        ("Wi-Fi", "svc call net wifi"),
+                        ("Bluetooth", "svc call net ble"),
+                        ("App Store", "svc call net store"),
+                        ("Files", "svc call sys app:files"),
+                        ("Control", "svc call sys app:control"),
+                        ("Camera", "svc call sys app:camera"),
+                        ("Settings", "svc call sys settings"),
                     ] {
                         if ui.button(lbl).clicked() {
-                            self.send_remote_async(format!("SCREEN {scr}"));
+                            self.send_shell_async(cmd.to_string());
                         }
                     }
                 });
@@ -953,13 +988,114 @@ impl eframe::App for StudioApp {
         // Right panel: Tabs + Output Log
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.tab, Tab::AppStore, "App Store (:8088)");
                 ui.selectable_value(&mut self.tab, Tab::BuildFlash, "Build & Flash");
                 ui.selectable_value(&mut self.tab, Tab::SerialShell, "Serial Shell");
-                ui.selectable_value(&mut self.tab, Tab::McpServer, "MCP Server");
+                ui.selectable_value(&mut self.tab, Tab::McpServer, "MCP Server (:8765)");
             });
             ui.separator();
 
             match self.tab {
+                Tab::AppStore => {
+                    ui.horizontal_wrapped(|ui| {
+                        let reqs = self.store_state.request_count.load(Ordering::Relaxed);
+                        ui.label(
+                            RichText::new(format!(
+                                "HTTP Store: http://{}:{}  |  {} apps  |  {} requests",
+                                self.store_state.lan_ip,
+                                self.store_state.port,
+                                self.store_catalog.len(),
+                                reqs
+                            ))
+                            .strong()
+                            .color(Color32::from_rgb(10, 132, 255)),
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Sync Repo to Board").clicked() {
+                            let ip = self.store_state.lan_ip.clone();
+                            let port = self.store_state.port;
+                            self.send_shell_async(format!("pkg repo {ip} {port} /"));
+                            self.send_shell_async("pkg update".into());
+                        }
+                        if ui.button("Rebuild All RN Apps").clicked() {
+                            let repo = self.repo_root.clone();
+                            let logs = self.logs.clone();
+                            std::thread::spawn(move || {
+                                let py = if cfg!(windows) { "python" } else { "python3" };
+                                let out = Command::new(py)
+                                    .args(["tools/esp32_app_sdk.py", "build", "all"])
+                                    .current_dir(&repo)
+                                    .output();
+                                if let Ok(mut g) = logs.lock() {
+                                    match out {
+                                        Ok(o) => g.push(format!(
+                                            "[SDK] build all (exit={:?}): {}",
+                                            o.status.code(),
+                                            String::from_utf8_lossy(&o.stdout).lines().count()
+                                        )),
+                                        Err(e) => g.push(format!("[SDK] build error: {e}")),
+                                    }
+                                }
+                            });
+                        }
+                        if ui.button("Reload Catalog").clicked() {
+                            self.store_catalog = self.store_state.load_catalog();
+                        }
+                        ui.label("Filter:");
+                        ui.text_edit_singleline(&mut self.store_filter);
+                    });
+                    ui.separator();
+                    let filter_lc = self.store_filter.to_lowercase();
+                    let catalog = self.store_catalog.clone();
+                    egui::ScrollArea::vertical()
+                        .id_salt("store_catalog_scroll")
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            for app in &catalog {
+                                if !filter_lc.is_empty()
+                                    && !app.id.to_lowercase().contains(&filter_lc)
+                                    && !app.title.to_lowercase().contains(&filter_lc)
+                                {
+                                    continue;
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(&app.title).strong());
+                                    ui.label(
+                                        RichText::new(format!("[{}]", app.category))
+                                            .small()
+                                            .color(Color32::from_rgb(142, 142, 147)),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("Open").clicked() {
+                                                self.send_shell_async(format!(
+                                                    "svc call sys app:{}",
+                                                    app.id
+                                                ));
+                                            }
+                                            if ui.small_button("Install").clicked() {
+                                                self.send_shell_async(format!(
+                                                    "pkg install {}",
+                                                    app.id
+                                                ));
+                                            }
+                                        },
+                                    );
+                                });
+                                if !app.description.is_empty() {
+                                    ui.label(
+                                        RichText::new(&app.description)
+                                            .small()
+                                            .color(Color32::from_rgb(156, 163, 175)),
+                                    );
+                                }
+                                ui.separator();
+                            }
+                        });
+                }
                 Tab::BuildFlash => {
                     ui.horizontal(|ui| {
                         ui.label("Board:");

@@ -157,7 +157,15 @@ impl OsService for GpioService {
             let Some(pin) = resolve_gpio(pin_arg) else {
                 return Some("Select an expansion pin");
             };
-            let duty = duty_arg.trim().parse::<u8>().unwrap_or(50).min(100);
+            let d_trimmed = duty_arg.trim();
+            let duty = if let Ok(v) = d_trimmed.parse::<i32>() {
+                v
+            } else if let Some(v) = app_vm::get_var(d_trimmed) {
+                v
+            } else {
+                50
+            }
+            .clamp(0, 100) as u8;
             return match gpio_ports::set_pwm(pin, duty) {
                 Ok(_) => Some("PWM 1kHz updated"),
                 Err(e) => Some(e),

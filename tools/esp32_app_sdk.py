@@ -175,6 +175,14 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
                     errors.append(f"{app_name}:app.eapp:{lineno}: unknown Switch action '{parts[3]}'")
                 else:
                     check_nav_target(lineno, parts[3])
+        elif op == "SLD":
+            if len(parts) < 5 or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: SLD requires SLD|label|state_key|min|max|[on_change]")
+            elif len(parts) >= 6 and parts[5]:
+                if not _is_valid_action(parts[5], defined_events):
+                    errors.append(f"{app_name}:app.eapp:{lineno}: unknown Slider action '{parts[5]}'")
+                else:
+                    check_nav_target(lineno, parts[5])
         elif op == "STATE":
             if len(parts) < 2 or "=" not in parts[1]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: STATE requires STATE|key=val")
@@ -907,7 +915,7 @@ def _compile_js_stmt(
         op = "adc" if m.group(1) == "readAnalog" else m.group(1)
         arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"gpio:{op}:{arg}"
-    m = re.match(r'^NativeModules\.Gpio\.setPwm\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*,\s*(\d+)\s*\)$', s)
+    m = re.match(r'^NativeModules\.Gpio\.setPwm\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*,\s*([a-zA-Z0-9_]+)\s*\)$', s)
     if m:
         arg = m.group(1) if m.group(1) is not None else m.group(2)
         return f"gpio:pwm:{arg}:{m.group(3)}"
@@ -3064,8 +3072,13 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         elif tag in ("Progress", "ProgressBar"):
             out_lines.append(f"BAR|{p.get('label', 'Progress')}|{p.get('state', '0')}|{p.get('max', '100')}")
         elif tag == "Slider":
+            raw_ovc = p.get("onValueChange", "").strip()
+            if raw_ovc and ("=>" in raw_ovc or "(" in raw_ovc or raw_ovc in named_handlers):
+                ovc = compile_on_press(raw_ovc, p.get("state"))
+            else:
+                ovc = raw_ovc
             out_lines.append(
-                f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{p.get('onValueChange', '')}"
+                f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{ovc}"
             )
         elif tag == "TextInput":
             out_lines.append(
@@ -3164,6 +3177,7 @@ export default function TestApp() {
         <RecentList />
         <Dock apps="wifi,store,files,settings" />
         <Slider label="Level" state="n" min={0} max={20} onValueChange="display:bright" />
+        <Slider label="PWM" state="n" min={0} max={100} onValueChange={(v) => NativeModules.Gpio.setPwm("msg", v)} />
         <View style={[styles.row, styles.tall]}>
           <Pressable variant="primary" onPress={handleBump}><Text>Bump</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}><Text>Home</Text></Pressable>
@@ -3217,6 +3231,7 @@ const styles = StyleSheet.create({
         "G|recent|1",
         "DOCK|wifi,store,files,settings",
         "SLD|Level|n|0|20|display:bright",
+        "SLD|PWM|n|0|100|gpio:pwm:msg:n",
         "ROW|8|0|42",
         "BTN|Bump|ev1|primary|1",
         "BTN|Home|home|secondary|1",

@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   List,
   ProgressBar,
+  Slider,
   StyleSheet,
   NativeModules,
   navigation,
@@ -25,6 +26,7 @@ export default function HwLabApp() {
   const [pin, setPin] = useState("Tap a pin");
   const [dev, setDev] = useState("Tap Scan");
   const [poll, setPoll] = useState(0);
+  const [duty, setDuty] = useState(50);
 
   useInterval(() => {
     if (poll === 1) {
@@ -45,6 +47,7 @@ export default function HwLabApp() {
           </View>
           <ProgressBar label="Signal: {gpio_reading}" state="gpio_adc_pct" max={100} />
           <List source="gpio_pins" onSelect="pin" flex={1} />
+          <Slider label="PWM 1kHz Duty %" state="duty" min={0} max={100} onValueChange={(v) => NativeModules.Gpio.setPwm("pin", v)} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Gpio.readAnalog("pin")}>
               <Text>ADC Read</Text>
@@ -63,7 +66,13 @@ export default function HwLabApp() {
             </TouchableOpacity>
           </View>
           <View style={styles.actions}>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.setPwm("pin", 50)}>
+            <TouchableOpacity
+              variant="secondary"
+              onPress={() => {
+                setDuty(50);
+                NativeModules.Gpio.setPwm("pin", 50);
+              }}
+            >
               <Text>PWM 50%</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("i2c")}>

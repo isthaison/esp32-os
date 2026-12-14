@@ -1,6 +1,7 @@
 STATE|pin="Tap a pin"
 STATE|dev="Tap Scan"
 STATE|poll=0
+STATE|duty=50
 ICON|control
 SCR|gpio|HW Lab · GPIO|
 COL|8|1|0
@@ -10,6 +11,7 @@ TEXT|{pin}|1|muted|right|0|150
 END
 BAR|Signal: {gpio_reading}|gpio_adc_pct|100
 L|gpio_pins|pin|1
+SLD|PWM 1kHz Duty %|duty|0|100|gpio:pwm:pin:duty
 ROW|6|0|40
 BTN|ADC Read|gpio:adc:pin|primary|1
 BTN|Digital In|gpio:read:pin|secondary|1
@@ -17,7 +19,7 @@ BTN|Toggle Out|gpio:toggle:pin|secondary|1
 BTN|{poll==1?Stop ADC:Auto ADC}|ev1|secondary|1
 END
 ROW|6|0|40
-BTN|PWM 50%|gpio:pwm:pin:50|secondary|1
+BTN|PWM 50%|ev2|secondary|1
 BTN|I2C0 ({i2c_count})|nav:i2c|secondary|1
 BTN|LED|nav:led|secondary|1
 BTN|All Low|gpio:all_off|danger|1
@@ -65,3 +67,4 @@ END
 ENDSCR
 TIMER|1000|if poll==1 then gpio:adc:pin;if poll==2 then gpio:read:pin
 ON|ev1|set poll=(poll==1?0:1)
+ON|ev2|set duty=50;gpio:pwm:pin:50

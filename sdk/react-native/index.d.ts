@@ -323,7 +323,7 @@ export declare function Slider(props: {
   state: string;
   min?: number;
   max?: number;
-  onValueChange?: string;
+  onValueChange?: string | ((v: number) => void);
 }): any;
 
 export declare function TextInput(props: {

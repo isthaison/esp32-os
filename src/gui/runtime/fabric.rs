@@ -861,6 +861,56 @@ pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i
     .unwrap_or(false)
 }
 
+fn has_event_handler(script: &str, event: &str) -> bool {
+    if event.is_empty() {
+        return false;
+    }
+    for line in script.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("ON|") {
+            if let Some((name, _)) = rest.split_once('|') {
+                if name == event {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn apply_slider_change(
+    script: &str,
+    state_key: &str,
+    on_change: &str,
+    val: u32,
+    interactive_toast: bool,
+) {
+    app_vm::set_var(state_key, val as i32);
+    if !on_change.is_empty() {
+        if has_event_handler(script, on_change) {
+            dispatch_event(script, on_change);
+            return;
+        }
+        if !interactive_toast && on_change == "display:bright" {
+            super::super::set_brightness_live(val as u8);
+        } else if on_change.matches(':').count() == 1 {
+            let mut cmd = FmtBuf::<48>::new();
+            let _ = write!(cmd, "{}:{}", on_change, val);
+            if let Some(Some(toast)) = services::dispatch(cmd.as_str()) {
+                if interactive_toast {
+                    show_toast(toast);
+                }
+            }
+        } else if let Some(Some(toast)) = services::dispatch(on_change) {
+            if interactive_toast {
+                show_toast(toast);
+            }
+        }
+    }
+    flush_dep_effects(script);
+    mark_dirty();
+}
+
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
 pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
     with_active_script(|fallback_title, script| {
@@ -889,17 +939,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
                         .or_else(|| app_vm::get_var(state_key))
                         .unwrap_or(-1);
                     if prev != val as i32 {
-                        app_vm::set_var(state_key, val as i32);
-                        if !on_change.is_empty() {
-                            if on_change == "display:bright" {
-                                super::super::set_brightness_live(val as u8);
-                            } else {
-                                let mut cmd = FmtBuf::<48>::new();
-                                let _ = write!(cmd, "{}:{}", on_change, val);
-                                let _ = services::dispatch(cmd.as_str());
-                            }
-                        }
-                        mark_dirty();
+                        apply_slider_change(script, state_key, on_change, val, false);
                         return (true, true);
                     }
                     return (true, false);
@@ -1592,15 +1632,7 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
             } => {
                 let track_rect = (rect.0, rect.1 + 14, rect.2, (rect.3 - 14).max(18));
                 let val = components::slider_value(x, track_rect, min_val, max_val);
-                app_vm::set_var(state_key, val as i32);
-                if !on_change.is_empty() {
-                    let mut cmd = FmtBuf::<48>::new();
-                    let _ = write!(cmd, "{}:{}", on_change, val);
-                    if let Some(Some(toast)) = services::dispatch(cmd.as_str()) {
-                        show_toast(toast);
-                    }
-                }
-                mark_dirty();
+                apply_slider_change(script, state_key, on_change, val, true);
                 return;
             }
             NodeKind::TextInput { state_key, .. } => {

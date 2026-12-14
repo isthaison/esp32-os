@@ -65,6 +65,9 @@ export declare const NativeModules: {
     remove(filename: string): void;
   };
   Net: {
+    scan(): void;
+    connect(ssidKey: string, passKey: string): void;
+    disconnect(): void;
     openWifi(): void;
     openBle(): void;
     openStore(): void;

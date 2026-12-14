@@ -1200,7 +1200,9 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             }
             #[cfg(feature = "drv-wifi-s3")]
             let count = crate::drivers::wifi_s3::aps().1;
-            #[cfg(not(feature = "drv-wifi-s3"))]
+            #[cfg(all(feature = "chip-esp32p4", not(feature = "drv-wifi-s3")))]
+            let count = crate::drivers::wifi::aps().1;
+            #[cfg(not(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")))]
             let count = 0usize;
             let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
             if metrics.max_scroll == 0 {

@@ -311,6 +311,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Net\.connect\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"net:connect:{m.group(1)}:{m.group(2)}"
     m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"sys:app:{m.group(1)}"
@@ -333,6 +336,8 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Locale.tzUp()": "locale:tz+",
         "NativeModules.Locale.tzDown()": "locale:tz-",
         "NativeModules.Locale.toggle24h()": "locale:24h",
+        "NativeModules.Net.scan()": "net:scan",
+        "NativeModules.Net.disconnect()": "net:disconnect",
         "NativeModules.Net.openWifi()": "net:wifi",
         "NativeModules.Net.openBle()": "net:ble",
         "NativeModules.Net.openStore()": "net:store",

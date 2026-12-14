@@ -170,6 +170,16 @@
       "color": "0x632C",
       "description": "React Native modular Settings hub launching OS & app modules",
       "entry": "settings/app.eapp"
+    },
+    {
+      "id": "wifi",
+      "title": "Wi-Fi",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0x0C3F",
+      "description": "React Native Wi-Fi scanner & station manager",
+      "entry": "wifi/app.eapp"
     }
   ]
 }

@@ -1,0 +1,19 @@
+STATE|ssid=""
+STATE|pass=""
+ICON|wifi
+H|Wi-Fi Manager|Scan & Connect via C6 / S3 Radio
+COL|8|1|0
+STAT|Status|{wifi_state}|IP Address|{wifi}
+CARD|Nearby Networks|{wifi_aps}|0
+INP|SSID|ssid|Network name (via kbd/BLE)
+INP|Password|pass|Wi-Fi password
+ROW|8|0|36
+BTN|Scan APs|net:scan|primary|1
+BTN|Connect|net:connect:ssid:pass|primary|1
+BTN|Disconnect|net:disconnect|danger|1
+END
+ROW|8|0|36
+BTN|Full AP List|net:wifi|secondary|1
+BTN|Home|home|secondary|1
+END
+END

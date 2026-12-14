@@ -104,6 +104,11 @@ impl ApEntry {
             rssi: 0,
         }
     }
+
+    pub fn ssid_str(&self) -> &str {
+        let len = (self.ssid_len as usize).min(self.ssid.len());
+        core::str::from_utf8(&self.ssid[..len]).unwrap_or("<non-utf8>")
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -446,7 +451,9 @@ fn rpc_call_locked(
                 let wire = (tag & 7) as u32;
                 match (field, wire) {
                     (1, 0) => resp_type = pb_read_varint(resp_proto, &mut pos).unwrap_or(0) as u32,
-                    (2, 0) => resp_msg_id = pb_read_varint(resp_proto, &mut pos).unwrap_or(0) as u32,
+                    (2, 0) => {
+                        resp_msg_id = pb_read_varint(resp_proto, &mut pos).unwrap_or(0) as u32
+                    }
                     (3, 0) => {
                         let _ = pb_read_varint(resp_proto, &mut pos);
                     }
@@ -466,9 +473,7 @@ fn rpc_call_locked(
                 handle_rpc_event(resp_msg_id, &resp_body);
                 continue;
             }
-            if resp_type == MSG_TYPE_RESP
-                && (resp_msg_id == expected_resp_id || resp_msg_id == 0)
-            {
+            if resp_type == MSG_TYPE_RESP && (resp_msg_id == expected_resp_id || resp_msg_id == 0) {
                 return Ok((resp_msg_id, resp_body));
             }
             crate::kprintln!(
@@ -494,7 +499,11 @@ pub fn enable_bluetooth() -> Result<(), &'static str> {
         let mut req = Vec::with_capacity(8);
         pb_write_u32(&mut req, 1, FEATURE_BLUETOOTH);
         pb_write_u32(&mut req, 2, cmd);
-        let (_id, body) = rpc_call(RPC_REQ_FEATURE_CONTROL, Some((RPC_REQ_FEATURE_CONTROL, &req)), 2000)?;
+        let (_id, body) = rpc_call(
+            RPC_REQ_FEATURE_CONTROL,
+            Some((RPC_REQ_FEATURE_CONTROL, &req)),
+            2000,
+        )?;
         let mut pos = 0usize;
         let mut resp_code = 0i32;
         while pos < body.len() {
@@ -543,7 +552,11 @@ pub fn get_fw_version() -> Result<FwVersion, &'static str> {
             }
         }
     }
-    Ok(FwVersion { major, minor, patch })
+    Ok(FwVersion {
+        major,
+        minor,
+        patch,
+    })
 }
 
 /// Read the Wi-Fi station MAC address from ESP32-C6.

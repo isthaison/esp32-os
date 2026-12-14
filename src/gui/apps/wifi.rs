@@ -385,15 +385,63 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 }
             }
         }
-        #[cfg(not(feature = "drv-wifi-s3"))]
+        #[cfg(all(feature = "chip-esp32p4", not(feature = "drv-wifi-s3")))]
         {
-            if !frame.wifi_scanned {
-                canvas.text(MARGIN + 16, msg_y, "Tap SCAN AP to search nearby networks.", 1, theme::text_dim());
-            } else if cfg!(feature = "chip-esp32p4") {
-                canvas.text(MARGIN + 16, msg_y, "Scan completed via C6 SDIO.", 1, theme::GREEN);
+            if crate::drivers::wifi::is_scanning() {
+                components::text(canvas, MARGIN + 16, msg_y, "Scanning...", TextProps::new(TextStyle::Accent));
             } else {
-                canvas.text(MARGIN + 16, msg_y, "No Wi-Fi driver linked for this board.", 1, theme::AMBER);
+                let (aps, count) = crate::drivers::wifi::aps();
+                if count == 0 {
+                    components::text(
+                        canvas,
+                        MARGIN + 16,
+                        msg_y,
+                        if frame.wifi_scanned { "No APs found" } else { "Tap SCAN AP" },
+                        TextProps::new(TextStyle::Muted),
+                    );
+                } else {
+                    let rect = list_rect(width, canvas.height());
+                    let max_ssid = ((layout.row_w - 158) / 6).max(10) as usize;
+                    let is_conn = crate::drivers::wifi::connect_status()
+                        == crate::drivers::wifi::ConnectStatus::Connected;
+                    let conn_info = crate::drivers::wifi::connection_info();
+                    components::scroll_list(
+                        canvas,
+                        rect,
+                        count,
+                        layout.row_h,
+                        layout.row_step - layout.row_h,
+                        frame.wifi_scroll,
+                        frame.press_pos,
+                        |canvas, row_rect, idx, pressed| {
+                            let ap = &aps[idx];
+                            let mut meta = FmtBuf::<24>::new();
+                            let active = is_conn
+                                && conn_info.is_some_and(|info| ap.bssid == info.bssid);
+                            if active {
+                                let _ = write!(meta, "{:4}dBm OK", ap.rssi);
+                            } else {
+                                let _ = write!(meta, "ch{:2} {:4}dBm", ap.channel, ap.rssi);
+                            }
+                            components::list_row(
+                                canvas,
+                                row_rect,
+                                truncate(ap.ssid_str(), max_ssid),
+                                meta.as_str(),
+                                if active { theme::GREEN } else { p.accent },
+                                pressed,
+                            );
+                            if active {
+                                icons::draw(canvas, row_rect.0 + row_rect.2 - 86, row_rect.1 + 3, Icon::Check, 1, theme::GREEN);
+                            }
+                        },
+                    );
+                }
             }
+        }
+        #[cfg(not(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")))]
+        {
+            canvas.text(MARGIN + 16, msg_y, "No Wi-Fi driver linked for this board.", 1, theme::AMBER);
         }
     }
 }
@@ -823,10 +871,18 @@ pub fn on_keyboard_event(ev: KeyboardEvent) {
                     show_toast("Invalid SSID/password");
                 }
             }
-            #[cfg(not(feature = "drv-wifi-s3"))]
+            #[cfg(all(feature = "chip-esp32p4", not(feature = "drv-wifi-s3")))]
+            {
+                crate::kernel::config::set_wifi_credentials(ssid, pass);
+                match crate::drivers::wifi::connect(ssid, pass) {
+                    Ok(()) => show_toast("Connected to Wi-Fi!"),
+                    Err(e) => show_toast(e),
+                }
+            }
+            #[cfg(not(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")))]
             {
                 let _ = (ssid, pass);
-                show_toast("No S3 Wi-Fi driver");
+                show_toast("No Wi-Fi driver linked");
             }
         }
     }

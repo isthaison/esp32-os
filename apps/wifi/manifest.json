@@ -1,0 +1,10 @@
+{
+  "id": "wifi",
+  "title": "Wi-Fi",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0x0C3F",
+  "description": "React Native Wi-Fi scanner & station manager",
+  "entry": "wifi/app.eapp"
+}

@@ -1,27 +1,21 @@
-STATE|armed=0
-STATE|rings=0
+STATE|tick=0
 ICON|bell
 H|Alarm|{clock}
 COL|10|1|0
-COL|4|0|84|0|14|card|18
-TEXT|{tz} ({h24})|1|muted|center
-TEXT|{clock}|2|accent|center|1
+COL|4|0|92|0|14|card|18
+TEXT|Daily Alarm ({alarm_state}) · Now {clock}|1|muted|center
+TEXT|{alarm_time}|2|accent|center|1
 END
-TOG|Daily Alarm Armed|armed
-ROW|8|0|44|0|10|card|14
-TEXT|Status|1|||1
-TEXT|{armed?Armed:Off}|1|muted|right|0|120
-END
-IF|armed
-ROW|8|0|44|0|10|card|14
-TEXT|Chime Count|1|||1
-TEXT|{rings} rings|1|muted|right|0|120
-END
-ENDIF
 ROW|8|0|42
-BTN|Test Chime|ev1|primary|1
-BTN|Reset|ev2|secondary|1
+BTN|-1h|locale:alarm_h-|secondary|1
+BTN|+1h|locale:alarm_h+|secondary|1
+BTN|-5m|locale:alarm_m-|secondary|1
+BTN|+5m|locale:alarm_m+|secondary|1
+END
+ROW|8|0|42
+BTN|Arm / Disarm|locale:alarm_toggle|primary|1
+BTN|Test Chime|ev1|secondary|1
 END
 END
-ON|ev1|beep:880:180;set rings=rings+1;toast:Alarm chimed
-ON|ev2|set rings=0
+TIMER|1000|set tick=tick+1
+ON|ev1|beep:880:200;toast:Alarm chimed

@@ -1,10 +1,41 @@
 //! Locale, language, calendar date & clock OS service (`locale:*`, `{lang}`, `{clock}`, `{date}`, `{datetime}`, `{iso_date}`, `{weekday}`, `{tz}`, `{24h}`).
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::kernel::{config, time};
 
 use super::OsService;
+
+static LAST_ALARM_CHECK_SEC: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_ALARM_FIRED_MIN: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Poll OS-wide persisted daily alarm once per second (1 atomic load fast-path on idle ticks).
+/// Returns `true` when the alarm triggers so the GUI shows an alert toast and repaints.
+pub fn poll_alarm() -> bool {
+    let sec = time::seconds() as u32;
+    if LAST_ALARM_CHECK_SEC.load(Ordering::Relaxed) == sec {
+        return false;
+    }
+    LAST_ALARM_CHECK_SEC.store(sec, Ordering::Relaxed);
+    let cfg = config::current();
+    if cfg.alarm_enabled == 0 {
+        return false;
+    }
+    let Some((h, m, _)) = time::wall_hms() else {
+        return false;
+    };
+    let cur_min = (h as u32) * 60 + (m as u32);
+    if h == cfg.alarm_hour && m == cfg.alarm_min {
+        if LAST_ALARM_FIRED_MIN.swap(cur_min, Ordering::Relaxed) != cur_min {
+            let _ = super::dispatch("beep:880:250");
+            return true;
+        }
+    } else if LAST_ALARM_FIRED_MIN.load(Ordering::Relaxed) == cur_min {
+        LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+    }
+    false
+}
 
 pub struct LocaleService;
 
@@ -131,6 +162,18 @@ impl OsService for LocaleService {
                 let _ = out.write_str(if time::use_24h() { "24H" } else { "12H" });
                 true
             }
+            "alarm_time" => {
+                let cfg = config::current();
+                let mut tmp = alloc::string::String::new();
+                time::format_clock(&mut tmp, cfg.alarm_hour, cfg.alarm_min, None);
+                let _ = out.write_str(&tmp);
+                true
+            }
+            "alarm_state" => {
+                let cfg = config::current();
+                let _ = out.write_str(if cfg.alarm_enabled != 0 { "Armed" } else { "Off" });
+                true
+            }
             _ => false,
         }
     }
@@ -206,6 +249,37 @@ impl OsService for LocaleService {
             "day-" => {
                 time::shift_days(-1);
                 Some("Date -1 day")
+            }
+            "alarm_toggle" => {
+                let cfg = config::current();
+                let next = cfg.alarm_enabled == 0;
+                config::set_alarm(next, cfg.alarm_hour, cfg.alarm_min);
+                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                Some(if next { "Alarm armed" } else { "Alarm off" })
+            }
+            "alarm_h+" => {
+                let cfg = config::current();
+                config::set_alarm(cfg.alarm_enabled != 0, (cfg.alarm_hour + 1) % 24, cfg.alarm_min);
+                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                Some("Alarm +1h")
+            }
+            "alarm_h-" => {
+                let cfg = config::current();
+                config::set_alarm(cfg.alarm_enabled != 0, (cfg.alarm_hour + 23) % 24, cfg.alarm_min);
+                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                Some("Alarm -1h")
+            }
+            "alarm_m+" => {
+                let cfg = config::current();
+                config::set_alarm(cfg.alarm_enabled != 0, cfg.alarm_hour, (cfg.alarm_min + 5) % 60);
+                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                Some("Alarm +5m")
+            }
+            "alarm_m-" => {
+                let cfg = config::current();
+                config::set_alarm(cfg.alarm_enabled != 0, cfg.alarm_hour, (cfg.alarm_min + 55) % 60);
+                LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
+                Some("Alarm -5m")
             }
             "sync" => {
                 #[cfg(feature = "drv-net-c6")]

@@ -36,7 +36,18 @@ VALID_OPCODES = {
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:")
+VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
+
+
+def _is_valid_action(act: str, defined_events: set[str]) -> bool:
+    if not act:
+        return True
+    return (
+        act in VALID_STATIC_ACTIONS
+        or act in defined_events
+        or act.startswith(VALID_ACTION_PREFIXES)
+    )
 
 
 def validate_app_dir(app_dir: Path) -> list[str]:
@@ -71,10 +82,18 @@ def validate_app_dir(app_dir: Path) -> list[str]:
         errors.append(f"{app_dir.name}: app.eapp is not valid UTF-8 ({exc})")
         return errors
 
-    for lineno, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
+    lines = [
+        (lineno, raw_line.strip())
+        for lineno, raw_line in enumerate(text.splitlines(), start=1)
+        if raw_line.strip() and not raw_line.strip().startswith("#")
+    ]
+    defined_events: set[str] = set()
+    for _lineno, line in lines:
+        parts = line.split("|")
+        if parts[0] == "ON" and len(parts) >= 3 and parts[1]:
+            defined_events.add(parts[1])
+
+    for lineno, line in lines:
         parts = line.split("|")
         op = parts[0]
         if op not in VALID_OPCODES:
@@ -82,14 +101,31 @@ def validate_app_dir(app_dir: Path) -> list[str]:
             continue
         if op == "B":
             if len(parts) < 3:
-                errors.append(f"{app_dir.name}:app.eapp:{lineno}: button requires B|label|action")
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: B requires B|label|action")
+            elif not _is_valid_action(parts[2], defined_events):
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
+        elif op == "BTN":
+            if len(parts) < 3:
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: BTN requires BTN|label|action|...")
+            elif not _is_valid_action(parts[2], defined_events):
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{parts[2]}'")
+        elif op in ("ROW", "COL"):
+            if len(parts) >= 9 and parts[8] and not _is_valid_action(parts[8], defined_events):
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown container action '{parts[8]}'")
+        elif op == "L":
+            if len(parts) < 2 or parts[1] not in VALID_LIST_SOURCES:
+                src = parts[1] if len(parts) >= 2 else ""
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown List source '{src}'")
+        elif op == "STATE":
+            if len(parts) < 2 or "=" not in parts[1]:
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: STATE requires STATE|key=val")
             else:
-                act = parts[2]
-                if (
-                    act not in VALID_STATIC_ACTIONS
-                    and not act.startswith(VALID_ACTION_PREFIXES)
-                ):
-                    errors.append(f"{app_dir.name}:app.eapp:{lineno}: unknown action '{act}'")
+                k = parts[1].split("=", 1)[0].strip()
+                if not k or len(k.encode("utf-8")) > 16:
+                    errors.append(f"{app_dir.name}:app.eapp:{lineno}: STATE key '{k}' must be 1..16 bytes")
+        elif op == "ON":
+            if len(parts) < 3 or not parts[1] or not parts[2]:
+                errors.append(f"{app_dir.name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
     return errors
 
 
@@ -354,6 +390,7 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
         "NativeModules.Sys.openSettings()": "sys:settings",
         "NativeModules.Sys.spawnCounter()": "sys:spawn",
+        "NativeModules.Sys.reapTasks()": "sys:reap",
         "NativeModules.Sys.clearRecent()": "sys:clear_recent",
     }
     if s in rn_map:
@@ -585,9 +622,33 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         return action
 
     pending_touchable: dict[str, str] | None = None
+    touchable_containers = 0
     in_text = False
     text_scale = "1"
+    text_style: dict[str, str] = {}
     text_buf: list[str] = []
+
+    def emit_container(op: str, st: dict[str, str], default_h: str, action: str = "") -> str:
+        gap = st.get("gap", "8")
+        flex = st.get("flex", "0")
+        h = st.get("height", default_h)
+        w = st.get("width", "0")
+        pad = st.get("padding", "0")
+        bg = st.get("backgroundColor", "")
+        rad = st.get("borderRadius", "0")
+        if any((w != "0", pad != "0", bg != "", rad != "0", action != "")):
+            return f"{op}|{gap}|{flex}|{h}|{w}|{pad}|{bg}|{rad}|{action}"
+        return f"{op}|{gap}|{flex}|{h}"
+
+    def emit_text(joined: str, scale: str, st: dict[str, str]) -> str:
+        txt = joined.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
+        col = st.get("color", "")
+        align = st.get("textAlign", "")
+        flex = st.get("flex", "0")
+        w = st.get("width", "0")
+        if any((col != "", align != "", flex != "0", w != "0")):
+            return f"TEXT|{txt}|{scale}|{col}|{align}|{flex}|{w}"
+        return f"TEXT|{txt}|{scale}"
 
     for tok in _iter_jsx_tokens(jsx):
         if tok[0] == "text":
@@ -606,13 +667,18 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 if pending_touchable is not None:
                     pending_touchable["label"] = joined or "OK"
                 elif joined:
-                    out_lines.append(f"TEXT|{joined}|{text_scale}")
-            elif tag in ("TouchableOpacity", "Pressable") and pending_touchable is not None:
-                out_lines.append(
-                    f"BTN|{pending_touchable.get('label', 'OK')}|{pending_touchable['action']}"
-                    f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
-                )
-                pending_touchable = None
+                    out_lines.append(emit_text(joined, text_scale, text_style))
+                text_style = {}
+            elif tag in ("TouchableOpacity", "Pressable"):
+                if pending_touchable is not None:
+                    out_lines.append(
+                        f"BTN|{pending_touchable.get('label', 'OK')}|{pending_touchable['action']}"
+                        f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
+                    )
+                    pending_touchable = None
+                elif touchable_containers > 0:
+                    touchable_containers -= 1
+                    out_lines.append("END")
             continue
 
         p = _parse_jsx_props(raw_props)
@@ -623,14 +689,22 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 out_lines.append(f"ICON|{p['icon']}")
             out_lines.append(f"H|{p.get('title', 'App')}|{p.get('subtitle', 'EspApp')}")
         elif tag == "Col":
-            out_lines.append(f"COL|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '0'))}")
+            st_c = dict(st)
+            if "gap" in p: st_c["gap"] = p["gap"]
+            if "flex" in p: st_c["flex"] = p["flex"]
+            if "height" in p: st_c["height"] = p["height"]
+            out_lines.append(emit_container("COL", st_c, "0"))
         elif tag == "Row":
-            out_lines.append(f"ROW|{p.get('gap', st.get('gap', '8'))}|{p.get('flex', st.get('flex', '0'))}|{p.get('height', st.get('height', '36'))}")
+            st_r = dict(st)
+            if "gap" in p: st_r["gap"] = p["gap"]
+            if "flex" in p: st_r["flex"] = p["flex"]
+            if "height" in p: st_r["height"] = p["height"]
+            out_lines.append(emit_container("ROW", st_r, "36"))
         elif tag in ("View", "ScrollView"):
             is_row = st.get("flexDirection") == "row"
             op = "ROW" if is_row else "COL"
             default_h = "36" if is_row else "0"
-            out_lines.append(f"{op}|{st.get('gap', '8')}|{st.get('flex', '0')}|{st.get('height', default_h)}")
+            out_lines.append(emit_container(op, st, default_h))
         elif tag == "Card":
             out_lines.append(f"CARD|{p.get('title', 'Info')}|{p.get('body', '')}|{p.get('flex', st.get('flex', '0'))}")
         elif tag in ("Stat", "StatRow"):
@@ -639,11 +713,12 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             )
         elif tag == "Text":
             if self_close:
-                out_lines.append(f"TEXT|{p.get('text', '')}|{p.get('scale', '1')}")
+                out_lines.append(emit_text(p.get("text", ""), p.get("scale", "1"), st))
             else:
                 in_text = True
                 fs = int(st.get("fontSize", "14"))
                 text_scale = "2" if fs >= 20 else "1"
+                text_style = st
                 text_buf.clear()
         elif tag == "NativeView":
             out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', st.get('flex', '1'))}")
@@ -676,18 +751,31 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(f"BTN|{p.get('title', 'OK')}|{action}|{p.get('variant', 'primary')}|{p.get('flex', '1')}")
         elif tag in ("TouchableOpacity", "Pressable"):
             action = compile_on_press(p.get("onPress", ""))
-            pending_touchable = {
-                "label": p.get("title", "OK"),
-                "action": action,
-                "variant": p.get("variant", "primary"),
-                "flex": p.get("flex", st.get("flex", "1")),
-            }
-            if self_close:
-                out_lines.append(
-                    f"BTN|{pending_touchable['label']}|{pending_touchable['action']}"
-                    f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
-                )
-                pending_touchable = None
+            is_styled_container = any(
+                k in st for k in ("flexDirection", "backgroundColor", "padding", "borderRadius")
+            )
+            if is_styled_container:
+                is_row = st.get("flexDirection") == "row"
+                op = "ROW" if is_row else "COL"
+                default_h = "36" if is_row else "0"
+                out_lines.append(emit_container(op, st, default_h, action))
+                if self_close:
+                    out_lines.append("END")
+                else:
+                    touchable_containers += 1
+            else:
+                pending_touchable = {
+                    "label": p.get("title", "OK"),
+                    "action": action,
+                    "variant": p.get("variant", "primary"),
+                    "flex": p.get("flex", st.get("flex", "1")),
+                }
+                if self_close:
+                    out_lines.append(
+                        f"BTN|{pending_touchable['label']}|{pending_touchable['action']}"
+                        f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
+                    )
+                    pending_touchable = None
         if self_close and tag in ("Col", "Row", "View", "ScrollView"):
             out_lines.append("END")
 
@@ -725,7 +813,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 def cmd_test(_args: argparse.Namespace) -> int:
     """Run built-in unit tests for the React Native TSX -> .eapp compiler."""
     sample = """
-import { useState, SafeAreaView, ScrollView, View, Text, Pressable, Slider, TextInput, StyleSheet, NativeModules, Alert } from "@esp32-os/react-native";
+import { useState, SafeAreaView, ScrollView, View, Text, TouchableOpacity, Pressable, Slider, TextInput, Dock, StyleSheet, NativeModules, Alert } from "@esp32-os/react-native";
 
 export default function TestApp() {
   const [n, setN] = useState(5);
@@ -739,8 +827,15 @@ export default function TestApp() {
       <ScrollView style={[styles.col, { gap: 6 }]}>
         <TextInput label="Msg" state="msg" placeholder="Enter" />
         <List source="wifi_aps" onSelect="msg" />
+        <List source="tasks" />
+        <TouchableOpacity style={styles.cardRow} onPress={() => NativeModules.App.open("wifi")}>
+          <View style={[styles.badge, { backgroundColor: "#007AFF" }]}><Text style={styles.badgeTxt}>W</Text></View>
+          <Text style={styles.title}>Wi-Fi</Text>
+          <Text style={styles.val}>{wifi_ssid}</Text>
+        </TouchableOpacity>
         <AppGrid />
         <RecentList />
+        <Dock apps="wifi,store,files,settings" />
         <Slider label="Level" state="n" min={0} max={20} onValueChange="display:bright" />
         <View style={[styles.row, styles.tall]}>
           <Pressable variant="primary" onPress={handleBump}><Text>Bump</Text></Pressable>
@@ -748,6 +843,7 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => NativeModules.Ble.scan()}><Text>BLE</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Pkg.sync()}><Text>Sync</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}><Text>Mute</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}><Text>Reap</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
       </ScrollView>
@@ -759,6 +855,11 @@ const styles = StyleSheet.create({
   col: { flex: 1, flexDirection: "column", gap: 8 },
   row: { flexDirection: "row", gap: 8 },
   tall: { height: 42 },
+  cardRow: { flexDirection: "row", height: 44, padding: 8, gap: 10, backgroundColor: "card", borderRadius: 14 },
+  badge: { width: 28, height: 28, borderRadius: 7 },
+  badgeTxt: { color: "white", textAlign: "center" },
+  title: { flex: 1 },
+  val: { color: "muted", textAlign: "right", width: 120 },
 });
 """
     out = compile_tsx_to_eapp(sample)
@@ -770,8 +871,15 @@ const styles = StyleSheet.create({
         "COL|6|1|0",
         "INP|Msg|msg|Enter",
         "L|wifi_aps|msg|1",
+        "L|tasks||1",
+        "ROW|10|0|44|0|8|card|14|sys:app:wifi",
+        "COL|8|0|28|28|0|#007AFF|7|",
+        "TEXT|W|1|white|center|0|0",
+        "TEXT|Wi-Fi|1|||1|0",
+        "TEXT|{wifi_ssid}|1|muted|right|0|120",
         "G|apps|1",
         "G|recent|1",
+        "DOCK|wifi,store,files,settings",
         "SLD|Level|n|0|20|display:bright",
         "ROW|8|0|42",
         "BTN|Bump|ev1|primary|1",
@@ -779,6 +887,7 @@ const styles = StyleSheet.create({
         "BTN|BLE|ble:scan|secondary|1",
         "BTN|Sync|pkg:sync|secondary|1",
         "BTN|Mute|beep:mute|secondary|1",
+        "BTN|Reap|sys:reap|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",
         "ON|ev1|set n=n+1;if n>=10 then toast:Max",
     ]

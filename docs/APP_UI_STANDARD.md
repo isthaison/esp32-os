@@ -4,40 +4,45 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 
 | Layer | ESP32-OS Implementation | Responsibility |
 |---|---|---|
-| **Mini-Yoga Flexbox** | `src/gui/runtime/layout.rs` | Zero-alloc 2-pass Flexbox (`Col`, `Row`, `gap`, `pad`, `flex`, fixed main size) shared by draw & hit-test |
-| **Mini-Fabric Renderer** | `src/gui/runtime/fabric.rs` | Parses `.eapp` component trees and renders standard OS widgets (`components::*`) |
-| **Per-App Mini-VM** | `src/kernel/app_vm.rs` | Isolated named state per app (`STATE\|key=val`) + `ON\|event\|stmt;stmt` evaluator (`set`, `inc`, `dec`, `toggle`, `if`) |
-| **Native Providers (TurboModules)** | `src/gui/providers/*.rs` | Independent capability modules (`cam`, `beep`, `display`, `fs`, `locale`, `net`, `power`) |
-| **TSX → EAPP Compiler** | `tools/esp32_app_sdk.py build` | Compiles React-style `App.tsx` into compact `.eapp` packages (typically 200–500 B) |
+| **Mini-Yoga Flexbox** | `src/gui/runtime/layout.rs` | Zero-alloc 2-pass Flexbox (`Col`, `Row`, `gap`, `pad`, `flex`, `fixed_main`, `fixed_cross`) shared by draw & hit-test |
+| **Mini-Fabric Renderer** | `src/gui/runtime/fabric.rs` | Parses `.eapp` component trees, pins navigation headers, and renders OS widgets (`components::*`) |
+| **Per-App Mini-VM** | `src/kernel/app_vm.rs` | Isolated named integer/string state per app (`STATE\|key=val`) + `ON\|event\|stmt;stmt` evaluator (`set`, `inc`, `dec`, `toggle`, `if`) |
+| **Unified OS Services** | `src/services/*.rs` | Single source of truth (`cam`, `beep`, `ble`, `display`, `fs`, `locale`, `net`, `pkg`, `power`, `sys`) for RN & Shell |
+| **TSX → EAPP Compiler** | `tools/esp32_app_sdk.py build` | Compiles React Native `App.tsx` (`@esp32-os/react-native`) into compact `.eapp` packages (typically 100–1400 B) |
 
 ## Standard Host Components (`App.tsx` → `.eapp`)
 
-- `<Screen title="..." subtitle="...">` → `H|title|subtitle`
-- `<Col gap={8} flex={1}>...</Col>` → `COL|8|1|0` ... `END`
-- `<Row gap={8} height={36}>...</Row>` → `ROW|8|0|36` ... `END`
+- `<SafeAreaView title="..." subtitle="..." icon="...">` / `<Screen ...>` → `ICON|icon` + `H|title|subtitle`
+- `<View style={...}>` / `<ScrollView style={...}>` → `COL|gap|flex|h|[w]|[pad]|[bg]|[radius]|[action]` / `ROW|...` ... `END`
+- `<TouchableOpacity style={...} onPress={...}>` → clickable `ROW`/`COL` container or `BTN|label|action|variant|flex`
 - `<Card title="..." body="..." />` → `CARD|title|body|flex`
-- `<Stat label1="..." value1="..." label2="..." value2="..." />` → `STAT|l1|v1|l2|v2`
-- `<Text text="..." scale={1} />` → `TEXT|text|scale`
+- `<StatRow label1="..." value1="..." label2="..." value2="..." />` → `STAT|l1|v1|l2|v2`
+- `<Text style={...}>...</Text>` → `TEXT|text|scale|[color]|[align]|[flex]|[width]`
 - `<NativeView provider="cam" flex={1} />` → `VIEW|cam|1`
 - `<Switch label="..." state="armed" />` → `TOG|label|armed`
-- `<Progress label="..." state="count" max={20} />` → `BAR|label|count|20`
-- `<Button title="..." variant="primary|secondary|danger" onPress={() => ...} />` → `BTN|title|action|variant|flex`
-- `<Spacer flex={1} />` → `SPACER|1`
+- `<ProgressBar label="..." state="count" max={20} />` → `BAR|label|count|20`
+- `<Slider label="..." state="vol" min={0} max={100} onValueChange="beep:vol" />` → `SLD|label|vol|0|100|beep:vol`
+- `<TextInput label="..." state="note" placeholder="..." />` → `INP|label|note|placeholder`
+- `<List source="..." onSelect="..." />` → `L|source|target|flex` (`wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`, `sd_files`, `tasks`, `services`)
+- `<AppGrid />`, `<Dock apps="..." />`, `<RecentList />`, `<Spacer flex={1} />`
 
-## Registered Native Providers (`src/gui/providers/`)
+## Registered OS Services (`src/services/`)
 
 | Namespace | Template Variables | Actions |
 |---|---|---|
 | `cam` | `{cam}` | `VIEW\|cam`, `cam:capture`, `cam:filter`, `cam:zoom`, `cam:ev+`, `cam:ev-` |
-| `beep` | — | `beep:<freq>:<ms>` |
-| `display` | `{theme}`, `{brightness}` | `display:theme`, `display:accent`, `display:bright+`, `display:bright-` |
-| `fs` | `{fs_files}`, `{fs_free}`, `{apps_count}` | `fs:rm:<filename>` |
+| `beep` | `{volume}` | `beep:<freq>:<ms>`, `beep:vol:<pct>`, `beep:vol+`, `beep:vol-`, `beep:mute` |
+| `ble` | `{ble}`, `{ble_state}`, `{ble_devices}` | `ble:toggle`, `ble:scan`, `ble:adv` |
+| `display` | `{theme}`, `{brightness}` | `display:theme`, `display:accent`, `display:bright:<pct>`, `display:bright+`, `display:bright-` |
+| `fs` | `{fs_files}`, `{fs_free}`, `{int_storage}`, `{ext_storage}`, `{apps_count}` | `fs:save:<f>:<k>`, `fs:load:<f>:<k>`, `fs:rm:<f>`, `fs:mount_sd` |
 | `locale` | `{lang}`, `{clock}`, `{tz}`, `{24h}` | `locale:en`, `locale:vi`, `locale:zh`, `locale:tz+`, `locale:tz-`, `locale:24h` |
-| `net` | `{wifi}`, `{ble}` | `net:wifi`, `net:ble`, `net:store` |
+| `net` | `{wifi}`, `{wifi_state}`, `{wifi_ssid}`, `{wifi_aps}` | `net:scan`, `net:connect:<ssid>:<pass>`, `net:disconnect`, `net:wifi`, `net:ble`, `net:store` |
+| `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
 | `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}` | `power:reboot` |
+| `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:reap`, `sys:clear_recent` |
 
 ## Responsive Design Rules
 
-1. Always wrap the root screen content in `<Col gap={8} flex={1}>` so it adapts cleanly from `320x170` (T-Display-S3) up to `1024x600` (ESP32-P4-Function-EV).
+1. Wrap root content in `<SafeAreaView>` / `<Screen>` and `<ScrollView>` or `<View style={{ flex: 1 }}>` so layouts adapt cleanly from `320x170` (T-Display-S3) up to `1024x600` (ESP32-P4-Function-EV).
 2. Keep `manifest.json` `id` and `title` within 24 UTF-8 bytes and compiled `app.eapp` under `2048` bytes.
 3. Never hardcode absolute pixel coordinates — let Mini-Yoga Flexbox compute rects so visual layout and touch hitboxes always match.

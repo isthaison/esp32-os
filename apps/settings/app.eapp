@@ -1,24 +1,68 @@
 ICON|control
-H|Settings|React Native Control Hub
-COL|8|1|0
-STAT|Wi-Fi|{wifi}|Theme / Bright|{theme} {brightness}
-ROW|8|0|36
-BTN|Wi-Fi|net:wifi|primary|1
-BTN|Bluetooth|net:ble|primary|1
-BTN|Audio/Bright|sys:app:dimmer|secondary|1
+H|Settings|{os_ver}
+COL|6|1|0
+ROW|10|0|44|0|8|card|14|net:wifi
+COL|8|0|28|28|0|#007AFF|7|
+TEXT|W|1|white|center|0|0
 END
-ROW|8|0|36
-BTN|Theme|sys:app:theme|secondary|1
-BTN|Language|sys:app:language|secondary|1
-BTN|Date & Time|sys:app:time|secondary|1
+TEXT|Wi-Fi|1|||1|0
+TEXT|{wifi_ssid}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
 END
-ROW|8|0|36
-BTN|Power|sys:app:power|secondary|1
-BTN|Tasks|sys:app:tasks|secondary|1
-BTN|About|sys:app:about|secondary|1
+ROW|10|0|44|0|8|card|14|net:ble
+COL|8|0|28|28|0|#007AFF|7|
+TEXT|B|1|white|center|0|0
 END
-ROW|8|0|36
-BTN|App Store|net:store|primary|1
-BTN|Home|home|secondary|1
+TEXT|Bluetooth|1|||1|0
+TEXT|{ble_state}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:app:dimmer
+COL|8|0|28|28|0|#007AFF|7|
+TEXT|D|1|white|center|0|0
+END
+TEXT|Display & Brightness|1|||1|0
+TEXT|{theme} {brightness}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:app:language
+COL|8|0|28|28|0|#5856D6|7|
+TEXT|L|1|white|center|0|0
+END
+TEXT|Language & Region|1|||1|0
+TEXT|{lang} {clock}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:app:files
+COL|8|0|28|28|0|#FF9500|7|
+TEXT|S|1|white|center|0|0
+END
+TEXT|Storage|1|||1|0
+TEXT|{int_storage}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:app:power
+COL|8|0|28|28|0|#34C759|7|
+TEXT|P|1|white|center|0|0
+END
+TEXT|Battery & Power|1|||1|0
+TEXT|{battery}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:tasks
+COL|8|0|28|28|0|#AF52DE|7|
+TEXT|T|1|white|center|0|0
+END
+TEXT|Activity & Tasks|1|||1|0
+TEXT|{tasks}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|44|0|8|card|14|sys:app:about
+COL|8|0|28|28|0|#8E8E93|7|
+TEXT|i|1|white|center|0|0
+END
+TEXT|About|1|||1|0
+TEXT|{os_ver}|1|muted|right|0|150
+TEXT|>|1|faint|center|0|14
 END
 END

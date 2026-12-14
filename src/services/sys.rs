@@ -85,6 +85,14 @@ impl OsService for SysService {
                 crate::gui::spawn_counter_app();
                 None
             }
+            "reap" => {
+                let n = executor::EXECUTOR.reap();
+                if n > 0 {
+                    Some("Reaped finished tasks")
+                } else {
+                    Some("No finished tasks")
+                }
+            }
             "clear_recent" => {
                 pkg::recent_clear();
                 Some("Cleared recent apps")

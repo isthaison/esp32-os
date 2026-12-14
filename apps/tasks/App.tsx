@@ -1,10 +1,10 @@
 import {
   SafeAreaView,
-  ScrollView,
   View,
   Text,
   Pressable,
   StatRow,
+  List,
   StyleSheet,
   NativeModules,
 } from "@esp32-os/react-native";
@@ -12,22 +12,22 @@ import {
 export default function TaskMonitorApp() {
   return (
     <SafeAreaView title="Task Monitor" subtitle="Scheduler & Kernel Services" icon="dashboard">
-      <ScrollView style={styles.container}>
-        <StatRow label1="Scheduler" value1="{tasks}" label2="Services" value2="{services}" />
-        <StatRow label1="Heap Usage" value1="{heap_pct}" label2="Uptime" value2="{uptime}s" />
-        <StatRow label1="Board" value1="{board}" label2="Installed" value2="{apps_count} apps" />
+      <View style={styles.container}>
+        <StatRow label1="Tasks / Heap" value1="{tasks} ({heap_pct})" label2="Services / Up" value2="{services} ({uptime}s)" />
+        <List source="tasks" flex={1} />
+        <List source="services" flex={1} />
         <View style={styles.row}>
           <Pressable variant="primary" onPress={() => NativeModules.Sys.spawnCounter()}>
             <Text>Spawn Task</Text>
           </Pressable>
-          <Pressable variant="secondary" onPress={() => NativeModules.Sys.openTasks()}>
-            <Text>Native List</Text>
+          <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}>
+            <Text>Reap Done</Text>
           </Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}>
             <Text>Home</Text>
           </Pressable>
         </View>
-      </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }

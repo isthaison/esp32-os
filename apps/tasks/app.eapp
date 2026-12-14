@@ -1,12 +1,12 @@
 ICON|dashboard
 H|Task Monitor|Scheduler & Kernel Services
 COL|8|1|0
-STAT|Scheduler|{tasks}|Services|{services}
-STAT|Heap Usage|{heap_pct}|Uptime|{uptime}s
-STAT|Board|{board}|Installed|{apps_count} apps
+STAT|Tasks / Heap|{tasks} ({heap_pct})|Services / Up|{services} ({uptime}s)
+L|tasks||1
+L|services||1
 ROW|8|0|36
 BTN|Spawn Task|sys:spawn|primary|1
-BTN|Native List|sys:tasks|secondary|1
+BTN|Reap Done|sys:reap|secondary|1
 BTN|Home|home|secondary|1
 END
 END

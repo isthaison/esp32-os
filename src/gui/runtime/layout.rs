@@ -4,8 +4,8 @@
 //! component trees so both rendering and touch hit-testing share one single
 //! source of truth across 320x170 up to 1024x600 screens.
 
-pub const MAX_NODES: usize = 36;
-pub const MAX_CHILDREN: usize = 12;
+pub const MAX_NODES: usize = 96;
+pub const MAX_CHILDREN: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlexDir {
@@ -22,6 +22,8 @@ pub struct LayoutNode {
     pub flex: i32,
     /// Intrinsic / explicit size along the parent's main axis (pixels).
     pub fixed_main: i32,
+    /// Optional explicit size along the parent's cross axis (0 = stretch).
+    pub fixed_cross: i32,
     pub children: [u8; MAX_CHILDREN],
     pub child_count: usize,
     /// Computed bounding box `(x, y, w, h)`.
@@ -36,6 +38,7 @@ impl LayoutNode {
             pad: 0,
             flex,
             fixed_main,
+            fixed_cross: 0,
             children: [0; MAX_CHILDREN],
             child_count: 0,
             rect: (0, 0, 0, 0),
@@ -49,10 +52,16 @@ impl LayoutNode {
             pad,
             flex,
             fixed_main,
+            fixed_cross: 0,
             children: [0; MAX_CHILDREN],
             child_count: 0,
             rect: (0, 0, 0, 0),
         }
+    }
+
+    pub const fn with_cross(mut self, fixed_cross: i32) -> Self {
+        self.fixed_cross = fixed_cross;
+        self
     }
 }
 
@@ -153,8 +162,16 @@ impl LayoutTree {
             };
 
             let child_rect = match node.dir {
-                FlexDir::Column => (inner_x, cursor, inner_w, main_sz.max(0)),
-                FlexDir::Row => (cursor, inner_y, main_sz.max(0), inner_h),
+                FlexDir::Column => {
+                    let cw = if c.fixed_cross > 0 { c.fixed_cross.min(inner_w) } else { inner_w };
+                    let cx = if c.fixed_cross > 0 { inner_x + (inner_w - cw) / 2 } else { inner_x };
+                    (cx, cursor, cw.max(0), main_sz.max(0))
+                }
+                FlexDir::Row => {
+                    let ch = if c.fixed_cross > 0 { c.fixed_cross.min(inner_h) } else { inner_h };
+                    let cy = if c.fixed_cross > 0 { inner_y + (inner_h - ch) / 2 } else { inner_y };
+                    (cursor, cy, main_sz.max(0), ch.max(0))
+                }
             };
             self.nodes[ci].rect = child_rect;
             cursor += main_sz + node.gap;

@@ -7,14 +7,19 @@ export type ViewStyle = {
   flexDirection?: "row" | "column";
   gap?: number;
   padding?: number;
+  width?: number;
   height?: number;
   backgroundColor?: string;
+  borderRadius?: number;
 };
 
 export type TextStyle = {
   fontSize?: number;
   fontWeight?: "normal" | "bold";
   color?: string;
+  textAlign?: "left" | "center" | "right";
+  flex?: number;
+  width?: number;
 };
 
 export type ButtonVariant = "primary" | "secondary" | "danger";
@@ -95,6 +100,7 @@ export declare const NativeModules: {
     openDashboard(): void;
     openSettings(): void;
     spawnCounter(): void;
+    reapTasks(): void;
     clearRecent(): void;
   };
   App: {
@@ -119,6 +125,14 @@ export type IconName =
   | "tasks";
 
 export declare function SafeAreaView(props: {
+  title?: string;
+  subtitle?: string;
+  icon?: IconName;
+  style?: ViewStyle;
+  children?: any;
+}): any;
+
+export declare function Screen(props: {
   title?: string;
   subtitle?: string;
   icon?: IconName;
@@ -198,7 +212,15 @@ export declare function Dock(props: { apps: string }): any;
 export declare function RecentList(props?: { flex?: number }): any;
 
 export declare function List(props: {
-  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed" | "fs_files" | "sd_files";
+  source:
+    | "wifi_aps"
+    | "ble_devices"
+    | "pkg_remote"
+    | "pkg_installed"
+    | "fs_files"
+    | "sd_files"
+    | "tasks"
+    | "services";
   onSelect?: string;
   flex?: number;
 }): any;

@@ -69,11 +69,11 @@ pub fn set_mode(m: ThemeMode) {
 
 pub fn accent_preset() -> AccentPreset {
     match ACCENT_ID.load(Ordering::Relaxed) {
-        1 => AccentPreset::Blue,
+        1 => AccentPreset::Teal,
         2 => AccentPreset::Violet,
         3 => AccentPreset::Green,
         4 => AccentPreset::Amber,
-        _ => AccentPreset::Teal,
+        _ => AccentPreset::Blue,
     }
 }
 
@@ -161,3 +161,5 @@ pub const BLUE: Color = rgb(10, 132, 255);
 pub const GREEN: Color = rgb(48, 209, 88);
 pub const AMBER: Color = rgb(255, 159, 10);
 pub const RED: Color = rgb(255, 69, 58);
+pub const PURPLE: Color = rgb(175, 82, 222);
+pub const TEAL: Color = rgb(48, 176, 199);

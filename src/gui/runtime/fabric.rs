@@ -105,11 +105,11 @@ use crate::services;
 
 #[derive(Clone, Copy)]
 enum NodeKind<'a> {
-    Container,
+    Container { bg: &'a str, radius: i32, action: &'a str },
     Header { title: &'a str, sub: &'a str },
     Card { title: &'a str, body: &'a str },
     Stat { l1: &'a str, v1: &'a str, l2: &'a str, v2: &'a str },
-    Text { body: &'a str, scale: i32 },
+    Text { body: &'a str, scale: i32, color: &'a str, align: TextAlign },
     View { provider: &'a str },
     AppGrid,
     Dock { apps: &'a str },
@@ -149,6 +149,49 @@ fn parse_btn_style(s: Option<&str>, action: &str) -> ButtonStyle {
 
 fn parse_i32_prop(s: Option<&str>, default: i32) -> i32 {
     s.and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(default)
+}
+
+fn parse_color_token(s: &str) -> Option<theme::Color> {
+    let s = s.trim();
+    if s.is_empty() || s == "transparent" {
+        return None;
+    }
+    if let Some(hex) = s.strip_prefix('#') {
+        if hex.len() == 6 {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            return Some(theme::rgb(r, g, b));
+        }
+    }
+    let p = theme::current();
+    match s {
+        "card" | "surface" => Some(p.surface),
+        "surface_hi" => Some(p.surface_hi),
+        "bg" => Some(p.bg),
+        "accent" => Some(p.accent),
+        "text" => Some(p.text),
+        "muted" | "dim" => Some(p.text_dim),
+        "faint" => Some(p.text_faint),
+        "white" => Some(theme::rgb(255, 255, 255)),
+        "black" => Some(theme::rgb(0, 0, 0)),
+        "blue" => Some(theme::BLUE),
+        "green" | "success" => Some(theme::GREEN),
+        "orange" | "amber" => Some(theme::AMBER),
+        "red" | "danger" => Some(theme::RED),
+        "purple" | "indigo" => Some(theme::PURPLE),
+        "teal" => Some(theme::TEAL),
+        "gray" => Some(theme::rgb(142, 142, 147)),
+        _ => None,
+    }
+}
+
+fn parse_text_align(s: Option<&str>) -> TextAlign {
+    match s.map(|v| v.trim()) {
+        Some("center") => TextAlign::Center,
+        Some("right") => TextAlign::Right,
+        _ => TextAlign::Left,
+    }
 }
 
 fn state_key_from_token(tok: &str) -> &str {
@@ -196,7 +239,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
         .layout
         .add_node(LayoutNode::container(FlexDir::Column, if compact { 4 } else { 8 }, 0, 1, 0))
         .unwrap_or(0);
-    tree.kinds[root] = NodeKind::Container;
+    tree.kinds[root] = NodeKind::Container { bg: "", radius: 0, action: "" };
     tree.root = root;
 
     let mut stack = [0usize; 8];
@@ -222,15 +265,22 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
         let mut parts = line.split('|');
         match parts.next() {
             Some("COL") => {
-                // COL|gap|flex|height
+                // COL|gap|flex|height|[width]|[pad]|[bg]|[radius]|[action]
                 let gap = parse_i32_prop(parts.next(), if compact { 4 } else { 8 });
                 let flex = parse_i32_prop(parts.next(), 0);
-                let fixed = parse_i32_prop(parts.next(), 0);
-                if let Some(id) = tree
-                    .layout
-                    .add_node(LayoutNode::container(FlexDir::Column, gap, 0, flex, fixed))
-                {
-                    tree.kinds[id] = NodeKind::Container;
+                let h = parse_i32_prop(parts.next(), 0);
+                let w = parse_i32_prop(parts.next(), 0);
+                let pad = parse_i32_prop(parts.next(), 0);
+                let bg = parts.next().unwrap_or("");
+                let radius = parse_i32_prop(parts.next(), 0);
+                let action = parts.next().unwrap_or("");
+                let parent_row = tree.layout.nodes[parent].dir == FlexDir::Row;
+                let (fixed_main, fixed_cross) = if parent_row { (w, h) } else { (h, w) };
+                if let Some(id) = tree.layout.add_node(
+                    LayoutNode::container(FlexDir::Column, gap, pad, flex, fixed_main)
+                        .with_cross(fixed_cross),
+                ) {
+                    tree.kinds[id] = NodeKind::Container { bg, radius, action };
                     tree.layout.add_child(parent, id);
                     if depth < stack.len() {
                         stack[depth] = id;
@@ -239,15 +289,22 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 }
             }
             Some("ROW") => {
-                // ROW|gap|flex|height
+                // ROW|gap|flex|height|[width]|[pad]|[bg]|[radius]|[action]
                 let gap = parse_i32_prop(parts.next(), 8);
                 let flex = parse_i32_prop(parts.next(), 0);
-                let fixed = parse_i32_prop(parts.next(), if compact { 28 } else { 36 });
-                if let Some(id) = tree
-                    .layout
-                    .add_node(LayoutNode::container(FlexDir::Row, gap, 0, flex, fixed))
-                {
-                    tree.kinds[id] = NodeKind::Container;
+                let h = parse_i32_prop(parts.next(), if compact { 28 } else { 36 });
+                let w = parse_i32_prop(parts.next(), 0);
+                let pad = parse_i32_prop(parts.next(), 0);
+                let bg = parts.next().unwrap_or("");
+                let radius = parse_i32_prop(parts.next(), 0);
+                let action = parts.next().unwrap_or("");
+                let parent_row = tree.layout.nodes[parent].dir == FlexDir::Row;
+                let (fixed_main, fixed_cross) = if parent_row { (w, h) } else { (h, w) };
+                if let Some(id) = tree.layout.add_node(
+                    LayoutNode::container(FlexDir::Row, gap, pad, flex, fixed_main)
+                        .with_cross(fixed_cross),
+                ) {
+                    tree.kinds[id] = NodeKind::Container { bg, radius, action };
                     tree.layout.add_child(parent, id);
                     if depth < stack.len() {
                         stack[depth] = id;
@@ -294,11 +351,22 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 }
             }
             Some("TEXT") => {
+                // TEXT|body|scale|[color]|[align]|[flex]|[width]
                 let body = parts.next().unwrap_or("");
                 let scale = parse_i32_prop(parts.next(), 1).clamp(1, 3);
+                let color = parts.next().unwrap_or("");
+                let align = parse_text_align(parts.next());
+                let flex = parse_i32_prop(parts.next(), 0);
+                let w = parse_i32_prop(parts.next(), 0);
                 let h = scale * 10 + 6;
-                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
-                    tree.kinds[id] = NodeKind::Text { body, scale };
+                let parent_row = tree.layout.nodes[parent].dir == FlexDir::Row;
+                let node = if parent_row {
+                    LayoutNode::leaf(flex, w)
+                } else {
+                    LayoutNode::leaf(flex, if flex > 0 { 0 } else { h })
+                };
+                if let Some(id) = tree.layout.add_node(node) {
+                    tree.kinds[id] = NodeKind::Text { body, scale, color, align };
                     tree.layout.add_child(parent, id);
                 }
             }
@@ -335,7 +403,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     .layout
                     .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
                 {
-                    tree.kinds[row_id] = NodeKind::Container;
+                    tree.kinds[row_id] = NodeKind::Container { bg: "", radius: 0, action: "" };
                     tree.layout.add_child(parent, row_id);
                     let mut idx = 0usize;
                     while idx < 4 {
@@ -360,7 +428,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     .layout
                     .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
                 {
-                    tree.kinds[row_id] = NodeKind::Container;
+                    tree.kinds[row_id] = NodeKind::Container { bg: "", radius: 0, action: "" };
                     tree.layout.add_child(parent, row_id);
                     for token in parts.take(4) {
                         let (label, action, sty) = if let Some((l, r)) = token.split_once('=') {
@@ -500,7 +568,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 .layout
                 .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
             {
-                tree.kinds[row_id] = NodeKind::Container;
+                tree.kinds[row_id] = NodeKind::Container { bg: "", radius: 0, action: "" };
                 tree.layout.add_child(root, row_id);
                 let end = (idx + per_row).min(legacy_btn_count);
                 for &(label, action) in &legacy_btns[idx..end] {
@@ -548,7 +616,7 @@ fn viewport_bounds(width: i32, height: i32) -> (i32, i32, i32, i32) {
 
 fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32 {
     let mut max_bottom = vp.1;
-    for i in 0..tree.layout.count {
+    for i in (0..tree.layout.count).rev() {
         let (_, y, _, h) = tree.layout.nodes[i].rect;
         if y + h > max_bottom {
             max_bottom = y + h;
@@ -596,7 +664,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
     let max_s = content_max_scroll(&tree, vp);
     let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
-    for i in 0..tree.layout.count {
+    for i in (0..tree.layout.count).rev() {
         if let NodeKind::Slider {
             state_key,
             min_val,
@@ -660,7 +728,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         draw_ios_wallpaper(canvas, width, height);
     }
 
+    let mut header_idx: Option<usize> = None;
+
     for i in 0..tree.layout.count {
+        if matches!(tree.kinds[i], NodeKind::Header { .. }) {
+            header_idx = Some(i);
+            continue;
+        }
         let raw_rect = tree.layout.nodes[i].rect;
         let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
         let (x, y, w, h) = rect;
@@ -668,15 +742,28 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             continue;
         }
         match tree.kinds[i] {
-            NodeKind::Container | NodeKind::Spacer => {}
-            NodeKind::Header { title, .. } => {
-                // Clean borderless iOS 18 Navigation Bar: "< Home" in iOS Blue + centered title
-                let compact = height < 240;
-                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 76, h), 2);
-                let back_col = if back_pressed { theme::text() } else { theme::BLUE };
-                canvas.text(x + 2, y + (h - 8) / 2, "< Home", 1, back_col);
-                let t_scale = if compact { 1 } else { 2 };
-                canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+            NodeKind::Spacer | NodeKind::Header { .. } => {}
+            NodeKind::Container { bg, radius, action } => {
+                if let Some(mut col) = parse_color_token(bg) {
+                    let pressed = !action.is_empty() && components::is_pressed(frame.press_pos, rect, 2);
+                    if pressed {
+                        col = if bg == "card" || bg == "surface" {
+                            theme::surface_hi()
+                        } else {
+                            Canvas::lerp_color(col, theme::rgb(255, 255, 255), 40)
+                        };
+                    }
+                    let r = radius.clamp(0, (h / 2).min(w / 2));
+                    if bg == "card" || bg == "surface" {
+                        canvas.round_rect_alpha(x, y, w, h, r, col, 232);
+                    } else if w <= 48 && h <= 48 && r >= 4 {
+                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 45);
+                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
+                        canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
+                    } else {
+                        canvas.round_rect(x, y, w, h, r, col);
+                    }
+                }
             }
             NodeKind::Card { title, body } => {
                 let mut fmt = FmtBuf::<96>::new();
@@ -705,10 +792,24 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 components::card(canvas, x + cw + gap, y, cw, h, l2, theme::BLUE, false);
                 canvas.text(x + cw + gap + 12, y + (h / 2).max(18), f2.as_str(), 1, theme::text());
             }
-            NodeKind::Text { body, scale } => {
+            NodeKind::Text { body, scale, color, align } => {
                 let mut fmt = FmtBuf::<96>::new();
                 format_template(body, &mut fmt);
-                canvas.text(x, y + 2, fmt.as_str(), scale, theme::text());
+                let col = parse_color_token(color).unwrap_or_else(theme::text);
+                let ty = y + (h - 8 * scale).max(0) / 2;
+                let max_ch = ((w / (6 * scale).max(1)) as usize).max(1);
+                let txt = truncate(fmt.as_str(), max_ch);
+                match align {
+                    TextAlign::Left => {
+                        canvas.text(x, ty, txt, scale, col);
+                    }
+                    TextAlign::Center => {
+                        canvas.text_center(x + w / 2, ty, txt, scale, col);
+                    }
+                    TextAlign::Right => {
+                        canvas.text_right(x + w, ty, txt, scale, col);
+                    }
+                }
             }
             NodeKind::View { provider } => {
                 let _ = services::draw_view(provider, canvas, rect, frame.now_ms);
@@ -799,6 +900,22 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                     is_focused(state_key),
                     false,
                 );
+            }
+        }
+    }
+
+    // Draw pinned iOS 18 Navigation Bar last so scrolled content slides cleanly underneath
+    if let Some(hi) = header_idx {
+        if let NodeKind::Header { title, .. } = tree.kinds[hi] {
+            let (x, y, w, h) = tree.layout.nodes[hi].rect;
+            if w > 0 && h > 0 {
+                canvas.fill_rect(0, vp.1 - 12, width, h + 14, theme::bg());
+                let compact = height < 240;
+                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 76, h), 2);
+                let back_col = if back_pressed { theme::text() } else { theme::BLUE };
+                canvas.text(x + 2, y + (h - 8) / 2, "< Home", 1, back_col);
+                let t_scale = if compact { 1 } else { 2 };
+                canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
             }
         }
     }
@@ -906,12 +1023,32 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     app_vm::ensure_initialized(fallback_title, script);
 
     let vp = viewport_bounds(width, height);
+    if y < vp.1 || y >= vp.1 + vp.3 {
+        return;
+    }
     let mut tree = build_tree(script, fallback_title, height);
     tree.layout.compute(tree.root, vp);
     let max_s = content_max_scroll(&tree, vp);
     let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
+    // Pinned Navigation Header intercepts taps first so scrolled rows behind it cannot be tapped
     for i in 0..tree.layout.count {
+        if matches!(tree.kinds[i], NodeKind::Header { .. }) {
+            let hrect = tree.layout.nodes[i].rect;
+            if y < hrect.1 + hrect.3 {
+                if components::hit_rect(x, y, hrect, 4) && x < hrect.0 + 90 {
+                    let _ = services::sys::open_rn_app("launcher");
+                }
+                return;
+            }
+            break;
+        }
+    }
+
+    for i in (0..tree.layout.count).rev() {
+        if matches!(tree.kinds[i], NodeKind::Header { .. }) {
+            continue;
+        }
         let raw_rect = tree.layout.nodes[i].rect;
         let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
         if !components::hit_rect(x, y, rect, 4) {
@@ -973,7 +1110,11 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 return;
             }
             NodeKind::List { source, target_key } => {
-                touch_dynamic_list(y, rect, source, target_key);
+                touch_dynamic_list(x, y, rect, source, target_key);
+                return;
+            }
+            NodeKind::Container { action, .. } if !action.is_empty() => {
+                dispatch_event(script, action);
                 return;
             }
             _ => {}
@@ -1418,14 +1559,19 @@ fn draw_dynamic_list(
                 let ry = vy + (i as i32) * (row_h + gap);
                 let rr = (vx, ry, vw, row_h);
                 let installed = pkg::is_installed(item.id_str());
-                components::list_row(
+                let p = theme::current();
+                canvas.round_rect_alpha(vx, ry, vw, row_h, 14, p.surface, 225);
+                canvas.text(vx + 14, ry + (row_h - 8) / 2, truncate(item.title_str(), max_ch), 1, p.text);
+                let btn_w = 68;
+                let btn_r = (vx + vw - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
+                components::button(
                     canvas,
-                    rr,
-                    truncate(item.id_str(), max_ch),
-                    if installed { "INSTALLED" } else { "TAP TO SELECT" },
-                    if installed { theme::GREEN } else { theme::accent() },
-                    components::is_pressed(press, rr, 2),
+                    btn_r,
+                    if installed { "OPEN" } else { "GET" },
+                    if installed { ButtonStyle::Secondary } else { ButtonStyle::Primary },
+                    components::is_pressed(press, btn_r, 3),
                 );
+                let _ = rr;
             }
         }
         "pkg_installed" => {
@@ -1506,12 +1652,70 @@ fn draw_dynamic_list(
                 );
             }
         }
+        "tasks" => {
+            let tasks = crate::kernel::executor::EXECUTOR.task_info();
+            if tasks.is_empty() {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No scheduled tasks", 1, theme::text_dim());
+                return;
+            }
+            for (i, t) in tasks.iter().take(max_rows).enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut left = FmtBuf::<32>::new();
+                let _ = write!(left, "#{} {}", t.id, t.name);
+                let mut meta = FmtBuf::<24>::new();
+                let _ = write!(meta, "{} ({})", t.state, t.polls);
+                let col = match t.state {
+                    "ready" => theme::GREEN,
+                    "waiting" => theme::BLUE,
+                    _ => theme::text_dim(),
+                };
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(left.as_str(), max_ch),
+                    meta.as_str(),
+                    col,
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
+        "services" => {
+            let svcs = crate::kernel::service::list();
+            let mut drawn = 0usize;
+            for entry in svcs.iter().flatten().take(max_rows) {
+                let ry = vy + (drawn as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut left = FmtBuf::<32>::new();
+                let _ = write!(left, "{} [{}]", entry.name, entry.kind);
+                let col = match entry.state {
+                    crate::kernel::service::ServiceState::Running => theme::GREEN,
+                    crate::kernel::service::ServiceState::Starting => theme::AMBER,
+                    crate::kernel::service::ServiceState::Failed => theme::RED,
+                    crate::kernel::service::ServiceState::Stopped => theme::text_dim(),
+                };
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(left.as_str(), max_ch),
+                    entry.state.as_str(),
+                    col,
+                    components::is_pressed(press, rr, 2),
+                );
+                drawn += 1;
+            }
+            if drawn == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No services registered", 1, theme::text_dim());
+            }
+        }
         _ => {}
     }
 }
 
-fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_key: &str) {
-    let (_, vy, _, vh) = rect;
+fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, target_key: &str) {
+    let (vx, vy, vw, vh) = rect;
     let row_h = if vh < 150 { 26 } else { 34 };
     let gap = 6;
     if y < vy {
@@ -1538,8 +1742,21 @@ fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_k
             let (remote, count, _) = pkg::remote_catalog();
             if idx < count {
                 if let Some(item) = remote[idx] {
-                    if !target_key.is_empty() {
-                        app_vm::set_str(target_key, item.id_str());
+                    let id = item.id_str();
+                    if x >= vx + vw - 84 {
+                        if pkg::is_installed(id) {
+                            if let Some(msg) = services::sys::open_rn_app(id) {
+                                show_toast(msg);
+                            }
+                        } else {
+                            match pkg::spawn_install_remote(id) {
+                                Ok(()) => show_toast("Downloading app..."),
+                                Err(e) => show_toast(e),
+                            }
+                        }
+                        mark_dirty();
+                    } else if !target_key.is_empty() {
+                        app_vm::set_str(target_key, id);
                         show_toast("Selected app");
                         mark_dirty();
                     }
@@ -1578,6 +1795,26 @@ fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_k
                         mark_dirty();
                     }
                 }
+            }
+        }
+        "tasks" => {
+            let tasks = crate::kernel::executor::EXECUTOR.task_info();
+            if let Some(t) = tasks.get(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, t.name);
+                }
+                show_toast(t.name);
+                mark_dirty();
+            }
+        }
+        "services" => {
+            let svcs = crate::kernel::service::list();
+            if let Some(entry) = svcs.iter().flatten().nth(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, entry.name);
+                }
+                show_toast(entry.detail);
+                mark_dirty();
             }
         }
         _ => {}

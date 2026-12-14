@@ -222,11 +222,11 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         theme::ThemeMode::Dark
     });
     theme::set_accent(match cfg.accent {
-        1 => theme::AccentPreset::Blue,
+        1 => theme::AccentPreset::Teal,
         2 => theme::AccentPreset::Violet,
         3 => theme::AccentPreset::Green,
         4 => theme::AccentPreset::Amber,
-        _ => theme::AccentPreset::Teal,
+        _ => theme::AccentPreset::Blue,
     });
     i18n::set_lang(match cfg.lang {
         1 => i18n::Language::Vi,

@@ -128,14 +128,14 @@ impl SoftSpi {
                 self.mosi.set_low();
             }
             if self.slow {
-                self.delay.delay_micros(2);
+                self.delay.delay_micros(5);
             }
             self.sck.set_high();
             if self.miso.is_high() {
                 rx |= 1 << bit;
             }
             if self.slow {
-                self.delay.delay_micros(2);
+                self.delay.delay_micros(5);
             }
             self.sck.set_low();
         }
@@ -396,37 +396,39 @@ pub fn remount() -> Result<SdInfo, &'static str> {
 #[cfg(feature = "chip-esp32p4")]
 fn enable_p4_ldo4_3v3(delay: &Delay) {
     // ESP32-P4-Function-EV V1.4:
-    // 1. Internal LDO_VO4 (PMU EXT_LDO_P1_0P3A) powers VDD_IO_5 (GPIO39-48) at 3.3V.
-    //    Soft-start with hardware current limit enabled to prevent USB brownout.
+    // 1. Internal LDO_VO4 (PMU EXT_LDO_P1_0P2A) powers VDD_IO_5 (GPIO39-48) & SD slot at 3.3V.
+    //    Mirrors esp-idf `ldo_ll` / `vendor/esp-hal/src/sdmmc/esp32p4.rs`:
+    //    `force_tieh_sel = 1`, `tieh_sel = 0` selects `tieh`, `tieh = 1` ties output to 3.3V.
     let pmu = esp_hal::peripherals::PMU::regs();
-    pmu.ext_ldo_p1_0p3a_ana().modify(|_, w| unsafe {
-        w.ana_0p3a_en_cur_lim_1()
-            .set_bit()
-            .ana_0p3a_en_vdet_1()
-            .clear_bit()
-            .ana_0p3a_dref_1()
-            .bits(15)
-            .ana_0p3a_mul_1()
-            .bits(7)
+    pmu.ext_ldo_p1_0p2a_ana().modify(|_, w| {
+        w.ana_0p2a_en_cur_lim_1().set_bit();
+        w.ana_0p2a_en_vdet_1().set_bit()
     });
-    pmu.ext_ldo_p1_0p3a().modify(|_, w| unsafe {
-        w._0p3a_force_tieh_sel_1()
-            .set_bit()
-            ._0p3a_tieh_sel_1()
-            .bits(0)
-            ._0p3a_tieh_1()
-            .clear_bit()
-            ._0p3a_xpd_1()
-            .set_bit()
+    pmu.ext_ldo_p1_0p2a().modify(|_, w| {
+        w._0p2a_force_tieh_sel_1().set_bit();
+        unsafe { w._0p2a_tieh_sel_1().bits(0) };
+        w._0p2a_tieh_1().set_bit();
+        w._0p2a_xpd_1().set_bit()
     });
-    delay.delay_millis(20);
-    pmu.ext_ldo_p1_0p3a().modify(|_, w| w._0p3a_tieh_1().set_bit());
-    delay.delay_millis(15);
+    delay.delay_micros(500);
+    // Drop inrush current limit once the output capacitor has charged.
+    pmu.ext_ldo_p1_0p2a_ana()
+        .modify(|_, w| w.ana_0p2a_en_cur_lim_1().clear_bit());
+    delay.delay_millis(2);
 
-    // 2. GPIO45 = SD_PWRn (active-LOW power switch MOSFET for MicroSD slot on Function-EV V1.4).
-    let sd_pwr_n = Output::new(unsafe { AnyPin::steal(45) }, Level::Low, OutputConfig::default());
+    // 2. Keep unused SDMMC DAT1 (GPIO40) & DAT2 (GPIO41) pulled high for clean SPI mode
+    let d1 = Input::new(unsafe { AnyPin::steal(40) }, InputConfig::default().with_pull(Pull::Up));
+    let d2 = Input::new(unsafe { AnyPin::steal(41) }, InputConfig::default().with_pull(Pull::Up));
+    core::mem::forget(d1);
+    core::mem::forget(d2);
+
+    // 3. GPIO45 = SD_PWRn (active-LOW power switch MOSFET for MicroSD slot on Function-EV V1.4).
+    //    Power-cycle cleanly (HIGH 25ms -> LOW 35ms) so the card resets cleanly into idle.
+    let mut sd_pwr_n = Output::new(unsafe { AnyPin::steal(45) }, Level::High, OutputConfig::default());
+    delay.delay_millis(25);
+    sd_pwr_n.set_low();
+    delay.delay_millis(35);
     core::mem::forget(sd_pwr_n);
-    delay.delay_millis(30);
 }
 
 fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
@@ -438,16 +440,32 @@ fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
     delay.delay_millis(10);
 
     let mut spi = SoftSpi::new(profile);
-    // >= 80 dummy clocks with CS high to enter SPI mode
+    // >= 80 dummy clocks with CS high and MOSI high to enter SPI mode
     spi.cs.set_high();
-    for _ in 0..12 {
+    spi.mosi.set_high();
+    for _ in 0..16 {
         let _ = spi.xfer(0xFF);
     }
 
-    // CMD0: GO_IDLE_STATE
+    // CMD0: GO_IDLE_STATE (clean CS low -> 0x40 0x00 0x00 0x00 0x00 0x95)
     let mut r1 = 0xFF;
     for _ in 0..8 {
-        r1 = spi.send_cmd(0, 0, 0x95);
+        spi.cs.set_high();
+        let _ = spi.xfer(0xFF);
+        spi.cs.set_low();
+        let _ = spi.xfer(0x40);
+        let _ = spi.xfer(0x00);
+        let _ = spi.xfer(0x00);
+        let _ = spi.xfer(0x00);
+        let _ = spi.xfer(0x00);
+        let _ = spi.xfer(0x95);
+        for _ in 0..32 {
+            let r = spi.xfer(0xFF);
+            if (r & 0x80) == 0 {
+                r1 = r;
+                break;
+            }
+        }
         if r1 == 0x01 {
             break;
         }

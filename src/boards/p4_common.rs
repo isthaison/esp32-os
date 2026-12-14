@@ -197,6 +197,7 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
         miso: 39,
         cs: 42,
         ldo4_3v3: true,
+        ch422g_cs: false,
     });
     report_service("sdcard", "storage", "External /sd (FAT32)", &sd_res);
     match sd_res {

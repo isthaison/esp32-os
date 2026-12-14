@@ -18,6 +18,8 @@ pub struct SdCardProfile {
     pub miso: u8,
     pub cs: u8,
     pub ldo4_3v3: bool,
+    /// Drive CS via CH422G I2C IO expander `EXIO4` (Waveshare ESP32-S3-Touch-LCD-4.3).
+    pub ch422g_cs: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -94,7 +96,8 @@ struct SoftSpi {
     sck: Output<'static>,
     mosi: Output<'static>,
     miso: Input<'static>,
-    cs: Output<'static>,
+    cs: Option<Output<'static>>,
+    ch422g_cs: bool,
     slow: bool,
     delay: Delay,
 }
@@ -107,14 +110,45 @@ impl SoftSpi {
             unsafe { AnyPin::steal(p.miso) },
             InputConfig::default().with_pull(Pull::Up),
         );
-        let cs = Output::new(unsafe { AnyPin::steal(p.cs) }, Level::High, OutputConfig::default());
+        let cs = if p.ch422g_cs {
+            #[cfg(feature = "drv-ch422g")]
+            let _ = crate::drivers::ch422g::set_sd_cs(true);
+            None
+        } else {
+            Some(Output::new(
+                unsafe { AnyPin::steal(p.cs) },
+                Level::High,
+                OutputConfig::default(),
+            ))
+        };
         Self {
             sck,
             mosi,
             miso,
             cs,
+            ch422g_cs: p.ch422g_cs,
             slow: true,
             delay: Delay::new(),
+        }
+    }
+
+    #[inline(always)]
+    fn cs_high(&mut self) {
+        if self.ch422g_cs {
+            #[cfg(feature = "drv-ch422g")]
+            let _ = crate::drivers::ch422g::set_sd_cs(true);
+        } else if let Some(ref mut pin) = self.cs {
+            pin.set_high();
+        }
+    }
+
+    #[inline(always)]
+    fn cs_low(&mut self) {
+        if self.ch422g_cs {
+            #[cfg(feature = "drv-ch422g")]
+            let _ = crate::drivers::ch422g::set_sd_cs(false);
+        } else if let Some(ref mut pin) = self.cs {
+            pin.set_low();
         }
     }
 
@@ -143,12 +177,12 @@ impl SoftSpi {
     }
 
     fn select(&mut self) {
-        self.cs.set_low();
+        self.cs_low();
         let _ = self.xfer(0xFF);
     }
 
     fn deselect(&mut self) {
-        self.cs.set_high();
+        self.cs_high();
         let _ = self.xfer(0xFF);
     }
 
@@ -441,7 +475,7 @@ fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
 
     let mut spi = SoftSpi::new(profile);
     // >= 80 dummy clocks with CS high and MOSI high to enter SPI mode
-    spi.cs.set_high();
+    spi.cs_high();
     spi.mosi.set_high();
     for _ in 0..16 {
         let _ = spi.xfer(0xFF);
@@ -450,9 +484,9 @@ fn probe_and_mount(profile: SdCardProfile) -> Result<SdInfo, &'static str> {
     // CMD0: GO_IDLE_STATE (clean CS low -> 0x40 0x00 0x00 0x00 0x00 0x95)
     let mut r1 = 0xFF;
     for _ in 0..8 {
-        spi.cs.set_high();
+        spi.cs_high();
         let _ = spi.xfer(0xFF);
-        spi.cs.set_low();
+        spi.cs_low();
         let _ = spi.xfer(0x40);
         let _ = spi.xfer(0x00);
         let _ = spi.xfer(0x00);

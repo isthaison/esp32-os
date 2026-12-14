@@ -27,7 +27,32 @@ pub fn bring_up_rgb(board: &Board, flush_console: fn()) {
                 let io_res = drivers::ch422g::init();
                 report_service("ch422g", "io", "CH422G I2C0", &io_res);
                 match io_res {
-                    Ok(()) => kprintln!("ch422g: IO expander ready (LCD/TP reset released)"),
+                    Ok(()) => {
+                        kprintln!("ch422g: IO expander ready (LCD/TP reset released)");
+                        // Waveshare ESP32-S3-Touch-LCD-4.3 MicroSD: SCK=12, MOSI=11, MISO=13, CS=CH422G EXIO4.
+                        let sd_res = drivers::sdcard::init(drivers::sdcard::SdCardProfile {
+                            sck: 12,
+                            mosi: 11,
+                            miso: 13,
+                            cs: 0,
+                            ldo4_3v3: false,
+                            ch422g_cs: true,
+                        });
+                        report_service("sdcard", "storage", "External /sd (FAT32)", &sd_res);
+                        match sd_res {
+                            Ok(sd) => kprintln!(
+                                "sdcard: mounted /sd ({} {} MiB, {}, {} files)",
+                                if sd.sdhc { "SDHC/XC" } else { "SDSC" },
+                                sd.capacity_mib,
+                                sd.fs_kind,
+                                sd.file_count
+                            ),
+                            Err(reason) => kprintln!(
+                                "sdcard: {} (insert card & run 'svc call fs mount_sd')",
+                                reason
+                            ),
+                        }
+                    }
                     Err(reason) => kprintln!("ch422g: unavailable ({})", reason),
                 }
             }

@@ -54,3 +54,15 @@ pub fn set_backlight(on: bool) -> Result<(), &'static str> {
     });
     write_outputs(next)
 }
+
+/// Drive the MicroSD card Chip Select (`SD_CS`) line via `EXIO4` (active-low).
+pub fn set_sd_cs(high: bool) -> Result<(), &'static str> {
+    let next = OUT_SHADOW.with(|s| {
+        if high {
+            *s | EXIO_SD_CS
+        } else {
+            *s & !EXIO_SD_CS
+        }
+    });
+    write_outputs(next)
+}

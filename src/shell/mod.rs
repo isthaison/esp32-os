@@ -280,10 +280,10 @@ fn cmd_tasks() {
 }
 
 fn cmd_services(args: &[&str]) {
-    if args.first().copied() == Some("call") {
+    if args.get(1).copied() == Some("call") {
         let action = match args.len() {
-            2 if args[1].contains(':') => alloc::string::String::from(args[1]),
-            3 => alloc::format!("{}:{}", args[1], args[2]),
+            3 if args[2].contains(':') => alloc::string::String::from(args[2]),
+            4 => alloc::format!("{}:{}", args[2], args[3]),
             _ => {
                 console::print_fmt(format_args!(
                     "usage: svc call <service>:<cmd> | svc call <service> <cmd>\r\n"
@@ -298,8 +298,8 @@ fn cmd_services(args: &[&str]) {
         }
         return;
     }
-    if args.first().copied() == Some("get") {
-        if let Some(tag) = args.get(1) {
+    if args.get(1).copied() == Some("get") {
+        if let Some(tag) = args.get(2) {
             let mut out = alloc::string::String::new();
             if crate::services::resolve_var(tag, &mut out) {
                 console::print_fmt(format_args!("{} = {}\r\n", tag, out));

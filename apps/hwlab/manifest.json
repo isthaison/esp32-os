@@ -1,0 +1,9 @@
+{
+  "id": "hwlab",
+  "title": "HW Lab",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "iot",
+  "color": "0x05BF",
+  "description": "Board GPIO Digital/Analog ADC1 tester, I2C0 scanner & RGB LED lab"
+}

@@ -1,0 +1,32 @@
+STATE|bpm=120
+STATE|running=0
+STATE|beat=1
+STATE|accum=0
+ICON|volume
+H|Metronome|{bpm} BPM · 4/4
+COL|8|1|0
+COL|4|0|96|0|14|card|18
+TEXT|Beat {beat} / 4  ·  {running==1?Playing:Stopped}|1|muted|center
+TEXT|{bpm} BPM|2|accent|center|1
+END
+BAR|Measure Position|beat|4
+ROW|6|0|42
+BTN|60 BPM|ev1|secondary|1
+BTN|90 BPM|ev2|secondary|1
+BTN|120 BPM|ev3|secondary|1
+BTN|150 BPM|ev4|secondary|1
+END
+ROW|6|0|42
+BTN|-5 BPM|ev5|secondary|1
+BTN|+5 BPM|ev6|secondary|1
+BTN|{running==1?Stop:Start}|ev7|primary|1
+END
+END
+TIMER|100|if running==1 then set accum=accum+bpm;if running==1 then if accum>=600 then set accum=accum-600;if running==1 then if accum>=600 then set _b2=0;if running==1 then if accum>=600 then if beat==1 then set _b2=1;if running==1 then if accum>=600 then if _b2==1 then beep:988:45;if running==1 then if accum>=600 then if _b2==0 then beep:659:35;if running==1 then if accum>=600 then set beat=(beat>=4?1:beat+1)
+ON|ev1|set bpm=60
+ON|ev2|set bpm=90
+ON|ev3|set bpm=120
+ON|ev4|set bpm=150
+ON|ev5|set bpm=(bpm>40?bpm-5:40)
+ON|ev6|set bpm=(bpm<220?bpm+5:220)
+ON|ev7|set running=(running==1?0:1);set accum=0;set beat=1

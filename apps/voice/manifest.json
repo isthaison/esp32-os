@@ -1,0 +1,9 @@
+{
+  "id": "voice",
+  "title": "Voice Lab",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "media",
+  "color": "0xA25F",
+  "description": "Offline Formant TTS speech synthesizer & ES8311 speaker demo"
+}

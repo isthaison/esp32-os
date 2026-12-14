@@ -74,8 +74,6 @@ pub const BOARD: Board = Board {
         super::ExpansionPin { port: "Header", label: "GPIO20", gpio: 20, kind: "GPIO/ADC" },
         super::ExpansionPin { port: "Header", label: "GPIO21", gpio: 21, kind: "GPIO/ADC" },
         super::ExpansionPin { port: "Header", label: "GPIO22", gpio: 22, kind: "GPIO/ADC" },
-        super::ExpansionPin { port: "Header", label: "GPIO32", gpio: 32, kind: "GPIO" },
-        super::ExpansionPin { port: "Header", label: "GPIO33", gpio: 33, kind: "GPIO" },
     ],
     notes: "7\" 1024x600 MIPI-DSI EK79007; GT911 touch (I2C GPIO7/8, reset GPIO23); ES8311 audio; ESP32-C6 over SDIO",
 };

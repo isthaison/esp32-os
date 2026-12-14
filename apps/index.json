@@ -240,6 +240,36 @@
       "color": "0x24BE",
       "description": "HyperOS / iOS style Control Center with quick tiles & sliders",
       "entry": "control/app.eapp"
+    },
+    {
+      "id": "hwlab",
+      "title": "HW Lab",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "iot",
+      "color": "0x05BF",
+      "description": "Board GPIO Digital/Analog ADC1 tester, I2C0 scanner & RGB LED lab",
+      "entry": "hwlab/app.eapp"
+    },
+    {
+      "id": "voice",
+      "title": "Voice Lab",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "media",
+      "color": "0xA25F",
+      "description": "Offline Formant TTS speech synthesizer & ES8311 speaker demo",
+      "entry": "voice/app.eapp"
+    },
+    {
+      "id": "metronome",
+      "title": "Metronome",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0xFC80",
+      "description": "Adjustable BPM beat metronome with ES8311 downbeat accent",
+      "entry": "metronome/app.eapp"
     }
   ]
 }

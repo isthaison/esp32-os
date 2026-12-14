@@ -137,6 +137,24 @@ Board **ESP32-P4-Function-EV** đã được nạp và kiểm tra với firmware
 - ESP32-C6 SDIO: 4-bit 20 MHz, Wi-Fi scan thấy 12 AP, BLE scan thấy 4 thiết bị
 - `c6 status`, `wifi status`, `ble status` đều trả về dữ liệu hợp lệ
 
+## Port & Chân GPIO mở rộng (`GpioService` / `I2cService`)
+
+Mỗi board khai báo danh sách chân mở rộng an toàn trong `BOARD.expansion_pins` (đã loại trừ toàn bộ chân màn hình, touch, audio, PSRAM, SDIO) để điều khiển Digital Output, đọc Digital Input, và đo Analog ADC1 (`0..4095` / `0..3300 mV`):
+
+| Board | Port / Header | Chân GPIO mở rộng | Chân hỗ trợ ADC1 |
+| --- | --- | --- | --- |
+| `p4-function-ev` | `J1` (40-pin) | `2, 3, 4, 5, 6, 20, 21, 22, 23, 32, 33` | `20, 21, 22, 23` |
+| `waveshare-p4-7b` | `Header` | `2, 3, 4, 5, 6, 20, 21, 22` *(loại 23/32/33 của LCD/Touch)* | `20, 21, 22` |
+| `waveshare-p4-nano` | `Header` | `2, 3, 4, 5, 6, 20, 21, 22, 23, 32, 33` | `20, 21, 22, 23` |
+| `guition-jc1060p470` | `J1` | `2, 3, 4, 5, 6, 21, 22, 32, 33` *(loại 20 PA, 23 BL)* | `21, 22` |
+| `s3-lcd-ev-v1-5` | `Header`, `USB/IO` | `4, 19, 20` | `4` |
+| `s3-devkitc-1` | `J1`, `J3` | `4, 5, 6, 7, 15, 16, 17, 18` | `4, 5, 6, 7` |
+| `esp32-s3-box-3` | `Pmod` | `10, 11, 12, 13, 14, 21` | `10` |
+| `lilygo-t-display-s3-touch` | `Header`, `Qwiic` | `1, 2, 3, 10, 11, 12, 13, 16` | `1, 2, 3, 10` |
+| `sunton-s3-8048s043` | `P4` | `11, 12, 13, 17, 18` | - |
+| `crowpanel-s3-7` | `GPIO_D`, `UART1` | `17, 18, 38` | - |
+| `waveshare-s3-lcd-4-3` / `7` | `Sensor`, `CAN/IO` | `6, 15, 16` | `6` |
+
 ## Nạp firmware ESP32-C6
 
 Board P4 dùng ESP32-C6 làm coprocessor Wi-Fi/BLE. Xem

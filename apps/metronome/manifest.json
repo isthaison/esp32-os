@@ -1,0 +1,9 @@
+{
+  "id": "metronome",
+  "title": "Metronome",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "utility",
+  "color": "0xFC80",
+  "description": "Adjustable BPM beat metronome with ES8311 downbeat accent"
+}

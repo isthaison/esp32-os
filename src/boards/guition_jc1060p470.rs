@@ -75,7 +75,6 @@ pub const BOARD: Board = Board {
         super::ExpansionPin { port: "J1", label: "GPIO6", gpio: 6, kind: "GPIO" },
         super::ExpansionPin { port: "J1", label: "GPIO21", gpio: 21, kind: "GPIO/ADC" },
         super::ExpansionPin { port: "J1", label: "GPIO22", gpio: 22, kind: "GPIO/ADC" },
-        super::ExpansionPin { port: "J1", label: "GPIO23", gpio: 23, kind: "GPIO/ADC" },
         super::ExpansionPin { port: "J1", label: "GPIO32", gpio: 32, kind: "GPIO" },
         super::ExpansionPin { port: "J1", label: "GPIO33", gpio: 33, kind: "GPIO" },
     ],

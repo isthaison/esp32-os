@@ -1,4 +1,5 @@
 import {
+  useState,
   SafeAreaView,
   ScrollView,
   View,
@@ -6,46 +7,50 @@ import {
   TouchableOpacity,
   StyleSheet,
   NativeModules,
+  Alert,
 } from "@esp32-os/react-native";
 
+const SPECS = [
+  { label: "OS Version", value: "{os_ver}" },
+  { label: "Model / Board", value: "{board}" },
+  { label: "Wi-Fi Network", value: "{wifi_ssid} ({wifi})" },
+  { label: "Kernel Heap", value: "{heap}" },
+  { label: "Internal Storage", value: "{int_storage}" },
+  { label: "External SD Card", value: "{sd_storage}" },
+  { label: "Uptime", value: "{uptime}s" },
+];
+
 export default function AboutApp() {
+  const [armed, setArmed] = useState(false);
+
+  function handleResetConfig() {
+    if (armed) {
+      NativeModules.Power.resetConfig();
+      setArmed(false);
+    } else {
+      setArmed(true);
+      Alert.alert("Tap Reset again to confirm");
+    }
+  }
+
   return (
     <SafeAreaView title="About" subtitle="{os_ver}" icon="oslogo">
       <ScrollView style={styles.list}>
-        <View style={styles.row}>
-          <Text style={styles.label}>OS Version</Text>
-          <Text style={styles.val}>{os_ver}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Model / Board</Text>
-          <Text style={styles.val}>{board}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Wi-Fi Network</Text>
-          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Kernel Heap</Text>
-          <Text style={styles.val}>{heap}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Internal Storage</Text>
-          <Text style={styles.val}>{int_storage}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>External SD Card</Text>
-          <Text style={styles.val}>{sd_storage}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Uptime</Text>
-          <Text style={styles.val}>{uptime}s</Text>
-        </View>
+        {SPECS.map((item) => (
+          <View key={item.label} style={styles.row}>
+            <Text style={styles.label}>{item.label}</Text>
+            <Text style={styles.val}>{item.value}</Text>
+          </View>
+        ))}
         <View style={styles.actions}>
           <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.openStore()}>
             <Text>App Store</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.openSettings()}>
             <Text>Settings</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="danger" onPress={handleResetConfig}>
+            <Text>{armed ? "Confirm Reset" : "Reset Config"}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -58,5 +63,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", height: 40, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 12 },
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 240 },
-  actions: { flexDirection: "row", gap: 8, height: 38 },
+  actions: { flexDirection: "row", gap: 6, height: 38 },
 });

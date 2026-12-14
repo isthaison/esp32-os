@@ -135,6 +135,10 @@ impl OsService for PowerService {
                 crate::gui::note_activity();
                 Some(msg)
             }
+            "reset_cfg" => {
+                config::reset();
+                Some("Config reset to defaults")
+            }
             "reboot" => crate::platform::reboot(),
             _ => None,
         }

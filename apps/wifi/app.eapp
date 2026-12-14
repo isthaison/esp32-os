@@ -1,18 +1,40 @@
 STATE|ssid=""
 STATE|pass=""
+STATE|url="http://example.com/"
+STATE|resp="Tap Fetch GET to test HTTP"
 ICON|wifi
-H|Wi-Fi|{wifi_state}
+SCR|wifi|Wi-Fi|
 COL|8|1|0
-ROW|8|0|40|0|10|card|14
+ROW|8|0|40|0|10|card|14|nav:http
 TEXT|{wifi_state}|1|accent||0|110
 TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
 END
 L|wifi_aps|ssid|1
 INP|Network SSID|ssid|Tap a network above or type SSID
 INP|Password|pass|Enter Wi-Fi password
-ROW|8|0|40
+ROW|6|0|40
 BTN|Scan|net:scan|primary|1
 BTN|Connect|net:connect:ssid:pass|primary|1
-BTN|Disconnect|net:disconnect|danger|1
+BTN|HTTP|nav:http|secondary|1
+BTN|Off|net:disconnect|danger|1
 END
 END
+ENDSCR
+SCR|http|HTTP & Sync|
+COL|8|1|0
+ROW|8|0|40|0|10|card|14
+TEXT|IP / Status|1|accent||0|110
+TEXT|{ip} - {fetch_status}|1|muted|right|1
+END
+INP|GET URL|url|http://host/path
+COL|4|0|96|0|12|card|16
+TEXT|Response Body|1|accent
+TEXT|{resp}|1|||1
+END
+ROW|6|0|40
+BTN|Fetch GET|net:fetch:resp:url|primary|1
+BTN|Sync Clock|locale:sync|secondary|1
+BTN|Back|nav:back|secondary|1
+END
+END
+ENDSCR

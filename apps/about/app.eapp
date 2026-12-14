@@ -1,3 +1,4 @@
+STATE|armed=0
 ICON|oslogo
 H|About|{os_ver}
 COL|6|1|0
@@ -29,8 +30,10 @@ ROW|8|0|40|0|10|card|12
 TEXT|Uptime|1|||1
 TEXT|{uptime}s|1|muted|right|0|240
 END
-ROW|8|0|38
+ROW|6|0|38
 BTN|App Store|net:store|primary|1
 BTN|Settings|sys:settings|secondary|1
+BTN|{armed?Confirm Reset:Reset Config}|ev1|danger|1
 END
 END
+ON|ev1|set _b0=0;if armed then set _b0=1;if _b0==1 then power:reset_cfg;if _b0==1 then set armed=0;if _b0==0 then set armed=1;if _b0==0 then toast:Tap Reset again to confirm

@@ -1,6 +1,8 @@
 import {
   useState,
-  SafeAreaView,
+  Navigator,
+  Screen,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
@@ -8,35 +10,70 @@ import {
   List,
   StyleSheet,
   NativeModules,
+  DateTime,
+  fetch,
+  navigation,
 } from "@esp32-os/react-native";
 
 export default function WifiApp() {
   const [ssid, setSsid] = useState("");
   const [pass, setPass] = useState("");
+  const [url, setUrl] = useState("http://example.com/");
+  const [resp, setResp] = useState("Tap Fetch GET to test HTTP");
 
   return (
-    <SafeAreaView title="Wi-Fi" subtitle="{wifi_state}" icon="wifi">
-      <View style={styles.col}>
-        <View style={styles.statusRow}>
-          <Text style={styles.lbl}>{wifi_state}</Text>
-          <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
+    <Navigator initial="wifi" icon="wifi">
+      <Screen name="wifi" title="Wi-Fi">
+        <View style={styles.col}>
+          <TouchableOpacity style={styles.statusRow} onPress={() => navigation.navigate("http")}>
+            <Text style={styles.lbl}>{wifi_state}</Text>
+            <Text style={styles.val}>{wifi_ssid} ({wifi})</Text>
+          </TouchableOpacity>
+          <List source="wifi_aps" onSelect="ssid" flex={1} />
+          <TextInput label="Network SSID" state="ssid" placeholder="Tap a network above or type SSID" />
+          <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.scan()}>
+              <Text>Scan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.connect("ssid", "pass")}>
+              <Text>Connect</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("http")}>
+              <Text>HTTP</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="danger" onPress={() => NativeModules.Net.disconnect()}>
+              <Text>Off</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-        <List source="wifi_aps" onSelect="ssid" flex={1} />
-        <TextInput label="Network SSID" state="ssid" placeholder="Tap a network above or type SSID" />
-        <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" />
-        <View style={styles.actions}>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.scan()}>
-            <Text>Scan</Text>
-          </TouchableOpacity>
-          <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.connect("ssid", "pass")}>
-            <Text>Connect</Text>
-          </TouchableOpacity>
-          <TouchableOpacity variant="danger" onPress={() => NativeModules.Net.disconnect()}>
-            <Text>Disconnect</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </SafeAreaView>
+      </Screen>
+
+      <Screen name="http" title="HTTP & Sync">
+        <ScrollView style={styles.col}>
+          <View style={styles.statusRow}>
+            <Text style={styles.lbl}>IP / Status</Text>
+            <Text style={styles.val}>{ip} - {fetch_status}</Text>
+          </View>
+          <TextInput label="GET URL" state="url" placeholder="http://host/path" />
+          <View style={styles.respCard}>
+            <Text style={styles.respHdr}>Response Body</Text>
+            <Text style={styles.respBody}>{resp}</Text>
+          </View>
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={() => fetch(url).then((t) => setResp(t))}>
+              <Text>Fetch GET</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => DateTime.sync()}>
+              <Text>Sync Clock</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
+              <Text>Back</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </Screen>
+    </Navigator>
   );
 }
 
@@ -45,5 +82,8 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: "row", height: 40, padding: 10, backgroundColor: "card", borderRadius: 14 },
   lbl: { color: "accent", width: 110 },
   val: { color: "muted", textAlign: "right", flex: 1 },
-  actions: { flexDirection: "row", gap: 8, height: 40 },
+  respCard: { height: 96, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 16 },
+  respHdr: { color: "accent" },
+  respBody: { flex: 1 },
+  actions: { flexDirection: "row", gap: 6, height: 40 },
 });

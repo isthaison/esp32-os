@@ -915,6 +915,7 @@ def _compile_js_stmt(
         "NativeModules.Power.lock()": "power:lock",
         "NativeModules.Power.toggleBootLock()": "power:lock_toggle",
         "NativeModules.Power.cycleAutoLock()": "power:autolock_cycle",
+        "NativeModules.Power.resetConfig()": "power:reset_cfg",
         "Notifications.clear()": "notify:clear",
         "Notifications.open()": "notify:open",
         "Notifications.toggleDnd()": "notify:dnd",

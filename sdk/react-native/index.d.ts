@@ -156,6 +156,7 @@ export declare const NativeModules: {
     toggleBootLock(): void;
     cycleAutoLock(): void;
     setAutoLock(secs: number): void;
+    resetConfig(): void;
     setPin(pinOrStateKey: string): void;
   };
   Sys: {

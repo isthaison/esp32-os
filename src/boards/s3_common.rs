@@ -1,0 +1,79 @@
+//! Shared ESP32-S3 RGB LCD Device-Tree-driven hardware bring-up.
+//!
+//! Covers ESP32-S3 boards with a 16-bit parallel RGB565 `LCD_CAM` panel,
+//! shared I2C0 bus, optional CH422G IO expander, and GT911 capacitive touch.
+//! Every subsystem reports its lifecycle state into [`crate::kernel::service`].
+
+use alloc::boxed::Box;
+use esp_hal::peripherals::{DMA_CH0, I2C0, LCD_CAM, PSRAM};
+
+use crate::boards::{Board, report_service};
+use crate::drivers;
+use crate::gui;
+
+/// Bring up an ESP32-S3 RGB LCD [`Board`] from its declarative manifest.
+pub fn bring_up_rgb(board: &Board, flush_console: fn()) {
+    let mut touch: Option<Box<dyn drivers::TouchDevice>> = None;
+
+    if let Some(touch_cfg) = board.touch {
+        let i2c_res = drivers::i2c_bus::init(
+            unsafe { I2C0::steal() },
+            touch_cfg.sda,
+            touch_cfg.scl,
+            400,
+        );
+        report_service("i2c0", "bus", "I2C0 400kHz", &i2c_res);
+        if let Err(reason) = i2c_res {
+            kprintln!("i2c0: init failed ({})", reason);
+        } else {
+            #[cfg(feature = "drv-ch422g")]
+            {
+                let io_res = drivers::ch422g::init();
+                report_service("ch422g", "io", "CH422G I2C0", &io_res);
+                match io_res {
+                    Ok(()) => kprintln!("ch422g: IO expander ready (LCD/TP reset released)"),
+                    Err(reason) => kprintln!("ch422g: unavailable ({})", reason),
+                }
+            }
+
+            let t_res = drivers::touch::Touch::init(touch_cfg);
+            report_service("touch", "input", "GT911 I2C0", &t_res);
+            match t_res {
+                Ok(t) => {
+                    kprintln!(
+                        "touch: Goodix ready on I2C GPIO{}/GPIO{} ({:#04x})",
+                        touch_cfg.sda,
+                        touch_cfg.scl,
+                        touch_cfg.address
+                    );
+                    touch = Some(Box::new(t));
+                }
+                Err(reason) => kprintln!("touch: unavailable ({})", reason),
+            }
+        }
+    }
+
+    if let Some(rgb_cfg) = board.rgb_display {
+        let disp_res = drivers::display_s3_rgb::S3RgbDisplay::init(
+            unsafe { PSRAM::steal() },
+            unsafe { LCD_CAM::steal() },
+            unsafe { DMA_CH0::steal() },
+            rgb_cfg,
+        );
+        report_service("display", "driver", "RGB565 LCD_CAM", &disp_res);
+        match disp_res {
+            Ok(disp) => {
+                gui::start(Box::new(disp), touch);
+                kprintln!(
+                    "display: {}x{} 16-bit RGB565 LCD_CAM streaming from PSRAM ({} MHz)",
+                    rgb_cfg.width,
+                    rgb_cfg.height,
+                    rgb_cfg.pclk_mhz
+                );
+            }
+            Err(reason) => kprintln!("display: unavailable ({})", reason),
+        }
+    }
+
+    flush_console();
+}

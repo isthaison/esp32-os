@@ -13,6 +13,9 @@
 #[cfg(feature = "chip-esp32p4")]
 pub mod p4_common;
 
+#[cfg(all(feature = "chip-esp32s3", feature = "drv-s3-rgb"))]
+pub mod s3_common;
+
 #[cfg(feature = "board-s3-devkitc-1")]
 mod espressif_s3_devkitc_1;
 #[cfg(feature = "board-s3-devkitc-1")]

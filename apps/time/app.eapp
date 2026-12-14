@@ -1,13 +1,21 @@
+STATE|tick=0
 ICON|bell
 H|Clock|{tz}
 COL|10|1|0
-COL|4|0|96|0|14|card|20
-TEXT|{tz} ({h24})|1|muted|center
+COL|4|0|112|0|14|card|20
+TEXT|{date}|1|text|center
 TEXT|{clock}|2|accent|center|1
+TEXT|{tz} ({h24}) · {time_synced}|1|muted|center
 END
 ROW|8|0|42
 BTN|UTC -1h|locale:tz-|secondary|1
 BTN|12h / 24h|locale:24h|primary|1
 BTN|UTC +1h|locale:tz+|secondary|1
 END
+ROW|8|0|42
+BTN|-1 Day|locale:day-|secondary|1
+BTN|Sync Net|locale:sync|primary|1
+BTN|+1 Day|locale:day+|secondary|1
 END
+END
+TIMER|1000|set tick=tick+1

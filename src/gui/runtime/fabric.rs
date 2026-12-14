@@ -1252,9 +1252,15 @@ fn flush_dep_effects(script: &str) {
     }
 }
 
-/// Advance any `TIMER|<ms>|<stmts>` (`useInterval` / `setInterval`) hooks for the active `.eapp`.
-/// Fast-paths with a single lock-free atomic check when no timer is due (0 allocs, 0 locks).
+/// Advance any `TIMER|<ms>|<stmts>` (`useInterval` / `setInterval`) hooks and in-flight `fetch()` requests.
+/// Fast-paths with lock-free atomic checks when idle (0 allocs, 0 locks).
 pub fn tick(now_ms: u64) {
+    if services::net::poll_fetch() {
+        if app_vm::watched_effect_mask() != 0 {
+            let _ = with_active_script(|_, script| flush_dep_effects(script));
+        }
+        mark_dirty();
+    }
     if !app_vm::has_due_timer(now_ms) {
         return;
     }

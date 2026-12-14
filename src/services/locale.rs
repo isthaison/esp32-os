@@ -1,4 +1,4 @@
-//! Locale, language & clock OS service (`locale:*`, `{lang}`, `{clock}`, `{tz}`, `{24h}`).
+//! Locale, language, calendar date & clock OS service (`locale:*`, `{lang}`, `{clock}`, `{date}`, `{datetime}`, `{iso_date}`, `{weekday}`, `{tz}`, `{24h}`).
 
 use core::fmt::Write;
 
@@ -18,7 +18,7 @@ impl OsService for LocaleService {
     }
 
     fn detail(&self) -> &'static str {
-        "Language, timezone & clock"
+        "Language, timezone, date & clock"
     }
 
     fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
@@ -46,6 +46,83 @@ impl OsService for LocaleService {
                 }
                 true
             }
+            "date" => {
+                if let Some(dt) = time::wall_datetime() {
+                    let mut tmp = alloc::string::String::new();
+                    time::format_date(&mut tmp, &dt);
+                    let _ = out.write_str(&tmp);
+                } else {
+                    let _ = out.write_str("Not synced");
+                }
+                true
+            }
+            "iso_date" => {
+                if let Some(dt) = time::wall_datetime() {
+                    let _ = write!(out, "{:04}-{:02}-{:02}", dt.year, dt.month, dt.day);
+                } else {
+                    let _ = out.write_str("----/--/--");
+                }
+                true
+            }
+            "datetime" => {
+                if let Some(dt) = time::wall_datetime() {
+                    let mut clk = alloc::string::String::new();
+                    time::format_clock(&mut clk, dt.hour, dt.minute, Some(dt.second));
+                    let _ = write!(out, "{:02}/{:02}/{:04} {}", dt.day, dt.month, dt.year, clk);
+                } else {
+                    let s = time::seconds();
+                    let _ = write!(out, "Uptime {:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
+                }
+                true
+            }
+            "weekday" => {
+                if let Some(dt) = time::wall_datetime() {
+                    let _ = out.write_str(dt.weekday_str());
+                } else {
+                    let _ = out.write_str("---");
+                }
+                true
+            }
+            "year" => {
+                let v = time::wall_datetime().map(|d| d.year).unwrap_or(2026);
+                let _ = write!(out, "{:04}", v);
+                true
+            }
+            "month" => {
+                let v = time::wall_datetime().map(|d| d.month).unwrap_or(1);
+                let _ = write!(out, "{:02}", v);
+                true
+            }
+            "day" => {
+                let v = time::wall_datetime().map(|d| d.day).unwrap_or(1);
+                let _ = write!(out, "{:02}", v);
+                true
+            }
+            "hour" => {
+                let v = time::wall_datetime()
+                    .map(|d| d.hour)
+                    .unwrap_or(((time::seconds() / 3600) % 24) as u8);
+                let _ = write!(out, "{:02}", v);
+                true
+            }
+            "minute" => {
+                let v = time::wall_datetime()
+                    .map(|d| d.minute)
+                    .unwrap_or(((time::seconds() / 60) % 60) as u8);
+                let _ = write!(out, "{:02}", v);
+                true
+            }
+            "second" => {
+                let v = time::wall_datetime()
+                    .map(|d| d.second)
+                    .unwrap_or((time::seconds() % 60) as u8);
+                let _ = write!(out, "{:02}", v);
+                true
+            }
+            "time_synced" => {
+                let _ = out.write_str(if time::is_wall_synced() { "Synced" } else { "Unsynced" });
+                true
+            }
             "tz" => {
                 let _ = write!(out, "UTC{:+}", time::tz_offset_hours());
                 true
@@ -59,6 +136,32 @@ impl OsService for LocaleService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(rest) = cmd.strip_prefix("set_time:") {
+            let mut sp = rest.split(':');
+            if let (Some(hs), Some(ms)) = (sp.next(), sp.next()) {
+                if let (Ok(h), Ok(m)) = (hs.trim().parse::<u8>(), ms.trim().parse::<u8>()) {
+                    let s = sp.next().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+                    time::set_wall_hms(h % 24, m % 60, s % 60);
+                    return Some("Time updated");
+                }
+            }
+            return Some("Invalid time format");
+        }
+        if let Some(rest) = cmd.strip_prefix("set_date:") {
+            let mut sp = rest.split(|c| c == ':' || c == '-');
+            if let (Some(ys), Some(ms), Some(ds)) = (sp.next(), sp.next(), sp.next()) {
+                if let (Ok(y), Ok(m), Ok(d)) = (
+                    ys.trim().parse::<u16>(),
+                    ms.trim().parse::<u8>(),
+                    ds.trim().parse::<u8>(),
+                ) {
+                    let (h, min, s) = time::wall_hms().unwrap_or((12, 0, 0));
+                    time::set_utc_datetime(y.clamp(2000, 2099), m.clamp(1, 12), d.clamp(1, 31), h, min, s);
+                    return Some("Date updated");
+                }
+            }
+            return Some("Invalid date format");
+        }
         match cmd {
             "en" => {
                 #[cfg(feature = "has-display")]
@@ -95,6 +198,34 @@ impl OsService for LocaleService {
                 time::set_use_24h(next);
                 config::set_clock_prefs(time::tz_offset_hours(), next);
                 Some(if next { "24-hour clock" } else { "12-hour clock" })
+            }
+            "day+" => {
+                time::shift_days(1);
+                Some("Date +1 day")
+            }
+            "day-" => {
+                time::shift_days(-1);
+                Some("Date -1 day")
+            }
+            "sync" => {
+                #[cfg(feature = "drv-net-c6")]
+                {
+                    return if crate::drivers::net_c6::request_time_sync() {
+                        Some("Syncing Internet time...")
+                    } else {
+                        Some("Connect Wi-Fi to sync time")
+                    };
+                }
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                {
+                    return if crate::drivers::net_s3::request_time_sync() {
+                        Some("Syncing Internet time...")
+                    } else {
+                        Some("Connect Wi-Fi to sync time")
+                    };
+                }
+                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+                Some("No Wi-Fi driver")
             }
             _ => None,
         }

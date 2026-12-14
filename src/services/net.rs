@@ -1,10 +1,157 @@
-//! Network & Wi-Fi OS service (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`).
+//! Network, Wi-Fi & async HTTP fetch OS service (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`, `{fetch_status}`, `{fetch_body}`).
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::kernel::app_vm;
+use crate::kernel::sync::Mutex;
 
 use super::OsService;
+
+static FETCH_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+struct FetchState {
+    target_key: [u8; app_vm::MAX_KEY_LEN],
+    target_len: usize,
+    status: &'static str,
+    body: [u8; app_vm::MAX_STR_LEN],
+    body_len: usize,
+}
+
+impl FetchState {
+    const fn new() -> Self {
+        Self {
+            target_key: [0; app_vm::MAX_KEY_LEN],
+            target_len: 0,
+            status: "Idle",
+            body: [0; app_vm::MAX_STR_LEN],
+            body_len: 0,
+        }
+    }
+}
+
+static FETCH_STATE: Mutex<FetchState> = Mutex::new(FetchState::new());
+
+fn parse_url(raw: &str) -> Option<(bool, &str, u16, &str)> {
+    let s = raw.trim();
+    let (is_https, rest) = if let Some(r) = s.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix("http://") {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().ok()?),
+        None => (authority, if is_https { 443 } else { 80 }),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((is_https, host, port, path))
+}
+
+fn sanitize_snippet(raw: &[u8], out: &mut [u8; app_vm::MAX_STR_LEN]) -> usize {
+    let text = core::str::from_utf8(raw).unwrap_or("").trim();
+    let mut len = 0usize;
+    let mut prev_ws = false;
+    for &b in text.as_bytes() {
+        if len >= app_vm::MAX_STR_LEN {
+            break;
+        }
+        if b == b'\r' || b == b'\n' || b == b'\t' || b == b' ' {
+            if !prev_ws && len > 0 {
+                out[len] = b' ';
+                len += 1;
+                prev_ws = true;
+            }
+        } else if (0x20..=0x7E).contains(&b) {
+            out[len] = b;
+            len += 1;
+            prev_ws = false;
+        }
+    }
+    while len > 0 && out[len - 1] == b' ' {
+        len -= 1;
+    }
+    len
+}
+
+/// Poll in-flight `net:fetch` HTTP request (lock-free O(1) fast-path when idle).
+/// Returns `true` when the fetch completes or errors so the GUI repaints and flushes effects.
+pub fn poll_fetch() -> bool {
+    if !FETCH_ACTIVE.load(Ordering::Relaxed) {
+        return false;
+    }
+    #[cfg(feature = "drv-net-c6")]
+    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> =
+        match crate::drivers::net_c6::http_status() {
+            crate::drivers::net_c6::HttpStatus::Done => {
+                Some(Ok(crate::drivers::net_c6::take_http_body()))
+            }
+            crate::drivers::net_c6::HttpStatus::Error => {
+                Some(Err(crate::drivers::net_c6::http_error()))
+            }
+            _ => None,
+        };
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> =
+        match crate::drivers::net_s3::http_status() {
+            crate::drivers::net_s3::HttpStatus::Done => {
+                Some(Ok(crate::drivers::net_s3::take_http_body()))
+            }
+            crate::drivers::net_s3::HttpStatus::Error => {
+                Some(Err(crate::drivers::net_s3::http_error()))
+            }
+            _ => None,
+        };
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> = Some(Err("No Wi-Fi"));
+
+    let Some(res) = done_or_err else {
+        return false;
+    };
+    FETCH_ACTIVE.store(false, Ordering::Relaxed);
+    let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
+    let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
+    let (klen, vlen) = FETCH_STATE.with(|fs| {
+        let kl = fs.target_len.min(app_vm::MAX_KEY_LEN);
+        kbuf[..kl].copy_from_slice(&fs.target_key[..kl]);
+        let vl = match res {
+            Ok(bytes) => {
+                fs.status = "OK";
+                let n = sanitize_snippet(&bytes, &mut fs.body);
+                fs.body_len = n;
+                vbuf[..n].copy_from_slice(&fs.body[..n]);
+                n
+            }
+            Err(err) => {
+                fs.status = "Error";
+                let prefix = b"Error: ";
+                let mut n = prefix.len().min(app_vm::MAX_STR_LEN);
+                fs.body[..n].copy_from_slice(&prefix[..n]);
+                let eb = err.as_bytes();
+                let rem = (app_vm::MAX_STR_LEN - n).min(eb.len());
+                fs.body[n..n + rem].copy_from_slice(&eb[..rem]);
+                n += rem;
+                fs.body_len = n;
+                vbuf[..n].copy_from_slice(&fs.body[..n]);
+                n
+            }
+        };
+        (kl, vl)
+    });
+    if klen > 0 {
+        let key = core::str::from_utf8(&kbuf[..klen]).unwrap_or("");
+        let val = core::str::from_utf8(&vbuf[..vlen]).unwrap_or("");
+        app_vm::set_str(key, val);
+    }
+    true
+}
 
 pub struct NetService;
 
@@ -126,11 +273,75 @@ impl OsService for NetService {
                 let _ = out.write_str("No Wi-Fi driver");
                 true
             }
+            "fetch_status" => {
+                let st = FETCH_STATE.with(|fs| fs.status);
+                let _ = out.write_str(st);
+                true
+            }
+            "fetch_body" => {
+                let mut buf = [0u8; app_vm::MAX_STR_LEN];
+                let len = FETCH_STATE.with(|fs| {
+                    let n = fs.body_len.min(app_vm::MAX_STR_LEN);
+                    buf[..n].copy_from_slice(&fs.body[..n]);
+                    n
+                });
+                let s = core::str::from_utf8(&buf[..len]).unwrap_or("");
+                let _ = out.write_str(if s.is_empty() { "-" } else { s });
+                true
+            }
             _ => false,
         }
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(rest) = cmd.strip_prefix("fetch:") {
+            let (target_key, url_tok) = match rest.split_once(':') {
+                Some((tk, u)) => (tk.trim(), u.trim()),
+                None => ("", rest.trim()),
+            };
+            let mut ubuf = [0u8; app_vm::MAX_STR_LEN];
+            let url = match app_vm::read_str(url_tok, &mut ubuf) {
+                Some(ul) => core::str::from_utf8(&ubuf[..ul]).unwrap_or("").trim(),
+                None => url_tok,
+            };
+            let Some((is_https, host, port, path)) = parse_url(url) else {
+                return Some("Invalid URL");
+            };
+            #[cfg(feature = "drv-net-c6")]
+            let ok = {
+                if is_https {
+                    return Some("Use http:// on ESP32-P4");
+                }
+                crate::drivers::net_c6::request_http_get(host, port, path)
+            };
+            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+            let ok = if is_https {
+                crate::drivers::net_s3::request_https_get(host, port, path)
+            } else {
+                crate::drivers::net_s3::request_http_get(host, port, path)
+            };
+            #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+            let ok = {
+                let _ = (is_https, host, port, path);
+                false
+            };
+            if !ok {
+                return Some("Wi-Fi offline or HTTP busy");
+            }
+            FETCH_STATE.with(|fs| {
+                let kb = target_key.as_bytes();
+                let kl = kb.len().min(app_vm::MAX_KEY_LEN);
+                fs.target_key[..kl].copy_from_slice(&kb[..kl]);
+                fs.target_len = kl;
+                fs.status = "Loading...";
+                fs.body_len = 0;
+            });
+            FETCH_ACTIVE.store(true, Ordering::Relaxed);
+            if !target_key.is_empty() {
+                app_vm::set_str(target_key, "Loading...");
+            }
+            return Some("Fetching...");
+        }
         if let Some(rest) = cmd.strip_prefix("connect:") {
             if let Some((ssid_key, pass_key)) = rest.split_once(':') {
                 let mut sb = [0u8; app_vm::MAX_STR_LEN];

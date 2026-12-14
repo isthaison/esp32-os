@@ -47,6 +47,24 @@ export declare function useReducer<S extends number | string | boolean, A extend
   initial: S,
 ): [S, (action: A) => void];
 
+export declare function fetch(
+  urlOrStateKey: string,
+  targetStateKey?: string,
+): {
+  then(onFulfilled: (text: string) => void): void;
+};
+
+export declare const DateTime: {
+  sync(): void;
+  nextDay(): void;
+  prevDay(): void;
+  tzUp(): void;
+  tzDown(): void;
+  toggle24h(): void;
+  setTime(hour: number, minute: number): void;
+  setDate(year: number, month: number, day: number): void;
+};
+
 export declare const Alert: {
   alert(message: string): void;
 };
@@ -84,6 +102,11 @@ export declare const NativeModules: {
     tzUp(): void;
     tzDown(): void;
     toggle24h(): void;
+    sync(): void;
+    nextDay(): void;
+    prevDay(): void;
+    setTime(hour: number, minute: number): void;
+    setDate(year: number, month: number, day: number): void;
   };
   Fs: {
     save(filename: string, stateKey: string): void;
@@ -107,6 +130,7 @@ export declare const NativeModules: {
     scan(): void;
     connect(ssidKey: string, passKey: string): void;
     disconnect(): void;
+    fetch(urlOrStateKey: string, targetStateKey: string): void;
     openWifi(): void;
     openBle(): void;
     openStore(): void;
@@ -273,12 +297,25 @@ declare global {
   const fs_list: string;
   const lang: string;
   const clock: string;
+  const date: string;
+  const datetime: string;
+  const iso_date: string;
+  const weekday: string;
+  const year: string;
+  const month: string;
+  const day: string;
+  const hour: string;
+  const minute: string;
+  const second: string;
+  const time_synced: string;
   const tz: string;
   const h24: string;
   const wifi: string;
   const wifi_state: string;
   const wifi_ssid: string;
   const wifi_aps: string;
+  const fetch_status: string;
+  const fetch_body: string;
   const pkg_count: string;
   const pkg_installed: string;
   const pkg_remote: string;

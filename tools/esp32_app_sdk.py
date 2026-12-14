@@ -543,6 +543,31 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Net\.connect\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"net:connect:{m.group(1)}:{m.group(2)}"
+    # fetch(url).then(text => setResp(text)) or fetch(url).then(setResp)
+    m = re.match(
+        r'^fetch\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)\.then\(\s*(?:\(?\s*[a-zA-Z0-9_]+\s*\)?\s*=>\s*([a-zA-Z0-9_]+)\([^)]*\)|([a-zA-Z0-9_]+))\s*\)$',
+        s,
+    )
+    if m:
+        url_arg = m.group(1) if m.group(1) is not None else m.group(2)
+        setter_fn = m.group(3) or m.group(4)
+        target_var = setters.get(setter_fn, setter_fn)
+        return f"net:fetch:{target_var}:{url_arg}"
+    # fetch(url, "target") or NativeModules.Net.fetch(url, "target")
+    m = re.match(
+        r'^(?:fetch|NativeModules\.Net\.fetch)\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*,\s*["\']([^"\']+)["\']\s*\)$',
+        s,
+    )
+    if m:
+        url_arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"net:fetch:{m.group(3)}:{url_arg}"
+    # DateTime.setTime(h, m) / DateTime.setDate(y, m, d)
+    m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setTime\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
+    if m:
+        return f"locale:set_time:{m.group(1)}:{m.group(2)}"
+    m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setDate\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
+    if m:
+        return f"locale:set_date:{m.group(1)}:{m.group(2)}:{m.group(3)}"
     m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"sys:app:{m.group(1)}"
@@ -565,6 +590,15 @@ def _compile_js_stmt(
         "NativeModules.Locale.tzUp()": "locale:tz+",
         "NativeModules.Locale.tzDown()": "locale:tz-",
         "NativeModules.Locale.toggle24h()": "locale:24h",
+        "NativeModules.Locale.sync()": "locale:sync",
+        "NativeModules.Locale.nextDay()": "locale:day+",
+        "NativeModules.Locale.prevDay()": "locale:day-",
+        "DateTime.tzUp()": "locale:tz+",
+        "DateTime.tzDown()": "locale:tz-",
+        "DateTime.toggle24h()": "locale:24h",
+        "DateTime.sync()": "locale:sync",
+        "DateTime.nextDay()": "locale:day+",
+        "DateTime.prevDay()": "locale:day-",
         "NativeModules.Audio.volumeUp()": "beep:vol+",
         "NativeModules.Audio.volumeDown()": "beep:vol-",
         "NativeModules.Audio.toggleMute()": "beep:mute",
@@ -1940,12 +1974,59 @@ const styles = StyleSheet.create({
         print("Output:\n" + pout, file=sys.stderr)
         return 1
 
+    fetch_dt_sample = """
+import { useState, SafeAreaView, View, Text, TouchableOpacity, fetch, DateTime } from "@esp32-os/react-native";
+export default function FetchDtApp() {
+  const [url, setUrl] = useState("http://192.168.1.10:8088/index.json");
+  const [resp, setResp] = useState("Ready");
+  return (
+    <SafeAreaView title="FetchDT" subtitle="{date}" icon="globe">
+      <View>
+        <Text>{datetime} ({fetch_status})</Text>
+        <Text>{resp}</Text>
+        <TouchableOpacity variant="primary" onPress={() => fetch("http://example.com/api").then(t => setResp(t))}>
+          <Text>Fetch Literal</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => fetch(url, "resp")}>
+          <Text>Fetch Var</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => DateTime.sync()}>
+          <Text>Sync</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => DateTime.setTime(9, 30)}>
+          <Text>Set 9:30</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => DateTime.setDate(2026, 12, 14)}>
+          <Text>Set Date</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    fout = compile_tsx_to_eapp(fetch_dt_sample)
+    fetch_dt_expected = [
+        "H|FetchDT|{date}",
+        "TEXT|{datetime} ({fetch_status})|1",
+        "BTN|Fetch Literal|net:fetch:resp:http://example.com/api|primary|1",
+        "BTN|Fetch Var|net:fetch:resp:url|secondary|1",
+        "BTN|Sync|locale:sync|secondary|1",
+        "BTN|Set 9:30|locale:set_time:9:30|secondary|1",
+        "BTN|Set Date|locale:set_date:2026:12:14|secondary|1",
+    ]
+    ffailed = [s for s in fetch_dt_expected if s not in fout]
+    if ffailed:
+        print("FETCH/DATETIME TEST FAILED. Missing:", ffailed, file=sys.stderr)
+        print("Output:\n" + fout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
         ("valid_cond", len(validate_eapp_text("cond", cout)) == 0),
         ("valid_reducer", len(validate_eapp_text("reducer", rout)) == 0),
         ("valid_parser", len(validate_eapp_text("parser", pout)) == 0),
+        ("valid_fetch_dt", len(validate_eapp_text("fetch_dt", fout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -1959,7 +2040,7 @@ const styles = StyleSheet.create({
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

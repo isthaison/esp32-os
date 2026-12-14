@@ -1,6 +1,7 @@
 import {
   SafeAreaView,
   ScrollView,
+  FlatList,
   View,
   Text,
   TouchableOpacity,
@@ -9,6 +10,12 @@ import {
 } from "@esp32-os/react-native";
 
 export default function LanguageApp() {
+  const languages = [
+    { code: "en" as const, badge: "EN", name: "English (United States)", bg: styles.bgBlue },
+    { code: "vi" as const, badge: "VI", name: "Tieng Viet (Vietnam)", bg: styles.bgRed },
+    { code: "zh" as const, badge: "ZH", name: "Zhongwen (Chinese)", bg: styles.bgOrange },
+  ];
+
   return (
     <SafeAreaView title="Language & Region" subtitle="{lang}" icon="globe">
       <ScrollView style={styles.list}>
@@ -20,21 +27,16 @@ export default function LanguageApp() {
           <Text style={styles.label}>Local Clock</Text>
           <Text style={styles.val}>{clock}</Text>
         </View>
-        <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("en")}>
-          <View style={[styles.badge, styles.bgBlue]}><Text style={styles.badgeTxt}>EN</Text></View>
-          <Text style={styles.label}>English (United States)</Text>
-          <Text style={styles.chev}>&gt;</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("vi")}>
-          <View style={[styles.badge, styles.bgRed]}><Text style={styles.badgeTxt}>VI</Text></View>
-          <Text style={styles.label}>Tieng Viet (Vietnam)</Text>
-          <Text style={styles.chev}>&gt;</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row} onPress={() => NativeModules.Locale.setLang("zh")}>
-          <View style={[styles.badge, styles.bgOrange]}><Text style={styles.badgeTxt}>ZH</Text></View>
-          <Text style={styles.label}>Zhongwen (Chinese)</Text>
-          <Text style={styles.chev}>&gt;</Text>
-        </TouchableOpacity>
+        <FlatList
+          data={languages}
+          renderItem={({ item }) => (
+            <TouchableOpacity key={item.code} style={styles.row} onPress={() => NativeModules.Locale.setLang(item.code)}>
+              <View style={[styles.badge, item.bg]}><Text style={styles.badgeTxt}>{item.badge}</Text></View>
+              <Text style={styles.label}>{item.name}</Text>
+              <Text style={styles.chev}>&gt;</Text>
+            </TouchableOpacity>
+          )}
+        />
         <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Locale.tzDown()}>
             <Text>UTC -1h</Text>

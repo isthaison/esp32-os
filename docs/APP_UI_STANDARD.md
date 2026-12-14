@@ -27,6 +27,11 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 - `{cond ? <A /> : <B />}` → `IF|<cond>` ... `ELSE` ... `ENDIF` (nested up to depth 8).
 - `{cond ? "Pause" : "Start"}` → inline ternary template `{cond?Pause:Start}` inside `<Text>` or `<TouchableOpacity>`.
 - **Local Reusable Components**: `function MetricRow({ label, value }) { return (...); }` and `const CardBox = ({ children }) => (...)` are compile-time inlined with prop & `{children}` substitution (zero runtime overhead).
+- **Loops & List Rendering (`.map()`, `.flatMap()`, `Array.from()`, `<FlatList>`)**:
+  - `{ITEMS.map((item, idx) => (<View key={idx}>...</View>))}` — supports `const ITEMS = [...]`, inline `[...].map(...)`, destructured `({ label, freq }) => ...`, nested 2D `.map()`, and conditional JSX inside mapped items.
+  - `{GROUPS.flatMap((g) => [<Text>{g.title}</Text>, ...])}`, `{GROUPS.flatMap((g) => g.items.map(...))}`, and chained `{GROUPS.flatMap((g) => g.items).map(...)}` — compile-time flattened with zero runtime overhead.
+  - `{Array.from({ length: N }, (_, i) => (<Text key={i}>Step {i + 1}</Text>))}` — fixed-count numbered loops (including `ARR.length`).
+  - `<FlatList data={ITEMS} renderItem={({ item, index }) => (...)} />` for static data lists, or `<FlatList source="wifi_aps" onSelect="..." flex={1} />` for dynamic OS service lists (alias of `<List>`).
 - **JSX Fragments & Template Literals**: `<> ... </>` / `<Fragment>`, `` {`Count: ${n}`} ``, boolean shorthand props (`disabled`), single-expression `useCallback(() => setX(x + 1), [x])`, and quote-safe comment stripping (`//`, `/* */`, `{/* */}`).
 
 ## Standard Host Components (`App.tsx` → `.eapp`)

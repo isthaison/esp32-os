@@ -209,12 +209,13 @@ export declare function Screen(props: {
   children?: any;
 }): any;
 
-export declare function View(props: { style?: StyleAttr; children?: any }): any;
-export declare function ScrollView(props: { style?: StyleAttr; children?: any }): any;
-export declare function Text(props: { style?: StyleAttr; children?: any }): any;
-export declare function Spacer(props: { flex?: number }): any;
+export declare function View(props: { key?: string | number; style?: StyleAttr; children?: any }): any;
+export declare function ScrollView(props: { key?: string | number; style?: StyleAttr; children?: any }): any;
+export declare function Text(props: { key?: string | number; style?: StyleAttr; children?: any }): any;
+export declare function Spacer(props: { key?: string | number; flex?: number }): any;
 
 export declare function TouchableOpacity(props: {
+  key?: string | number;
   style?: StyleAttr;
   variant?: ButtonVariant;
   onPress?: () => void;
@@ -222,6 +223,7 @@ export declare function TouchableOpacity(props: {
 }): any;
 
 export declare function Pressable(props: {
+  key?: string | number;
   style?: StyleAttr;
   variant?: ButtonVariant;
   onPress?: () => void;
@@ -229,6 +231,7 @@ export declare function Pressable(props: {
 }): any;
 
 export declare function Switch(props: {
+  key?: string | number;
   label: string;
   state: string;
   value?: number | boolean;
@@ -236,18 +239,21 @@ export declare function Switch(props: {
 }): any;
 
 export declare function NativeView(props: {
+  key?: string | number;
   provider: "cam";
   style?: ViewStyle;
   flex?: number;
 }): any;
 
 export declare function Card(props: {
+  key?: string | number;
   title: string;
   body: string;
   style?: ViewStyle;
 }): any;
 
 export declare function StatRow(props: {
+  key?: string | number;
   label1: string;
   value1: string;
   label2: string;
@@ -255,12 +261,14 @@ export declare function StatRow(props: {
 }): any;
 
 export declare function ProgressBar(props: {
+  key?: string | number;
   label: string;
   state: string;
   max: number;
 }): any;
 
 export declare function Slider(props: {
+  key?: string | number;
   label: string;
   state: string;
   min?: number;
@@ -269,6 +277,7 @@ export declare function Slider(props: {
 }): any;
 
 export declare function TextInput(props: {
+  key?: string | number;
   label: string;
   state: string;
   placeholder?: string;
@@ -280,18 +289,32 @@ export declare function Dock(props: { apps: string }): any;
 
 export declare function RecentList(props?: { flex?: number }): any;
 
+export type ListSource =
+  | "wifi_aps"
+  | "ble_devices"
+  | "pkg_remote"
+  | "pkg_installed"
+  | "fs_files"
+  | "sd_files"
+  | "tasks"
+  | "services";
+
 export declare function List(props: {
-  source:
-    | "wifi_aps"
-    | "ble_devices"
-    | "pkg_remote"
-    | "pkg_installed"
-    | "fs_files"
-    | "sd_files"
-    | "tasks"
-    | "services";
+  key?: string | number;
+  source: ListSource;
   onSelect?: string;
   flex?: number;
+}): any;
+
+export declare function FlatList<T = any>(props: {
+  key?: string | number;
+  data?: readonly T[];
+  renderItem?: (info: { item: T; index: number }) => any;
+  keyExtractor?: (item: T, index: number) => string | number;
+  source?: ListSource;
+  onSelect?: string;
+  flex?: number;
+  style?: StyleAttr;
 }): any;
 
 declare global {

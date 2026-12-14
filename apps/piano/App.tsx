@@ -10,6 +10,20 @@ import {
 
 export default function PianoApp() {
   const [notes, setNotes] = useState(0);
+  const octaveRows = [
+    [
+      { note: "C5", freq: 523, ms: 180, style: styles.p1 },
+      { note: "D5", freq: 587, ms: 180, style: styles.p2 },
+      { note: "E5", freq: 659, ms: 180, style: styles.p3 },
+      { note: "F5", freq: 698, ms: 180, style: styles.p4 },
+    ],
+    [
+      { note: "G5", freq: 784, ms: 180, style: styles.p5 },
+      { note: "A5", freq: 880, ms: 180, style: styles.p6 },
+      { note: "B5", freq: 988, ms: 180, style: styles.p7 },
+      { note: "C6", freq: 1046, ms: 220, style: styles.p8 },
+    ],
+  ];
 
   return (
     <SafeAreaView title="TonePad" subtitle="ES8311 Synth" icon="volume">
@@ -18,34 +32,22 @@ export default function PianoApp() {
           <Text style={styles.bannerLbl}>Notes Played</Text>
           <Text style={styles.bannerVal}>{notes}</Text>
         </View>
-        <View style={styles.padsRow}>
-          <TouchableOpacity style={[styles.pad, styles.p1]} onPress={() => { NativeModules.Audio.beep(523, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>C5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p2]} onPress={() => { NativeModules.Audio.beep(587, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>D5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p3]} onPress={() => { NativeModules.Audio.beep(659, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>E5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p4]} onPress={() => { NativeModules.Audio.beep(698, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>F5</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.padsRow}>
-          <TouchableOpacity style={[styles.pad, styles.p5]} onPress={() => { NativeModules.Audio.beep(784, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>G5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p6]} onPress={() => { NativeModules.Audio.beep(880, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>A5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p7]} onPress={() => { NativeModules.Audio.beep(988, 180); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>B5</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.pad, styles.p8]} onPress={() => { NativeModules.Audio.beep(1046, 220); setNotes(notes + 1); }}>
-            <Text style={styles.padTxt}>C6</Text>
-          </TouchableOpacity>
-        </View>
+        {octaveRows.map((row, rowIdx) => (
+          <View key={rowIdx} style={styles.padsRow}>
+            {row.map(({ note, freq, ms, style }) => (
+              <TouchableOpacity
+                key={note}
+                style={[styles.pad, style]}
+                onPress={() => {
+                  NativeModules.Audio.beep(freq, ms);
+                  setNotes(notes + 1);
+                }}
+              >
+                <Text style={styles.padTxt}>{note}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ))}
       </View>
     </SafeAreaView>
   );

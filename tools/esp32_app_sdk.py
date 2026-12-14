@@ -1115,7 +1115,7 @@ def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
 HOST_COMPONENTS = {
     "Navigator", "Screen", "SafeAreaView", "ScrollView", "View", "Col", "Row",
     "TouchableOpacity", "Pressable", "Text", "Card", "Stat", "StatRow",
-    "NativeView", "Switch", "ProgressBar", "Slider", "TextInput", "List",
+    "NativeView", "Switch", "ProgressBar", "Slider", "TextInput", "List", "FlatList",
     "AppGrid", "Dock", "RecentList", "Spacer", "Chip", "Button", "If", "Else",
     "Fragment", "React.Fragment",
 }
@@ -1272,11 +1272,765 @@ def _inline_local_components(jsx: str, comps: dict[str, tuple[list[str], str]]) 
     return jsx
 
 
+class _JsExpr(str):
+    """Unquoted JS expression preserved inside parsed const array/object literals (e.g. `styles.p1`)."""
+
+
+def _split_top_level_commas(s: str) -> list[str]:
+    """Split a comma-separated JS list/object/args string at depth 0."""
+    parts: list[str] = []
+    cur: list[str] = []
+    pdepth = bdepth = kdepth = adepth = 0
+    quote: str | None = None
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if quote:
+            cur.append(ch)
+            if ch == "\\" and i + 1 < n:
+                cur.append(s[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+            cur.append(ch)
+        elif ch == "(":
+            pdepth += 1
+            cur.append(ch)
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+            cur.append(ch)
+        elif ch == "{":
+            bdepth += 1
+            cur.append(ch)
+        elif ch == "}":
+            bdepth = max(0, bdepth - 1)
+            cur.append(ch)
+        elif ch == "[":
+            kdepth += 1
+            cur.append(ch)
+        elif ch == "]":
+            kdepth = max(0, kdepth - 1)
+            cur.append(ch)
+        elif ch == "<" and i + 1 < n and (s[i + 1].isupper() or s[i + 1] == ">"):
+            adepth += 1
+            cur.append(ch)
+        elif ch == ">" and adepth > 0 and (i == 0 or s[i - 1] != "="):
+            adepth = max(0, adepth - 1)
+            cur.append(ch)
+        elif ch == "," and pdepth == 0 and bdepth == 0 and kdepth == 0 and adepth == 0:
+            item = "".join(cur).strip()
+            if item:
+                parts.append(item)
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    tail = "".join(cur).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _parse_js_value(raw: str):
+    """Parse a JS literal (string, number, bool, null, array, object, or unquoted expr like `styles.p1`)."""
+    s = raw.strip()
+    if not s:
+        return None
+    # Strip trailing `as const` / `as Type`
+    s = re.sub(r"\s+as\s+[A-Za-z0-9_<>\[\]\s|&]+$", "", s).strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        inner = s[1:-1].replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
+        return inner
+    if s == "true":
+        return True
+    if s == "false":
+        return False
+    if s in ("null", "undefined"):
+        return None
+    if re.fullmatch(r"-?\d+", s):
+        return int(s)
+    if re.fullmatch(r"-?\d+\.\d+", s):
+        return float(s)
+    if s.startswith("[") and s.endswith("]"):
+        blk = _extract_balanced_block(s, 0, "[", "]")
+        if blk and blk[1] == len(s):
+            return [_parse_js_value(p) for p in _split_top_level_commas(blk[0])]
+    if s.startswith("{") and s.endswith("}"):
+        blk = _extract_balanced_block(s, 0, "{", "}")
+        if blk and blk[1] == len(s):
+            obj: dict[str, object] = {}
+            for entry in _split_top_level_commas(blk[0]):
+                # Find first top-level `:`
+                colon = -1
+                q: str | None = None
+                for idx, ch in enumerate(entry):
+                    if q:
+                        if ch == q:
+                            q = None
+                        continue
+                    if ch in ('"', "'"):
+                        q = ch
+                    elif ch == ":":
+                        colon = idx
+                        break
+                if colon > 0:
+                    k = _strip_quotes(entry[:colon].strip())
+                    v = _parse_js_value(entry[colon + 1 :])
+                    obj[k] = v
+            return obj
+    return _JsExpr(s)
+
+
+def _to_js_literal(val) -> str:
+    """Serialize a parsed JS value back to JS literal text for prop expressions & nested loops."""
+    if isinstance(val, _JsExpr):
+        return str(val)
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if val is None:
+        return "null"
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, str):
+        return json.dumps(val)
+    if isinstance(val, list):
+        return "[" + ", ".join(_to_js_literal(x) for x in val) + "]"
+    if isinstance(val, dict):
+        return "{" + ", ".join(f"{json.dumps(k)}: {_to_js_literal(v)}" for k, v in val.items()) + "}"
+    return str(val)
+
+
+def _to_jsx_text(val) -> str:
+    """Render a parsed JS value as plain JSX text."""
+    if isinstance(val, _JsExpr):
+        return f"{{{val}}}"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if val is None:
+        return ""
+    return str(val)
+
+
+def _collect_const_arrays(src: str) -> dict[str, list]:
+    """Collect static `const ITEMS = [...]` declarations from module and component scope."""
+    arrays: dict[str, list] = {}
+    for m in re.finditer(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+)?=\s*\[", src):
+        name = m.group(1)
+        blk = _extract_balanced_block(src, m.end() - 1, "[", "]")
+        if not blk:
+            continue
+        parsed = _parse_js_value("[" + blk[0] + "]")
+        if isinstance(parsed, list):
+            arrays[name] = parsed
+    return arrays
+
+
+def _parse_arrow_callback(raw: str) -> tuple[str, list[str], str | None, str] | None:
+    """Parse `(item, idx) => body`, `item => body`, or `({ a, b }, idx) => body`.
+
+    Returns `(kind, names, idx_name, body)` where:
+      - kind == "ident": names = [item_name]
+      - kind == "destruct": names = [prop1, prop2, ...]
+    """
+    s = _unwrap_parens(raw)
+    # Find top-level `=>`
+    pdepth = bdepth = kdepth = 0
+    quote: str | None = None
+    arrow_idx = -1
+    i = 0
+    n = len(s)
+    while i < n - 1:
+        ch = s[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "(":
+            pdepth += 1
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+        elif ch == "{":
+            bdepth += 1
+        elif ch == "}":
+            bdepth = max(0, bdepth - 1)
+        elif ch == "[":
+            kdepth += 1
+        elif ch == "]":
+            kdepth = max(0, kdepth - 1)
+        elif pdepth == 0 and bdepth == 0 and kdepth == 0 and s[i : i + 2] == "=>":
+            arrow_idx = i
+            break
+        i += 1
+    if arrow_idx < 0:
+        return None
+    lhs = s[:arrow_idx].strip()
+    rhs = s[arrow_idx + 2 :].strip()
+    # Unwrap `{ return (...); }`
+    if rhs.startswith("{") and rhs.endswith("}"):
+        blk = _extract_balanced_block(rhs, 0, "{", "}")
+        if blk and blk[1] == len(rhs):
+            inner_ret = _extract_top_level_return_jsx(blk[0])
+            if inner_ret is not None:
+                rhs = inner_ret.strip()
+            else:
+                rm = re.search(r"\breturn\s+([\s\S]+?);?\s*$", blk[0].strip())
+                if rm:
+                    rhs = rm.group(1).strip()
+    rhs = _unwrap_parens(rhs)
+    # Parse parameter list
+    if lhs.startswith("(") and lhs.endswith(")"):
+        blk = _extract_balanced_block(lhs, 0, "(", ")")
+        if blk and blk[1] == len(lhs):
+            lhs = blk[0].strip()
+    params = _split_top_level_commas(lhs)
+    if not params:
+        return None
+    first = params[0].strip()
+    idx_name: str | None = None
+    if len(params) >= 2:
+        cand = params[1].split(":")[0].split("=")[0].strip()
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cand) and cand != "_":
+            idx_name = cand
+    if first.startswith("{"):
+        blk = _extract_balanced_block(first, 0, "{", "}")
+        if not blk:
+            return None
+        dnames: list[str] = []
+        for entry in _split_top_level_commas(blk[0]):
+            k = entry.split("=")[0].split(":")[0].strip()
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+                dnames.append(k)
+        return ("destruct", dnames, idx_name, rhs)
+    ident = first.split(":")[0].split("=")[0].strip()
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", ident):
+        return None
+    return ("ident", [ident], idx_name, rhs)
+
+
+def _subst_js_expr(expr: str, bindings: dict[str, object], idx_name: str | None, idx_val: int) -> str:
+    """Substitute loop variables inside a JS expression (props, onPress, nested .map() targets)."""
+    out = expr
+    if idx_name:
+        out = re.sub(
+            rf"\b{re.escape(idx_name)}\s*\+\s*(\d+)\b",
+            lambda m: str(idx_val + int(m.group(1))),
+            out,
+        )
+        out = re.sub(rf"(?<![.\w]){re.escape(idx_name)}\b", str(idx_val), out)
+    # Substitute `name.prop` first, then bare `name`
+    for name, val in bindings.items():
+        if isinstance(val, dict):
+            def _repl_prop(m: re.Match, d=val) -> str:
+                prop = m.group(1)
+                if prop in d:
+                    return _to_js_literal(d[prop])
+                return m.group(0)
+
+            out = re.sub(rf"(?<![.\w]){re.escape(name)}\.([A-Za-z_][A-Za-z0-9_]*)\b", _repl_prop, out)
+        # Bare identifier (avoid matching after `.` or before `:` / `=`)
+        lit = _to_js_literal(val)
+        out = re.sub(rf"(?<![.\w]){re.escape(name)}(?!\s*[:=])(?![A-Za-z0-9_])", lambda _m, r=lit: r, out)
+    return out
+
+
+def _subst_template_text(tpl: str, bindings: dict[str, object], idx_name: str | None, idx_val: int) -> str:
+    """Substitute `${...}` placeholders inside a template literal using plain text formatting."""
+    def _repl(m: re.Match) -> str:
+        inner = m.group(1).strip()
+        if idx_name:
+            am = re.fullmatch(rf"{re.escape(idx_name)}\s*\+\s*(\d+)", inner)
+            if am:
+                return str(idx_val + int(am.group(1)))
+            if inner == idx_name:
+                return str(idx_val)
+        for name, val in bindings.items():
+            if inner == name:
+                return _to_jsx_text(val)
+            if isinstance(val, dict) and inner.startswith(name + "."):
+                prop = inner[len(name) + 1 :]
+                if prop in val:
+                    return _to_jsx_text(val[prop])
+        return m.group(0)
+
+    return re.sub(r"\$\{([^}]+)\}", _repl, tpl)
+
+
+def _subst_loop_vars(
+    tpl: str,
+    kind: str,
+    names: list[str],
+    item_val,
+    idx_name: str | None,
+    idx_val: int,
+) -> str:
+    """Substitute loop item & index bindings across JSX tags, props, and text children."""
+    bindings: dict[str, object] = {}
+    if kind == "ident":
+        if names[0] != "_":
+            bindings[names[0]] = item_val
+    elif kind == "destruct" and isinstance(item_val, dict):
+        for k in names:
+            if k in item_val:
+                bindings[k] = item_val[k]
+
+    out: list[str] = []
+    i = 0
+    n = len(tpl)
+    while i < n:
+        ch = tpl[i]
+        # Inside a JSX tag `<Tag ...>`
+        if ch == "<" and i + 1 < n and (tpl[i + 1].isupper() or tpl[i + 1] in ("/", ">")):
+            j = i + 1
+            bdepth = 0
+            quote: str | None = None
+            while j < n:
+                c = tpl[j]
+                if quote:
+                    if c == "\\" and j + 1 < n:
+                        j += 2
+                        continue
+                    if c == quote:
+                        quote = None
+                elif c in ('"', "'", "`"):
+                    quote = c
+                elif c == "{":
+                    bdepth += 1
+                elif c == "}":
+                    bdepth = max(0, bdepth - 1)
+                elif c == ">" and bdepth == 0:
+                    j += 1
+                    break
+                j += 1
+            tag_str = tpl[i:j]
+            if not tag_str.startswith("</") and tag_str not in ("<>", "</>"):
+                # Rewrite `{expr}` inside tag props and drop `key={...}` / `key="..."`
+                tag_out: list[str] = []
+                k = 0
+                tn = len(tag_str)
+                while k < tn:
+                    km = re.match(r"\s+key\s*=\s*", tag_str[k:])
+                    if km:
+                        k += km.end()
+                        if k < tn and tag_str[k] == "{":
+                            blk = _extract_balanced_block(tag_str, k, "{", "}")
+                            k = blk[1] if blk else k + 1
+                            continue
+                        if k < tn and tag_str[k] in ('"', "'"):
+                            q = tag_str[k]
+                            k += 1
+                            while k < tn and tag_str[k] != q:
+                                k += 1
+                            k = min(tn, k + 1)
+                            continue
+                    if tag_str[k] == "{":
+                        blk = _extract_balanced_block(tag_str, k, "{", "}")
+                        if blk:
+                            inner, after = blk
+                            inner_s = inner.strip()
+                            if inner_s.startswith("`") and inner_s.endswith("`"):
+                                sub_t = _subst_template_text(inner_s[1:-1], bindings, idx_name, idx_val)
+                                tag_out.append("{`" + sub_t + "`}")
+                            else:
+                                sub_e = _subst_js_expr(inner, bindings, idx_name, idx_val)
+                                # If a prop `{item.foo}` became a plain string literal `"bar"`, emit `"bar"` cleanly
+                                if (
+                                    tag_out
+                                    and tag_out[-1].endswith("=")
+                                    and len(sub_e.strip()) >= 2
+                                    and sub_e.strip()[0] == '"'
+                                    and sub_e.strip()[-1] == '"'
+                                ):
+                                    tag_out.append(sub_e.strip())
+                                else:
+                                    tag_out.append("{" + sub_e + "}")
+                            k = after
+                            continue
+                    tag_out.append(tag_str[k])
+                    k += 1
+                out.append("".join(tag_out))
+            else:
+                out.append(tag_str)
+            i = j
+            continue
+
+        # JSX expression `{...}` in children/text
+        if ch == "{":
+            blk = _extract_balanced_block(tpl, i, "{", "}")
+            if blk:
+                inner, after = blk
+                expr = inner.strip()
+                # Template literal `{`...`}`
+                if expr.startswith("`") and expr.endswith("`"):
+                    sub_t = _subst_template_text(expr[1:-1], bindings, idx_name, idx_val)
+                    out.append("{`" + sub_t + "`}")
+                    i = after
+                    continue
+                # Direct index `{idx}` or `{idx + 1}`
+                if idx_name:
+                    am = re.fullmatch(rf"{re.escape(idx_name)}\s*\+\s*(\d+)", expr)
+                    if am:
+                        out.append(str(idx_val + int(am.group(1))))
+                        i = after
+                        continue
+                    if expr == idx_name:
+                        out.append(str(idx_val))
+                        i = after
+                        continue
+                # Direct `{item}` or `{item.prop}`
+                matched_direct = False
+                for name, val in bindings.items():
+                    if expr == name:
+                        out.append(_to_jsx_text(val))
+                        matched_direct = True
+                        break
+                    if isinstance(val, dict) and expr.startswith(name + "."):
+                        prop = expr[len(name) + 1 :]
+                        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", prop) and prop in val:
+                            out.append(_to_jsx_text(val[prop]))
+                            matched_direct = True
+                            break
+                if matched_direct:
+                    i = after
+                    continue
+                # Compound JSX expression: preserve JSX-text context inside nested conditionals & loops
+                and_split = _split_top_level_jsx_and(expr)
+                if and_split:
+                    cond_part, jsx_part = and_split
+                    sub_cond = _subst_js_expr(cond_part, bindings, idx_name, idx_val)
+                    sub_jsx = _subst_loop_vars(jsx_part, kind, names, item_val, idx_name, idx_val)
+                    out.append("{" + sub_cond + " && (" + sub_jsx + ")}")
+                    i = after
+                    continue
+                tern_split = _split_top_level_ternary(expr)
+                if tern_split:
+                    cond_part, t_part, f_part = tern_split
+                    sub_cond = _subst_js_expr(cond_part, bindings, idx_name, idx_val)
+                    sub_t = (
+                        "(" + _subst_loop_vars(_unwrap_parens(t_part), kind, names, item_val, idx_name, idx_val) + ")"
+                        if re.match(r"^<(?:[A-Z]|>)", _unwrap_parens(t_part))
+                        else _subst_js_expr(t_part, bindings, idx_name, idx_val)
+                    )
+                    sub_f = (
+                        "(" + _subst_loop_vars(_unwrap_parens(f_part), kind, names, item_val, idx_name, idx_val) + ")"
+                        if re.match(r"^<(?:[A-Z]|>)", _unwrap_parens(f_part))
+                        else _subst_js_expr(f_part, bindings, idx_name, idx_val)
+                    )
+                    out.append("{" + sub_cond + " ? " + sub_t + " : " + sub_f + "}")
+                    i = after
+                    continue
+                # Nested `.map(...)` / `.flatMap(...)` inside `{...}`: substitute JS target & recurse on callback body
+                nested_m = re.search(r"\.(?:map|flatMap)\s*\(", expr)
+                if nested_m and expr.endswith(")"):
+                    nblk = _extract_balanced_block(expr, nested_m.end() - 1, "(", ")")
+                    if nblk and nblk[1] == len(expr):
+                        target_part = _subst_js_expr(expr[: nested_m.start()], bindings, idx_name, idx_val)
+                        method_tok = expr[nested_m.start() : nested_m.end()]
+                        inner_cb = nblk[0]
+                        # Find top-level `=>` in inner callback so inner params stay untouched while body gets JSX-aware subst
+                        icb = _parse_arrow_callback(inner_cb)
+                        if icb:
+                            # Substitute only outer bindings that aren't shadowed by inner callback params
+                            inner_shadow = set(icb[1]) | ({icb[2]} if icb[2] else set())
+                            outer_kind = kind
+                            outer_names = [nm for nm in names if nm not in inner_shadow]
+                            outer_idx = idx_name if idx_name not in inner_shadow else None
+                            arrow_pos = inner_cb.find("=>")
+                            if arrow_pos > 0 and (outer_names or outer_idx):
+                                inner_lhs = inner_cb[: arrow_pos + 2]
+                                inner_rhs = inner_cb[arrow_pos + 2 :]
+                                sub_rhs = _subst_loop_vars(
+                                    inner_rhs,
+                                    outer_kind if outer_names else "ident",
+                                    outer_names if outer_names else ["_"],
+                                    item_val,
+                                    outer_idx,
+                                    idx_val,
+                                )
+                                out.append("{" + target_part + method_tok + inner_lhs + sub_rhs + ")}")
+                                i = after
+                                continue
+                sub_e = _subst_js_expr(inner, bindings, idx_name, idx_val)
+                out.append("{" + sub_e + "}")
+                i = after
+                continue
+
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _resolve_iterable_expr(expr: str, const_arrays: dict[str, list]) -> list | None:
+    """Resolve `ITEMS`, `[...]`, or chained `ITEMS.flatMap(g => g.items)` to a Python list."""
+    s = _unwrap_parens(expr)
+    if s in const_arrays:
+        return const_arrays[s]
+    if s.startswith("[") and s.endswith("]"):
+        parsed = _parse_js_value(s)
+        if isinstance(parsed, list):
+            return parsed
+    # Handle chained `<base>.flatMap(cb)` (e.g., `GROUPS.flatMap(g => g.items)` or `ROWS.flatMap(r => r)`)
+    fm = re.search(r"\.flatMap\s*\(", s)
+    if fm:
+        base_expr = s[: fm.start()].strip()
+        blk = _extract_balanced_block(s, fm.end() - 1, "(", ")")
+        if blk and blk[1] == len(s):
+            base_list = _resolve_iterable_expr(base_expr, const_arrays)
+            cb = _parse_arrow_callback(blk[0])
+            if base_list is not None and cb is not None:
+                kind, names, idx_name, body = cb
+                flat: list = []
+                for idx, val in enumerate(base_list):
+                    bindings: dict[str, object] = {}
+                    if kind == "ident" and names[0] != "_":
+                        bindings[names[0]] = val
+                    elif kind == "destruct" and isinstance(val, dict):
+                        for k in names:
+                            if k in val:
+                                bindings[k] = val[k]
+                    proj = body.strip()
+                    res = None
+                    if proj in bindings:
+                        res = bindings[proj]
+                    elif "." in proj:
+                        root, prop = proj.split(".", 1)
+                        if root in bindings and isinstance(bindings[root], dict) and prop in bindings[root]:
+                            res = bindings[root][prop]
+                    if res is None:
+                        sub = _subst_js_expr(proj, bindings, idx_name, idx)
+                        res = _parse_js_value(sub)
+                    if isinstance(res, list):
+                        flat.extend(res)
+                    elif res is not None:
+                        flat.append(res)
+                return flat
+    return None
+
+
+def _expand_loop_expr(expr: str, const_arrays: dict[str, list]) -> str | None:
+    """Expand a single JSX expression `{...}` if it is `.map(...)`, `.flatMap(...)`, or `Array.from(...)`."""
+    s = _unwrap_parens(expr)
+
+    # 1. Array.from({ length: N }, (_, i) => (...))
+    if s.startswith("Array.from"):
+        pm = re.match(r"^Array\.from\s*\(", s)
+        if pm:
+            blk = _extract_balanced_block(s, pm.end() - 1, "(", ")")
+            if blk and blk[1] == len(s):
+                args = _split_top_level_commas(blk[0])
+                if len(args) >= 2:
+                    len_m = re.search(r"length\s*:\s*([A-Za-z0-9_.]+)", args[0])
+                    count: int | None = None
+                    if len_m:
+                        tok = len_m.group(1)
+                        if tok.isdigit():
+                            count = int(tok)
+                        elif tok.endswith(".length"):
+                            arr_name = tok[:-7]
+                            if arr_name in const_arrays:
+                                count = len(const_arrays[arr_name])
+                    cb = _parse_arrow_callback(args[1])
+                    if count is not None and cb is not None:
+                        kind, names, idx_name, body = cb
+                        eff_idx = idx_name or (names[0] if kind == "ident" and names[0] != "_" else None)
+                        pieces = [
+                            _subst_loop_vars(body, kind, names, i, eff_idx, i)
+                            for i in range(max(0, count))
+                        ]
+                        return "\n".join(pieces)
+
+    # 2. `<iterable>.map(cb)` or `<iterable>.flatMap(cb)` (find outermost trailing `.map(` / `.flatMap(`)
+    # Walk backwards from trailing `)` to find matching `(`
+    if s.endswith(")"):
+        # Find the matching `(` for the final `)`
+        depth = 0
+        quote: str | None = None
+        open_p = -1
+        for pos in range(len(s) - 1, -1, -1):
+            c = s[pos]
+            if quote:
+                if c == quote and (pos == 0 or s[pos - 1] != "\\"):
+                    quote = None
+                continue
+            if c in ('"', "'", "`"):
+                quote = c
+            elif c == ")":
+                depth += 1
+            elif c == "(":
+                depth -= 1
+                if depth == 0:
+                    open_p = pos
+                    break
+        if open_p > 0:
+            prefix = s[:open_p].rstrip()
+            cb_src = s[open_p + 1 : -1].strip()
+            method: str | None = None
+            target_expr = ""
+            if prefix.endswith(".map"):
+                method = "map"
+                target_expr = prefix[:-4].strip()
+            elif prefix.endswith(".flatMap"):
+                method = "flatMap"
+                target_expr = prefix[:-8].strip()
+            if method:
+                items = _resolve_iterable_expr(target_expr, const_arrays)
+                cb = _parse_arrow_callback(cb_src)
+                if items is not None and cb is not None:
+                    kind, names, idx_name, body = cb
+                    pieces: list[str] = []
+                    for idx, val in enumerate(items):
+                        if method == "flatMap":
+                            b = body.strip()
+                            if b.startswith("[") and b.endswith("]"):
+                                ablk = _extract_balanced_block(b, 0, "[", "]")
+                                if ablk and ablk[1] == len(b):
+                                    for el in _split_top_level_commas(ablk[0]):
+                                        pieces.append(_subst_loop_vars(el, kind, names, val, idx_name, idx))
+                                    continue
+                            # Nested `.map(...)` / `.flatMap(...)` returned directly from flatMap
+                            if not b.startswith("<"):
+                                sub_b = _subst_loop_vars("{" + b + "}", kind, names, val, idx_name, idx)
+                                pieces.append(sub_b)
+                                continue
+                        pieces.append(_subst_loop_vars(body, kind, names, val, idx_name, idx))
+                    return "\n".join(pieces)
+    return None
+
+
+def _expand_jsx_loops(jsx: str, const_arrays: dict[str, list]) -> str:
+    """Compile-time expansion for `.map()`, `.flatMap()`, `Array.from()`, and `<FlatList data={...} />`."""
+    for _ in range(4):
+        changed = False
+        out: list[str] = []
+        i = 0
+        n = len(jsx)
+        while i < n:
+            ch = jsx[i]
+            # Handle `<FlatList data={...} renderItem={...} />` (keep `<FlatList source="..." />` untouched)
+            if ch == "<" and jsx[i : i + 9] == "<FlatList" and (i + 9 >= n or not jsx[i + 9].isalnum()):
+                j = i + 9
+                bdepth = 0
+                quote: str | None = None
+                while j < n:
+                    c = jsx[j]
+                    if quote:
+                        if c == "\\" and j + 1 < n:
+                            j += 2
+                            continue
+                        if c == quote:
+                            quote = None
+                    elif c in ('"', "'", "`"):
+                        quote = c
+                    elif c == "{":
+                        bdepth += 1
+                    elif c == "}":
+                        bdepth = max(0, bdepth - 1)
+                    elif c == ">" and bdepth == 0:
+                        break
+                    j += 1
+                if j < n:
+                    raw_props = jsx[i + 9 : j]
+                    self_close = raw_props.rstrip().endswith("/")
+                    if self_close:
+                        raw_props = raw_props.rstrip()[:-1]
+                    props = _parse_jsx_props(raw_props)
+                    if "data" in props and "renderItem" in props:
+                        items = _resolve_iterable_expr(props["data"], const_arrays)
+                        cb = _parse_arrow_callback(props["renderItem"])
+                        if items is not None and cb is not None:
+                            kind, names, idx_name, body = cb
+                            pieces: list[str] = []
+                            for idx, val in enumerate(items):
+                                if kind == "destruct":
+                                    # Standard RN: `({ item, index }) => (...)`
+                                    item_var = "item" if "item" in names else (names[0] if names else "item")
+                                    eff_idx = "index" if "index" in names else idx_name
+                                    pieces.append(_subst_loop_vars(body, "ident", [item_var], val, eff_idx, idx))
+                                else:
+                                    # `info => ...` where `info = { item: val, index: idx }`
+                                    pieces.append(
+                                        _subst_loop_vars(body, "ident", names, {"item": val, "index": idx}, idx_name, idx)
+                                    )
+                            expanded = "\n".join(pieces)
+                            if "style" in props:
+                                expanded = f"<ScrollView style={{{props['style']}}}>\n{expanded}\n</ScrollView>"
+                            out.append(expanded)
+                            after = j + 1
+                            if not self_close:
+                                cend = jsx.find("</FlatList>", after)
+                                if cend >= 0:
+                                    after = cend + len("</FlatList>")
+                            i = after
+                            changed = True
+                            continue
+                # Not a static data FlatList (e.g. `<FlatList source="wifi_aps" />`), emit verbatim
+                out.append(jsx[i : j + 1])
+                i = j + 1
+                continue
+
+            # Skip other JSX tags verbatim
+            if ch == "<" and i + 1 < n and (jsx[i + 1].isupper() or jsx[i + 1] in ("/", ">")):
+                j = i + 1
+                bdepth = 0
+                quote = None
+                while j < n:
+                    c = jsx[j]
+                    if quote:
+                        if c == "\\" and j + 1 < n:
+                            j += 2
+                            continue
+                        if c == quote:
+                            quote = None
+                    elif c in ('"', "'", "`"):
+                        quote = c
+                    elif c == "{":
+                        bdepth += 1
+                    elif c == "}":
+                        bdepth = max(0, bdepth - 1)
+                    elif c == ">" and bdepth == 0:
+                        j += 1
+                        break
+                    j += 1
+                out.append(jsx[i:j])
+                i = j
+                continue
+
+            if ch == "{":
+                blk = _extract_balanced_block(jsx, i, "{", "}")
+                if blk:
+                    inner, after = blk
+                    expanded = _expand_loop_expr(inner, const_arrays)
+                    if expanded is not None:
+                        out.append(expanded)
+                        i = after
+                        changed = True
+                        continue
+
+            out.append(ch)
+            i += 1
+        jsx = "".join(out)
+        if not changed:
+            break
+    return jsx
+
+
 def compile_tsx_to_eapp(tsx_source: str) -> str:
     """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
     tsx_source = _strip_ts_comments(tsx_source)
     comp_body = _extract_default_component_body(tsx_source)
     local_comps = _collect_local_components(tsx_source)
+    const_arrays = _collect_const_arrays(tsx_source)
     out_lines: list[str] = []
     handlers: list[str] = []
     setters: dict[str, str] = {}
@@ -1440,6 +2194,8 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", comp_body)
         jsx = ret_m.group(1) if ret_m else comp_body
     jsx = _inline_local_components(jsx, local_comps)
+    jsx = _expand_jsx_loops(jsx, const_arrays)
+    jsx = _inline_local_components(jsx, local_comps)
     for r in refs:
         jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
     jsx = _expand_jsx_conditionals(jsx, refs)
@@ -1589,7 +2345,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(f"DOCK|{p.get('apps', 'wifi,store,files,settings')}")
         elif tag == "RecentList":
             out_lines.append(f"G|recent|{p.get('flex', st.get('flex', '1'))}")
-        elif tag == "List":
+        elif tag in ("List", "FlatList"):
             out_lines.append(
                 f"L|{p.get('source', 'wifi_aps')}|{p.get('onSelect', '')}|{p.get('flex', st.get('flex', '1'))}"
             )
@@ -2056,6 +2812,111 @@ export default function FetchDtApp() {
         print("Output:\n" + fout, file=sys.stderr)
         return 1
 
+    loop_sample = """
+import { useState, SafeAreaView, View, Text, TouchableOpacity, FlatList, StyleSheet, NativeModules } from "@esp32-os/react-native";
+
+const PADS = [
+  [
+    { note: "C5", freq: 523, style: styles.p1 },
+    { note: "D5", freq: 587, style: styles.p2 },
+  ],
+];
+
+const GROUPS = [
+  { title: "Sys", items: ["CPU", "RAM"] },
+];
+
+const LANGS = [
+  { code: "en", name: "English" },
+  { code: "vi", name: "Tieng Viet" },
+];
+
+export default function LoopApp() {
+  const [sel, setSel] = useState("en");
+  return (
+    <SafeAreaView title="Loops" icon="gear">
+      <View>
+        {PADS.map((row, r) => (
+          <View key={r} style={styles.row}>
+            {row.map(({ note, freq, style }) => (
+              <TouchableOpacity key={note} style={[styles.pad, style]} onPress={() => NativeModules.Audio.beep(freq, 180)}>
+                <Text>{note}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ))}
+        {["X", "Y"].map((tag, i) => (
+          <Text key={tag}>{`#${i + 1}:${tag}`}</Text>
+        ))}
+        {GROUPS.flatMap((g, gi) => [
+          <Text key={`h${gi}`}>{g.title}</Text>,
+          <Text key={`c${gi}`}>Group</Text>,
+        ])}
+        {GROUPS.flatMap((g) => g.items.map((x) => (
+          <Text key={x}>{g.title}-{x}</Text>
+        )))}
+        {GROUPS.flatMap((g) => g.items).map((x, i) => (
+          <Text key={i}>Flat {i + 1}: {x}</Text>
+        ))}
+        {Array.from({ length: 2 }, (_, i) => (
+          <Text key={i}>Step {i + 1}</Text>
+        ))}
+        <FlatList
+          data={LANGS}
+          renderItem={({ item, index }) => (
+            <TouchableOpacity key={item.code} variant="secondary" onPress={() => NativeModules.Locale.setLang(item.code)}>
+              <Text>{index + 1}. {item.name}</Text>
+            </TouchableOpacity>
+          )}
+        />
+        <FlatList source="tasks" flex={1} />
+        {LANGS.map((item) => (
+          <View key={item.code}>
+            {sel === item.code && <Text>Active {item.name}</Text>}
+          </View>
+        ))}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", gap: 6, height: 48 },
+  pad: { flex: 1, borderRadius: 12 },
+  p1: { backgroundColor: "#FF5E5E" },
+  p2: { backgroundColor: "#FF9F1C" },
+});
+"""
+    lout = compile_tsx_to_eapp(loop_sample)
+    loop_expected = [
+        "COL|8|1|0|0|0|#FF5E5E|12|beep:523:180",
+        "TEXT|C5|1",
+        "COL|8|1|0|0|0|#FF9F1C|12|beep:587:180",
+        "TEXT|D5|1",
+        "TEXT|#1:X|1",
+        "TEXT|#2:Y|1",
+        "TEXT|Sys|1",
+        "TEXT|Group|1",
+        "TEXT|Sys-CPU|1",
+        "TEXT|Sys-RAM|1",
+        "TEXT|Flat 1: CPU|1",
+        "TEXT|Flat 2: RAM|1",
+        "TEXT|Step 1|1",
+        "TEXT|Step 2|1",
+        "BTN|1. English|locale:en|secondary|1",
+        "BTN|2. Tieng Viet|locale:vi|secondary|1",
+        "L|tasks||1",
+        "IF|sel=='en'",
+        "TEXT|Active English|1",
+        "IF|sel=='vi'",
+        "TEXT|Active Tieng Viet|1",
+    ]
+    lfailed = [s for s in loop_expected if s not in lout]
+    if lfailed:
+        print("LOOP/MAP/FLATMAP TEST FAILED. Missing:", lfailed, file=sys.stderr)
+        print("Output:\n" + lout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
@@ -2063,6 +2924,7 @@ export default function FetchDtApp() {
         ("valid_reducer", len(validate_eapp_text("reducer", rout)) == 0),
         ("valid_parser", len(validate_eapp_text("parser", pout)) == 0),
         ("valid_fetch_dt", len(validate_eapp_text("fetch_dt", fout)) == 0),
+        ("valid_loops", len(validate_eapp_text("loops", lout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
@@ -2076,7 +2938,7 @@ export default function FetchDtApp() {
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

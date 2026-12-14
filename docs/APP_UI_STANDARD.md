@@ -14,11 +14,11 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 
 - `useState(init)` (`number | string | boolean`, including functional updaters `setX(prev => prev + 1)`) → `STATE|key=val`
 - `useRef(init)` (`ref.current` reads/writes) → `STATE|ref=val`
-- `useMemo(() => expr, [deps])` (derived expressions, `Math.floor(a / b)`) → `MEMO|key=expr`
-- `useCallback(() => { ... }, [deps])` → named `ON|evN|...` event handler
-- `useEffect(() => { ... }, [])` (on-mount) → `EFFECT|mount|stmt;...`
-- `useEffect(() => { ... }, [a, b])` (reactive dependency effect) → `EFFECT|a,b|stmt;...`
-- `useInterval(() => { ... }, ms)` / `useEffect(() => { setInterval(..., ms) }, [])` → `TIMER|<ms>|stmt;...`
+- `useMemo(() => expr, [deps])` (true O(1) cached evaluation with bitmask dependency invalidation, `Math.floor(a / b)`) → `MEMO|key=expr`
+- `useCallback(() => { ... }, [deps])` → deduplicated `ON|evN|...` event handler
+- `useEffect(() => { ...; return () => { ... }; }, [])` (on-mount + unmount cleanup) → `EFFECT|mount|...` & `EFFECT|unmount|...`
+- `useEffect(() => { ... }, [a, b])` (reactive dependency effect with O(1) `AtomicU32` watched-mask short-circuit) → `EFFECT|a,b|stmt;...`
+- `useInterval(() => { ... }, ms)` / `useEffect(() => { setInterval(..., ms) }, [])` (lock-free `AtomicU32` next-due scheduler) → `TIMER|<ms>|stmt;...`
 
 ## Conditional JSX Rendering (`App.tsx` → `.eapp`)
 

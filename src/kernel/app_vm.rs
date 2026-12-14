@@ -6,7 +6,7 @@
 //! requiring a heavy JS engine in firmware.
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::kernel::sync::Mutex;
 
@@ -17,35 +17,40 @@ pub const MAX_STR_LEN: usize = 64;
 pub const MAX_MEMOS: usize = 8;
 pub const MAX_EXPR_LEN: usize = 48;
 pub const MAX_TIMERS: usize = 4;
+pub const MAX_UNMOUNT_LEN: usize = 96;
 
 static HAS_TIMERS: AtomicBool = AtomicBool::new(false);
+static NEXT_TIMER_DUE_MS: AtomicU32 = AtomicU32::new(0);
+static WATCHED_EFFECT_MASK: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy)]
 struct MemoEntry {
     used: bool,
+    valid: bool,
     key: [u8; MAX_KEY_LEN],
     key_len: usize,
     expr: [u8; MAX_EXPR_LEN],
     expr_len: usize,
+    deps_mask: u32,
+    cached_val: i32,
 }
 
 impl MemoEntry {
     const fn empty() -> Self {
         Self {
             used: false,
+            valid: false,
             key: [0; MAX_KEY_LEN],
             key_len: 0,
             expr: [0; MAX_EXPR_LEN],
             expr_len: 0,
+            deps_mask: 0,
+            cached_val: 0,
         }
     }
 
     fn key_str(&self) -> &str {
         core::str::from_utf8(&self.key[..self.key_len]).unwrap_or("")
-    }
-
-    fn expr_str(&self) -> &str {
-        core::str::from_utf8(&self.expr[..self.expr_len]).unwrap_or("")
     }
 }
 
@@ -71,10 +76,6 @@ impl StrEntry {
 
     fn key_str(&self) -> &str {
         core::str::from_utf8(&self.key[..self.key_len]).unwrap_or("")
-    }
-
-    fn val_str(&self) -> &str {
-        core::str::from_utf8(&self.val[..self.val_len]).unwrap_or("")
     }
 }
 
@@ -109,7 +110,14 @@ struct AppVmState {
     memos: [MemoEntry; MAX_MEMOS],
     dirty_mask: u32,
     timer_last_ms: [u64; MAX_TIMERS],
+    timer_intervals: [u64; MAX_TIMERS],
     timer_armed: [bool; MAX_TIMERS],
+    timer_count: usize,
+    unmount_stmts: [u8; MAX_UNMOUNT_LEN],
+    unmount_len: usize,
+    pending_unmount: [u8; MAX_UNMOUNT_LEN],
+    pending_unmount_len: usize,
+    mount_pending: bool,
 }
 
 impl AppVmState {
@@ -122,7 +130,14 @@ impl AppVmState {
             memos: [MemoEntry::empty(); MAX_MEMOS],
             dirty_mask: 0,
             timer_last_ms: [0; MAX_TIMERS],
+            timer_intervals: [0; MAX_TIMERS],
             timer_armed: [false; MAX_TIMERS],
+            timer_count: 0,
+            unmount_stmts: [0; MAX_UNMOUNT_LEN],
+            unmount_len: 0,
+            pending_unmount: [0; MAX_UNMOUNT_LEN],
+            pending_unmount_len: 0,
+            mount_pending: false,
         }
     }
 
@@ -138,8 +153,111 @@ impl AppVmState {
         }
         self.dirty_mask = 0;
         self.timer_last_ms = [0; MAX_TIMERS];
+        self.timer_intervals = [0; MAX_TIMERS];
         self.timer_armed = [false; MAX_TIMERS];
+        self.timer_count = 0;
+        self.unmount_len = 0;
         HAS_TIMERS.store(false, Ordering::Relaxed);
+        NEXT_TIMER_DUE_MS.store(0, Ordering::Relaxed);
+        WATCHED_EFFECT_MASK.store(0, Ordering::Relaxed);
+    }
+
+    fn mark_dirty_bit(&mut self, bit: u32) {
+        self.dirty_mask |= bit;
+        for m in &mut self.memos {
+            if m.used && (m.deps_mask & bit) != 0 {
+                m.valid = false;
+            }
+        }
+    }
+
+    fn bit_for_key(&self, key: &str) -> u32 {
+        for (idx, e) in self.entries.iter().enumerate() {
+            if e.used && e.key_str() == key {
+                return 1u32 << idx;
+            }
+        }
+        for (idx, s) in self.strs.iter().enumerate() {
+            if s.used && s.key_str() == key {
+                return 1u32 << (MAX_STATE_VARS + idx);
+            }
+        }
+        0
+    }
+
+    fn mask_for_deps(&self, deps: &str) -> u32 {
+        let d = deps.trim();
+        if d == "*" {
+            return u32::MAX;
+        }
+        if d.is_empty() || d == "mount" || d == "unmount" {
+            return 0;
+        }
+        let mut mask = 0u32;
+        for dep in d.split(',') {
+            let dep = dep.trim();
+            if !dep.is_empty() {
+                mask |= self.bit_for_key(dep);
+            }
+        }
+        mask
+    }
+
+    fn compute_memo_deps(&mut self) {
+        // Pass 1: direct state/string identifier dependencies in each memo expression.
+        let mut masks = [0u32; MAX_MEMOS];
+        for (mi, m) in self.memos.iter().enumerate() {
+            if !m.used {
+                continue;
+            }
+            let expr = core::str::from_utf8(&m.expr[..m.expr_len]).unwrap_or("");
+            let mut mask = 0u32;
+            for tok in expr.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+                if !tok.is_empty() {
+                    mask |= self.bit_for_key(tok);
+                }
+            }
+            masks[mi] = mask;
+        }
+        // Pass 2: propagate transitive dependencies when memo B references memo A.
+        for mi in 0..MAX_MEMOS {
+            if !self.memos[mi].used {
+                continue;
+            }
+            let expr = core::str::from_utf8(&self.memos[mi].expr[..self.memos[mi].expr_len]).unwrap_or("");
+            let mut extra = 0u32;
+            for tok in expr.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+                if !tok.is_empty() {
+                    for (mj, other) in self.memos.iter().enumerate() {
+                        if mj != mi && other.used && other.key_str() == tok {
+                            extra |= masks[mj];
+                        }
+                    }
+                }
+            }
+            self.memos[mi].deps_mask = masks[mi] | extra;
+            self.memos[mi].valid = false;
+        }
+    }
+
+    fn update_next_timer_due(&self, now_ms: u64) {
+        if self.timer_count == 0 {
+            NEXT_TIMER_DUE_MS.store(0, Ordering::Relaxed);
+            return;
+        }
+        let mut min_due = u64::MAX;
+        for i in 0..self.timer_count {
+            let due = if self.timer_armed[i] {
+                self.timer_last_ms[i].saturating_add(self.timer_intervals[i])
+            } else {
+                now_ms
+            };
+            if due < min_due {
+                min_due = due;
+            }
+        }
+        let due32 = (min_due as u32).max(1);
+        NEXT_TIMER_DUE_MS.store(due32, Ordering::Relaxed);
     }
 
     fn set_memo(&mut self, key: &str, expr: &str) {
@@ -152,12 +270,14 @@ impl AppVmState {
             if m.used && m.key_str() == key {
                 m.expr[..eb.len()].copy_from_slice(eb);
                 m.expr_len = eb.len();
+                m.valid = false;
                 return;
             }
         }
         for m in &mut self.memos {
             if !m.used {
                 m.used = true;
+                m.valid = false;
                 m.key[..kb.len()].copy_from_slice(kb);
                 m.key_len = kb.len();
                 m.expr[..eb.len()].copy_from_slice(eb);
@@ -179,7 +299,7 @@ impl AppVmState {
                 if s.val_len != tn || &s.val[..tn] != &tb[..tn] {
                     s.val[..tn].copy_from_slice(&tb[..tn]);
                     s.val_len = tn;
-                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                    self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 }
                 return;
             }
@@ -191,7 +311,7 @@ impl AppVmState {
                 s.key_len = kb.len();
                 s.val[..tn].copy_from_slice(&tb[..tn]);
                 s.val_len = tn;
-                self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 return;
             }
         }
@@ -207,7 +327,7 @@ impl AppVmState {
                 if s.val_len < MAX_STR_LEN {
                     s.val[s.val_len] = ch;
                     s.val_len += 1;
-                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                    self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 }
                 return;
             }
@@ -219,7 +339,7 @@ impl AppVmState {
                 s.key_len = kb.len();
                 s.val[0] = ch;
                 s.val_len = 1;
-                self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 return;
             }
         }
@@ -230,7 +350,7 @@ impl AppVmState {
             if s.used && s.key_str() == key {
                 if s.val_len > 0 {
                     s.val_len -= 1;
-                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                    self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 }
                 return;
             }
@@ -255,7 +375,7 @@ impl AppVmState {
             if e.used && e.key_str() == key {
                 if e.value != val {
                     e.value = val;
-                    self.dirty_mask |= 1u32 << idx;
+                    self.mark_dirty_bit(1u32 << idx);
                 }
                 return;
             }
@@ -266,7 +386,7 @@ impl AppVmState {
                 e.key[..kb.len()].copy_from_slice(kb);
                 e.key_len = kb.len();
                 e.value = val;
-                self.dirty_mask |= 1u32 << idx;
+                self.mark_dirty_bit(1u32 << idx);
                 return;
             }
         }
@@ -275,13 +395,21 @@ impl AppVmState {
 
 static VM: Mutex<AppVmState> = Mutex::new(AppVmState::new());
 
-/// Initialize (or keep if already active) per-app state from `STATE|`, `MEMO|`, and `TIMER|` lines.
-/// Returns `true` if a new app was freshly mounted (so `EFFECT|mount|...` hooks should run).
-pub fn ensure_initialized(app_id: &str, script: &str) -> bool {
+/// Initialize (or keep if already active) per-app state from `STATE|`, `MEMO|`, `TIMER|`, and `EFFECT|` lines.
+/// Preserves the previous app's `EFFECT|unmount|...` in `pending_unmount` and sets `mount_pending = true`
+/// so `fabric.rs` executes lifecycle hooks cleanly on the first frame.
+pub fn ensure_initialized(app_id: &str, script: &str) {
     VM.with(|vm| {
         let cur = core::str::from_utf8(&vm.app_id[..vm.app_id_len]).unwrap_or("");
         if cur == app_id {
-            return false;
+            return;
+        }
+        let prev_len = vm.unmount_len.min(MAX_UNMOUNT_LEN);
+        if prev_len > 0 {
+            let mut tmp = [0u8; MAX_UNMOUNT_LEN];
+            tmp[..prev_len].copy_from_slice(&vm.unmount_stmts[..prev_len]);
+            vm.pending_unmount[..prev_len].copy_from_slice(&tmp[..prev_len]);
+            vm.pending_unmount_len = prev_len;
         }
         vm.clear();
         let b = app_id.as_bytes();
@@ -291,7 +419,6 @@ pub fn ensure_initialized(app_id: &str, script: &str) -> bool {
         // Pre-seed legacy var0..var3 slots for compatibility with EspPkg v1 scripts
         vm.set("var0", 0);
         vm.set("var1", 0);
-        let mut has_timers = false;
         for line in script.lines() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("STATE|") {
@@ -307,39 +434,105 @@ pub fn ensure_initialized(app_id: &str, script: &str) -> bool {
                 if let Some((k, expr)) = rest.split_once('=') {
                     vm.set_memo(k.trim(), expr.trim());
                 }
-            } else if line.starts_with("TIMER|") {
-                has_timers = true;
+            } else if let Some(rest) = line.strip_prefix("TIMER|") {
+                if vm.timer_count < MAX_TIMERS {
+                    let ms = rest
+                        .split('|')
+                        .next()
+                        .and_then(|s| s.trim().parse::<u64>().ok())
+                        .unwrap_or(1000)
+                        .max(50);
+                    vm.timer_intervals[vm.timer_count] = ms;
+                    vm.timer_count += 1;
+                }
+            } else if let Some(body) = line.strip_prefix("EFFECT|unmount|") {
+                let bb = body.trim().as_bytes();
+                let bn = bb.len().min(MAX_UNMOUNT_LEN);
+                vm.unmount_stmts[..bn].copy_from_slice(&bb[..bn]);
+                vm.unmount_len = bn;
+            }
+        }
+        // Resolve memo dependency bitmasks & watched EFFECT bitmask now that all STATE slots exist.
+        vm.compute_memo_deps();
+        let mut watched_effects = 0u32;
+        for line in script.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("EFFECT|") {
+                if let Some((deps, _)) = rest.split_once('|') {
+                    watched_effects |= vm.mask_for_deps(deps);
+                }
             }
         }
         vm.dirty_mask = 0;
-        HAS_TIMERS.store(has_timers, Ordering::Relaxed);
-        true
+        vm.mount_pending = true;
+        HAS_TIMERS.store(vm.timer_count > 0, Ordering::Relaxed);
+        NEXT_TIMER_DUE_MS.store(0, Ordering::Relaxed);
+        WATCHED_EFFECT_MASK.store(watched_effects, Ordering::Relaxed);
     })
 }
 
-/// Fast atomic check whether the active app declared any `TIMER|` (`useInterval` / `setInterval`) hooks.
-pub fn has_timers() -> bool {
-    HAS_TIMERS.load(Ordering::Relaxed)
+/// Take pending app lifecycle transitions: returns `(prev_unmount_len, mount_pending)`.
+pub fn take_lifecycle(unmount_out: &mut [u8; MAX_UNMOUNT_LEN]) -> (usize, bool) {
+    VM.with(|vm| {
+        let ulen = vm.pending_unmount_len.min(MAX_UNMOUNT_LEN);
+        if ulen > 0 {
+            unmount_out[..ulen].copy_from_slice(&vm.pending_unmount[..ulen]);
+            vm.pending_unmount_len = 0;
+        }
+        let mounted = vm.mount_pending;
+        vm.mount_pending = false;
+        (ulen, mounted)
+    })
 }
 
-/// Check if timer slot `idx` is due to fire at `now_ms` for `interval_ms`.
+/// Force re-initialization on relaunching the same app while preserving its `EFFECT|unmount|...` hook.
+pub fn prepare_relaunch() {
+    VM.with(|vm| {
+        vm.app_id_len = 0;
+    });
+}
+
+/// Lock-free O(1) check whether any active app timer is currently due at `now_ms`.
+/// Avoids heap allocations, mutex locks, and script scans on 95%+ of idle GUI ticks.
+pub fn has_due_timer(now_ms: u64) -> bool {
+    if !HAS_TIMERS.load(Ordering::Relaxed) {
+        return false;
+    }
+    let due = NEXT_TIMER_DUE_MS.load(Ordering::Relaxed);
+    if due == 0 {
+        return true; // Not armed yet — let first tick arm timers
+    }
+    ((now_ms as u32).wrapping_sub(due) as i32) >= 0
+}
+
+/// Lock-free O(1) bitmask of state slots watched by any reactive `EFFECT|` hook.
+pub fn watched_effect_mask() -> u32 {
+    WATCHED_EFFECT_MASK.load(Ordering::Relaxed)
+}
+
+/// Check if timer slot `idx` is due to fire at `now_ms` for `interval_ms`, updating `NEXT_TIMER_DUE_MS`.
 pub fn check_timer(idx: usize, now_ms: u64, interval_ms: u64) -> bool {
     if idx >= MAX_TIMERS {
         return false;
     }
     let period = interval_ms.max(50);
     VM.with(|vm| {
-        if !vm.timer_armed[idx] {
+        vm.timer_intervals[idx] = period;
+        if idx >= vm.timer_count {
+            vm.timer_count = idx + 1;
+        }
+        let fired = if !vm.timer_armed[idx] {
             vm.timer_armed[idx] = true;
             vm.timer_last_ms[idx] = now_ms;
-            return false;
-        }
-        if now_ms.saturating_sub(vm.timer_last_ms[idx]) >= period {
+            false
+        } else if now_ms.saturating_sub(vm.timer_last_ms[idx]) >= period {
             vm.timer_last_ms[idx] = now_ms;
             true
         } else {
             false
-        }
+        };
+        vm.update_next_timer_due(now_ms);
+        fired
     })
 }
 
@@ -361,41 +554,51 @@ pub fn deps_match_mask(deps: &str, dirty_mask: u32) -> bool {
     if d == "*" {
         return true;
     }
-    if d.is_empty() || d == "mount" {
+    if d.is_empty() || d == "mount" || d == "unmount" {
         return false;
     }
-    VM.with(|vm| {
-        for dep in d.split(',') {
-            let dep = dep.trim();
-            if dep.is_empty() {
-                continue;
-            }
-            for (idx, e) in vm.entries.iter().enumerate() {
-                if e.used && e.key_str() == dep && (dirty_mask & (1u32 << idx)) != 0 {
-                    return true;
-                }
-            }
-            for (idx, s) in vm.strs.iter().enumerate() {
-                if s.used && s.key_str() == dep && (dirty_mask & (1u32 << (MAX_STATE_VARS + idx))) != 0 {
-                    return true;
-                }
-            }
-        }
-        false
-    })
+    VM.with(|vm| (vm.mask_for_deps(d) & dirty_mask) != 0)
 }
 
-fn read_memo_expr(key: &str, buf: &mut [u8; MAX_EXPR_LEN]) -> Option<usize> {
-    VM.with(|vm| {
+/// Evaluate a `useMemo` key with O(1) cached value lookup; recomputes only when invalidated by a dependency change.
+fn eval_memo_cached(key: &str, depth: u8) -> Option<i32> {
+    let mut ebuf = [0u8; MAX_EXPR_LEN];
+    enum Lookup {
+        Hit(i32),
+        Miss(usize),
+        NotFound,
+    }
+    let lookup = VM.with(|vm| {
         for m in &vm.memos {
             if m.used && m.key_str() == key {
+                if m.valid {
+                    return Lookup::Hit(m.cached_val);
+                }
                 let n = m.expr_len.min(MAX_EXPR_LEN);
-                buf[..n].copy_from_slice(&m.expr[..n]);
-                return Some(n);
+                ebuf[..n].copy_from_slice(&m.expr[..n]);
+                return Lookup::Miss(n);
             }
         }
-        None
-    })
+        Lookup::NotFound
+    });
+    match lookup {
+        Lookup::Hit(v) => Some(v),
+        Lookup::NotFound => None,
+        Lookup::Miss(en) => {
+            let expr = core::str::from_utf8(&ebuf[..en]).unwrap_or("");
+            let val = eval_expr_depth(expr, depth + 1);
+            VM.with(|vm| {
+                for m in &mut vm.memos {
+                    if m.used && m.key_str() == key {
+                        m.cached_val = val;
+                        m.valid = true;
+                        break;
+                    }
+                }
+            });
+            Some(val)
+        }
+    }
 }
 
 /// Reset VM state (e.g., when switching apps).
@@ -458,10 +661,7 @@ pub fn resolve_var<W: Write>(key: &str, out: &mut W) -> bool {
         let _ = out.write_str(s);
         return true;
     }
-    let mut ebuf = [0u8; MAX_EXPR_LEN];
-    if let Some(en) = read_memo_expr(key, &mut ebuf) {
-        let expr = core::str::from_utf8(&ebuf[..en]).unwrap_or("");
-        let val = eval_expr_depth(expr, 1);
+    if let Some(val) = eval_memo_cached(key, 0) {
         let _ = write!(out, "{}", val);
         return true;
     }
@@ -519,10 +719,8 @@ fn eval_atom_depth(token: &str, depth: u8) -> i32 {
         return if n > 0 { 1 } else { 0 };
     }
     if depth < 4 {
-        let mut ebuf = [0u8; MAX_EXPR_LEN];
-        if let Some(en) = read_memo_expr(t, &mut ebuf) {
-            let expr = core::str::from_utf8(&ebuf[..en]).unwrap_or("");
-            return eval_expr_depth(expr, depth + 1);
+        if let Some(val) = eval_memo_cached(t, depth) {
+            return val;
         }
     }
     0

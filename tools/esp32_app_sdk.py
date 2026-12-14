@@ -954,6 +954,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     setters: dict[str, str] = {}
     refs: set[str] = set()
     named_handlers: dict[str, str] = {}
+    handler_cache: dict[str, str] = {}
     sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
 
@@ -1027,7 +1028,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 if stmts:
                     handlers.append(f"TIMER|{ms_m.group(1)}|{';'.join(stmts)}")
 
-    # 7. useEffect(() => { ... }, [deps]) — supports mount ([]), dep list ([a,b]), wildcard, and setInterval(...)
+    # 7. useEffect(() => { ...; return () => { ... }; }, [deps]) — supports mount ([]), unmount cleanup, dep list ([a,b]), wildcard, and setInterval(...)
     for m in re.finditer(r"useEffect\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
         blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
         if not blk:
@@ -1044,6 +1045,15 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                     if stmts:
                         handlers.append(f"TIMER|{ms_m.group(1)}|{';'.join(stmts)}")
             continue
+        cl_m = re.search(r"return\s*\(\s*\)\s*=>\s*\{", body)
+        if cl_m:
+            cl_blk = _extract_balanced_block(body, cl_m.end() - 1, "{", "}")
+            if cl_blk:
+                cl_body, cl_after = cl_blk
+                cl_stmts = compile_body(cl_body)
+                if cl_stmts:
+                    handlers.append(f"EFFECT|unmount|{';'.join(cl_stmts)}")
+                body = body[: cl_m.start()] + body[cl_after:]
         deps_m = re.match(r"\s*,\s*\[([^\]]*)\]\s*\)", tsx_source[after:])
         if deps_m:
             deps_raw = [d.strip() for d in deps_m.group(1).split(",") if d.strip()]
@@ -1071,9 +1081,13 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         stmts = compile_body(raw_body)
         if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
             return stmts[0]
+        joined = ";".join(stmts)
+        if joined in handler_cache:
+            return handler_cache[joined]
         ev_idx += 1
         action = f"ev{ev_idx}"
-        handlers.append(f"ON|{action}|{';'.join(stmts)}")
+        handler_cache[joined] = action
+        handlers.append(f"ON|{action}|{joined}")
         return action
 
     pending_touchable: dict[str, str] | None = None
@@ -1416,6 +1430,9 @@ export default function HooksApp() {
   }, [running]);
   useEffect(() => {
     NativeModules.Fs.load("note.txt", "note");
+    return () => {
+      NativeModules.Fs.save("note.txt", "note");
+    };
   }, []);
   useEffect(() => {
     if (secs <= 0) {
@@ -1431,6 +1448,7 @@ export default function HooksApp() {
       <View>
         <Text>{mins}m ({ticks.current})</Text>
         <TouchableOpacity variant="primary" onPress={toggleRun}><Text>Toggle</Text></TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={toggleRun}><Text>Toggle 2</Text></TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -1444,8 +1462,10 @@ export default function HooksApp() {
         "MEMO|mins=secs/60",
         "TEXT|{mins}m ({ticks})|1",
         "BTN|Toggle|ev1|primary|1",
+        "BTN|Toggle 2|ev1|secondary|1",
         "TIMER|1000|if running==1 then set secs=secs-1",
         "EFFECT|mount|fs:load:note.txt:note",
+        "EFFECT|unmount|fs:save:note.txt:note",
         "EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then toast:Done",
         "ON|ev1|set running=!running;set ticks=ticks+1",
     ]

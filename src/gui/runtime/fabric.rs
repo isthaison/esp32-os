@@ -1191,15 +1191,35 @@ fn run_mount_effects(script: &str) {
 }
 
 fn ensure_app_mounted(fallback_title: &str, script: &str) {
-    if app_vm::ensure_initialized(fallback_title, script) {
+    let (id_buf, id_len) = pkg::active_id();
+    let app_id = if id_len > 0 {
+        core::str::from_utf8(&id_buf[..id_len]).unwrap_or(fallback_title)
+    } else {
+        fallback_title
+    };
+    app_vm::ensure_initialized(app_id, script);
+    let mut prev_unmount = [0u8; app_vm::MAX_UNMOUNT_LEN];
+    let (unmount_len, mounted) = app_vm::take_lifecycle(&mut prev_unmount);
+    if unmount_len > 0 {
+        let stmts = core::str::from_utf8(&prev_unmount[..unmount_len]).unwrap_or("");
+        for stmt in stmts.split(';') {
+            run_vm_statement(stmt);
+        }
+    }
+    if mounted {
         run_mount_effects(script);
     }
 }
 
 fn flush_dep_effects(script: &str) {
+    let watched = app_vm::watched_effect_mask();
+    if watched == 0 {
+        let _ = app_vm::take_dirty_mask();
+        return;
+    }
     for _ in 0..2 {
         let dirty = app_vm::take_dirty_mask();
-        if dirty == 0 {
+        if (dirty & watched) == 0 {
             break;
         }
         for line in script.lines() {
@@ -1218,8 +1238,9 @@ fn flush_dep_effects(script: &str) {
 }
 
 /// Advance any `TIMER|<ms>|<stmts>` (`useInterval` / `setInterval`) hooks for the active `.eapp`.
+/// Fast-paths with a single lock-free atomic check when no timer is due (0 allocs, 0 locks).
 pub fn tick(now_ms: u64) {
-    if !app_vm::has_timers() {
+    if !app_vm::has_due_timer(now_ms) {
         return;
     }
     let mut code = vec![0u8; pkg::MAX_CODE_SIZE];

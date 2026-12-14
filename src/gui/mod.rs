@@ -540,6 +540,48 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
     acted
 }
 
+/// Whether a GUI screen currently has an active text input field focused.
+pub fn has_active_text_input() -> bool {
+    let (wifi_active, maps_active) = STATE.with(|s| {
+        (
+            s.screen == Screen::Wifi && s.wifi_kb_open,
+            s.screen == Screen::Maps,
+        )
+    });
+    wifi_active || (maps_active && apps::maps::search_input_active())
+}
+
+/// Drain queued [`crate::kernel::input::InputEvent`] items and dispatch them to the UI.
+fn drain_input_events() {
+    use crate::kernel::input::{InputEvent, pop};
+    while let Some(ev) = pop() {
+        match ev {
+            InputEvent::PointerDown { .. }
+            | InputEvent::PointerMove { .. }
+            | InputEvent::PointerUp => {
+                // Pointer samples are already routed at 100 Hz by `touch_task`.
+            }
+            InputEvent::KeyChar(b) => {
+                if (0x20..=0x7E).contains(&b) {
+                    let _ = handle_external_key(components::KeyboardEvent::Char(b));
+                }
+            }
+            InputEvent::KeyBackspace => {
+                let _ = handle_external_key(components::KeyboardEvent::Backspace);
+            }
+            InputEvent::KeyEnter => {
+                let _ = handle_external_key(components::KeyboardEvent::Submit);
+            }
+            InputEvent::KeyEsc => {
+                let _ = cancel_external_input();
+            }
+            InputEvent::ButtonPress(_pin) => {
+                set_screen(Screen::Apps);
+            }
+        }
+    }
+}
+
 /// Forward a BLE, USB-Serial, or UART keyboard event to the active TextInput.
 pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
     let (wifi_active, maps_active) = STATE.with(|s| {
@@ -972,6 +1014,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
     let mut tick: u8 = 0;
 
     loop {
+        drain_input_events();
         let (screen, enabled, should_draw, bright) = STATE.with(|state| {
             let live_cam = state.screen == Screen::Camera && (tick % 50 == 0);
             let draw = first_frame || state.dirty || tick == 0 || live_cam;

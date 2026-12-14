@@ -5,15 +5,95 @@ use core::fmt::Write;
 use super::canvas::{Canvas, FmtBuf, truncate};
 use super::theme::{self, Color};
 
+/// Normalized UI interaction event delivered to screens and widgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum UiEvent {
+    Tap { x: i32, y: i32 },
+    Drag { start_x: i32, start_y: i32, x: i32, y: i32 },
+    Key(KeyboardEvent),
+    Back,
+}
+
+/// Reusable editable text buffer that handles [`KeyboardEvent`] uniformly.
+#[allow(dead_code)]
+pub struct TextInputState<const N: usize> {
+    buf: [u8; N],
+    pub len: usize,
+    pub kb_mode: u8,
+}
+
+#[allow(dead_code)]
+impl<const N: usize> TextInputState<N> {
+    pub const fn new() -> Self {
+        Self {
+            buf: [0; N],
+            len: 0,
+            kb_mode: 0,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn push_char(&mut self, b: u8) -> bool {
+        if self.len < N && (0x20..=0x7E).contains(&b) {
+            self.buf[self.len] = b;
+            self.len += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn backspace(&mut self) -> bool {
+        if self.len > 0 {
+            self.len -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Apply a [`KeyboardEvent`]. Returns `Some(true)` on Submit, `Some(false)` on edit/mode change.
+    pub fn handle_key(&mut self, ev: KeyboardEvent) -> Option<bool> {
+        match ev {
+            KeyboardEvent::Char(b) => {
+                self.push_char(b);
+                Some(false)
+            }
+            KeyboardEvent::Backspace => {
+                self.backspace();
+                Some(false)
+            }
+            KeyboardEvent::Mode(m) => {
+                self.kb_mode = m;
+                Some(false)
+            }
+            KeyboardEvent::Submit => Some(true),
+        }
+    }
+}
+
+/// Check if `(x, y)` falls inside `rect` (with `pad` px margin).
+pub fn hit_rect(x: i32, y: i32, rect: (i32, i32, i32, i32), pad: i32) -> bool {
+    x >= rect.0 - pad
+        && x < rect.0 + rect.2 + pad
+        && y >= rect.1 - pad
+        && y < rect.1 + rect.3 + pad
+}
+
 /// Check if an optional live touch position falls inside `rect` (with `pad` px margin).
 pub fn is_pressed(press_pos: Option<(i32, i32)>, rect: (i32, i32, i32, i32), pad: i32) -> bool {
     let Some((px, py)) = press_pos else {
         return false;
     };
-    px >= rect.0 - pad
-        && px < rect.0 + rect.2 + pad
-        && py >= rect.1 - pad
-        && py < rect.1 + rect.3 + pad
+    hit_rect(px, py, rect, pad)
 }
 
 #[derive(Clone, Copy)]
@@ -83,6 +163,86 @@ pub fn button(
     let dy = if pressed { 1 } else { 0 };
     let label = truncate(label, ((w - 12) / 6).max(1) as usize);
     canvas.text_center(x + w / 2 + dy, y + (h - 8) / 2 + dy, label, 1, fg);
+}
+
+/// Selectable pill chip for tabs, filters, and segmented controls.
+pub fn chip(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    label: &str,
+    selected: bool,
+    pressed: bool,
+) {
+    let style = if selected {
+        ButtonStyle::Primary
+    } else {
+        ButtonStyle::Secondary
+    };
+    button(canvas, rect, label, style, pressed);
+}
+
+/// Standardized iOS/Ubuntu-style pill toggle switch.
+#[allow(dead_code)]
+pub fn toggle_switch(canvas: &mut Canvas, rect: (i32, i32, i32, i32), on: bool, pressed: bool) {
+    let (x, y, w, h) = rect;
+    if w < 20 || h < 12 {
+        return;
+    }
+    let p = theme::current();
+    let track_fill = if on { p.accent } else { p.surface_hi };
+    let border = if pressed {
+        p.text
+    } else if on {
+        p.accent
+    } else {
+        p.border
+    };
+    let radius = h / 2;
+    canvas.round_rect(x, y, w, h, radius, track_fill);
+    canvas.round_rect_stroke(x, y, w, h, radius, border);
+    let knob = (h - 6).max(6);
+    let kx = if on { x + w - knob - 3 } else { x + 3 };
+    let ky = y + (h - knob) / 2;
+    canvas.round_rect(kx, ky, knob, knob, knob / 2, p.text);
+}
+
+/// Standardized single-line text input field with focus ring, placeholder, and optional masking.
+#[allow(dead_code)]
+pub fn text_field(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    value: &str,
+    placeholder: &str,
+    focused: bool,
+    masked: bool,
+) {
+    let (x, y, w, h) = rect;
+    if w <= 8 || h <= 8 {
+        return;
+    }
+    let p = theme::current();
+    canvas.round_rect(x, y, w, h, 8, p.surface);
+    canvas.round_rect_stroke(x, y, w, h, 8, if focused { p.accent } else { p.border });
+    let ty = y + (h - 8) / 2;
+    let max_chars = ((w - 20) / 6).max(1) as usize;
+    if value.is_empty() {
+        canvas.text(x + 10, ty, truncate(placeholder, max_chars), 1, p.text_faint);
+    } else if masked {
+        let mut dots = FmtBuf::<48>::new();
+        for _ in 0..value.len().min(max_chars.min(48)) {
+            let _ = dots.write_char('*');
+        }
+        canvas.text(x + 10, ty, dots.as_str(), 1, p.text);
+    } else {
+        canvas.text(x + 10, ty, truncate(value, max_chars), 1, p.text);
+    }
+    if focused {
+        let shown_len = value.len().min(max_chars);
+        let cx = x + 10 + (shown_len as i32) * 6 + 1;
+        if cx + 2 < x + w - 4 {
+            canvas.fill_rect(cx, ty - 1, 2, 10, p.accent);
+        }
+    }
 }
 
 /// Flat surface card with `onpress` border & surface highlight (no drop shadow).
@@ -440,7 +600,7 @@ pub fn scroll_list_hit(
 
 // ── Reusable On-Screen Keyboard Component ───────────────────────────────────
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyboardEvent {
     Char(u8),
     Backspace,

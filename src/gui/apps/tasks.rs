@@ -65,15 +65,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         spawn_x - tab_w - 8
     };
     let tab_rect = (tab_x, title_y + 2, tab_w, 22);
-    components::button(
+    components::chip(
         canvas,
         tab_rect,
         tab_label,
-        if show_services {
-            ButtonStyle::Primary
-        } else {
-            ButtonStyle::Secondary
-        },
+        show_services,
         components::is_pressed(frame.press_pos, tab_rect, 4),
     );
 

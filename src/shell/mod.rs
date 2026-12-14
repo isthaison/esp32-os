@@ -1493,7 +1493,8 @@ fn cmd_ble(_args: &[&str]) {
 
 #[cfg(feature = "has-display")]
 fn cmd_kbd(args: &[&str]) {
-    use crate::gui::{self, components::KeyboardEvent};
+    use crate::gui;
+    use crate::kernel::input::{self, InputEvent};
 
     let Some(first) = args.get(1).copied() else {
         console::print_fmt(format_args!(
@@ -1502,29 +1503,20 @@ fn cmd_kbd(args: &[&str]) {
         return;
     };
 
-    let handled = match first {
-        "bs" | "backspace" => {
-            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyBackspace);
-            gui::handle_external_key(KeyboardEvent::Backspace)
-        }
-        "enter" | "submit" => {
-            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyEnter);
-            gui::handle_external_key(KeyboardEvent::Submit)
-        }
-        "esc" | "cancel" => {
-            crate::kernel::input::push(crate::kernel::input::InputEvent::KeyEsc);
-            gui::cancel_external_input()
-        }
+    let active = gui::has_active_text_input();
+    match first {
+        "bs" | "backspace" => input::push(InputEvent::KeyBackspace),
+        "enter" | "submit" => input::push(InputEvent::KeyEnter),
+        "esc" | "cancel" => input::push(InputEvent::KeyEsc),
         _ => {
             let text = args[1..].join(" ");
             for &b in text.as_bytes() {
-                crate::kernel::input::push(crate::kernel::input::InputEvent::KeyChar(b));
+                input::push(InputEvent::KeyChar(b));
             }
-            gui::type_external_text(&text)
         }
-    };
+    }
 
-    if handled {
+    if active {
         console::print_fmt(format_args!("kbd: ok\r\n"));
     } else {
         console::print_fmt(format_args!("kbd: no active input field\r\n"));

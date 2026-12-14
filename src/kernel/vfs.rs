@@ -8,12 +8,14 @@
 use core::fmt::Write;
 
 use crate::board::{BOARD, ConsoleKind};
-use crate::kernel::{NAME, VERSION, executor, heap, input, service, time};
+use crate::kernel::{NAME, VERSION, config, dmesg, executor, heap, input, service, time};
 
-const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/"];
+const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/"];
 const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services"];
-const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname"];
+const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
 const DEV_ENTRIES: &[&str] = &["console", "input", "fb0"];
+const VAR_ENTRIES: &[&str] = &["log/"];
+const VAR_LOG_ENTRIES: &[&str] = &["dmesg"];
 
 fn normalize(path: &str) -> &str {
     let trimmed = path.trim();
@@ -31,6 +33,8 @@ pub fn list_dir(path: &str) -> Option<&'static [&'static str]> {
         "/proc" | "proc" => Some(PROC_ENTRIES),
         "/etc" | "etc" => Some(ETC_ENTRIES),
         "/dev" | "dev" => Some(DEV_ENTRIES),
+        "/var" | "var" => Some(VAR_ENTRIES),
+        "/var/log" | "var/log" => Some(VAR_LOG_ENTRIES),
         _ => None,
     }
 }
@@ -101,6 +105,30 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
         }
         "/etc/hostname" | "etc/hostname" => {
             let _ = writeln!(out, "{}", BOARD.short_name);
+            Ok(())
+        }
+        "/etc/config" | "etc/config" => {
+            let cfg = config::current();
+            let _ = writeln!(out, "wifi_enabled={}", cfg.wifi_enabled);
+            let _ = writeln!(out, "wifi_auto={}", cfg.wifi_auto);
+            let _ = writeln!(out, "wifi_ssid={}", cfg.ssid_str());
+            let _ = writeln!(out, "ble_enabled={}", cfg.ble_enabled);
+            let _ = writeln!(out, "ble_discoverable={}", cfg.ble_discoverable);
+            let _ = writeln!(out, "theme_mode={}", cfg.theme_mode);
+            let _ = writeln!(out, "accent={}", cfg.accent);
+            let _ = writeln!(out, "brightness={}", cfg.brightness);
+            let _ = writeln!(out, "lang={}", cfg.lang);
+            let _ = writeln!(out, "tz_offset_hours={}", cfg.tz_offset_hours);
+            let _ = writeln!(out, "use_24h={}", cfg.use_24h);
+            let _ = writeln!(
+                out,
+                "alarm={} {:02}:{:02}",
+                cfg.alarm_enabled, cfg.alarm_hour, cfg.alarm_min
+            );
+            Ok(())
+        }
+        "/var/log/dmesg" | "var/log/dmesg" => {
+            dmesg::dump(out);
             Ok(())
         }
         "/dev/console" | "dev/console" => {

@@ -116,13 +116,12 @@ impl fmt::Write for Console {
     }
 }
 
-/// Copy one transmitted byte into the GUI's console mirror (if compiled in).
+/// Copy one transmitted byte into the kernel `dmesg` ring and GUI console mirror.
 #[inline]
 fn mirror(byte: u8) {
+    crate::kernel::dmesg::push_byte(byte);
     #[cfg(feature = "has-display")]
     crate::gui::log::push_byte(byte);
-    #[cfg(not(feature = "has-display"))]
-    let _ = byte;
 }
 
 static CONSOLE: Mutex<Option<Console>> = Mutex::new(None);

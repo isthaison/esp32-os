@@ -172,6 +172,7 @@ fn execute(line: &str) {
         "services" | "svc" => cmd_services(),
         "ls" => cmd_ls(args),
         "cat" => cmd_cat(args),
+        "dmesg" => cmd_cat(&["cat", "/var/log/dmesg"]),
         "board" => cmd_board(),
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
@@ -215,8 +216,9 @@ fn cmd_help() {
          \x20 version           kernel version\r\n\
          \x20 tasks | ps        list scheduler tasks\r\n\
          \x20 services | svc    list registered kernel/driver services\r\n\
-         \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev)\r\n\
-         \x20 cat <path>        read VFS file (e.g. /etc/os-release, /proc/meminfo)\r\n\
+         \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev, /var)\r\n\
+         \x20 cat <path>        read VFS file (e.g. /etc/os-release, /etc/config)\r\n\
+         \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 board             board and chip information\r\n\
          \x20 mem | heap        heap usage\r\n\
          \x20 uptime            time since boot\r\n\
@@ -302,6 +304,9 @@ fn cmd_cat(args: &[&str]) {
             for part in s.split('\n') {
                 if !first {
                     console::print_fmt(format_args!("\r\n"));
+                    while console::has_pending() {
+                        console::flush();
+                    }
                 }
                 first = false;
                 if !part.is_empty() {

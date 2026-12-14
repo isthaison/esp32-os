@@ -86,6 +86,10 @@ class Esp32OsStudio:
         self.connected_port = None
         self.auto_refresh = tk.BooleanVar(value=True)
         self.busy_frame = False
+        self.busy_reload = False
+        self.watch_app_var = tk.BooleanVar(value=False)
+        self._watch_last_mtime = 0.0
+        self._watch_last_app = ""
         self.photo = None
         self.drag_start = None
         self.proc = None
@@ -105,6 +109,7 @@ class Esp32OsStudio:
         self.root.after(350, self._auto_connect_on_start)
         self.root.after(1200, self._auto_frame_tick)
         self.root.after(1000, self._refresh_mcp_status)
+        self.root.after(600, self._watch_app_tick)
 
     def _bring_to_front(self):
         try:
@@ -192,15 +197,18 @@ class Esp32OsStudio:
         nb.pack(fill="both", expand=True)
 
         tab_bf = tk.Frame(nb, bg="#111822")
+        tab_apps = tk.Frame(nb, bg="#111822")
         tab_env = tk.Frame(nb, bg="#111822")
         tab_ser = tk.Frame(nb, bg="#111822")
         tab_mcp = tk.Frame(nb, bg="#111822")
         nb.add(tab_bf, text="Build & Flash")
+        nb.add(tab_apps, text="Apps (Hot Reload)")
         nb.add(tab_env, text="Environment Setup")
         nb.add(tab_ser, text="Serial Shell")
         nb.add(tab_mcp, text="MCP Server")
 
         self._build_flash_tab(tab_bf)
+        self._build_apps_tab(tab_apps)
         self._build_env_tab(tab_env)
         self._build_serial_tab(tab_ser)
         self._build_mcp_tab(tab_mcp)
@@ -232,6 +240,165 @@ class Esp32OsStudio:
         tk.Button(btns, text="Build & Flash", command=lambda: self.run_build_flash(do_build=True, do_flash=True), bg="#0e6059", fg="#ffffff", font=("Segoe UI", 9, "bold"), relief="flat", padx=16, pady=8).pack(side="left", padx=4)
         tk.Button(btns, text="Auto-Flash C6", command=self.run_flash_c6, bg="#6d28d9", fg="#ffffff", relief="flat", padx=14, pady=8).pack(side="left", padx=4)
         tk.Button(btns, text="Stop", command=self.stop_proc, bg="#7f1d1d", fg="#e6edf3", relief="flat", padx=12, pady=8).pack(side="right", padx=4)
+
+    def _build_apps_tab(self, parent):
+        top = tk.Frame(parent, bg="#111822")
+        top.pack(fill="x", padx=12, pady=(12, 6))
+
+        tk.Label(top, text="React Native App:", fg="#94a2b4", bg="#111822").pack(side="left")
+        apps = self.mcp_core.list_rn_apps()
+        self.app_var = tk.StringVar(value=apps[0] if apps else "piano")
+        self.app_combo = ttk.Combobox(top, textvariable=self.app_var, values=apps, state="readonly", width=20)
+        self.app_combo.pack(side="left", padx=8)
+        tk.Button(top, text="Refresh", command=self._refresh_apps_list, bg="#1e293b", fg="#e6edf3", relief="flat", padx=8, pady=4).pack(side="left", padx=2)
+
+        tk.Checkbutton(
+            top,
+            text="Auto-Reload on Save (Watch App.tsx)",
+            variable=self.watch_app_var,
+            bg="#111822",
+            fg="#34d399",
+            selectcolor="#1e293b",
+        ).pack(side="right", padx=4)
+
+        btns = tk.Frame(parent, bg="#111822")
+        btns.pack(fill="x", padx=12, pady=8)
+        tk.Button(
+            btns,
+            text="Build & Hot Reload",
+            command=lambda: self.hot_reload_app_async(build=True, launch=True),
+            bg="#0e6059",
+            fg="#ffffff",
+            font=("Segoe UI", 9, "bold"),
+            relief="flat",
+            padx=16,
+            pady=8,
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            btns,
+            text="Push Existing .eapp",
+            command=lambda: self.hot_reload_app_async(build=False, launch=True),
+            bg="#1e40af",
+            fg="#e6edf3",
+            relief="flat",
+            padx=12,
+            pady=8,
+        ).pack(side="left", padx=4)
+        tk.Button(
+            btns,
+            text="Build All Apps",
+            command=self._build_all_apps_async,
+            bg="#1e293b",
+            fg="#e6edf3",
+            relief="flat",
+            padx=12,
+            pady=8,
+        ).pack(side="left", padx=4)
+
+        status_bar = tk.Frame(parent, bg="#080c12")
+        status_bar.pack(fill="x", padx=12, pady=(4, 10))
+        self.reload_status_lbl = tk.Label(
+            status_bar,
+            text="Ready — compiles apps/<app>/App.tsx -> .eapp and hot-reloads over USB serial (no firmware flash needed).",
+            fg="#94a2b4",
+            bg="#080c12",
+            font=("Consolas", 9),
+            anchor="w",
+            padx=8,
+            pady=6,
+        )
+        self.reload_status_lbl.pack(fill="x")
+
+    def _refresh_apps_list(self):
+        apps = self.mcp_core.list_rn_apps()
+        self.app_combo["values"] = apps
+        if apps and self.app_var.get() not in apps:
+            self.app_var.set(apps[0])
+        self.log(f"[Apps] Found {len(apps)} React Native apps.")
+
+    def _set_reload_status(self, text: str, color: str = "#94a2b4"):
+        try:
+            self.root.after(0, lambda: self.reload_status_lbl.config(text=text, fg=color))
+        except Exception:
+            pass
+
+    def hot_reload_app_async(self, build: bool = True, launch: bool = True):
+        if self.busy_reload:
+            return
+        app_id = self.app_var.get().strip()
+        if not app_id:
+            self.log("[HotReload] Select an app first.")
+            return
+        self.busy_reload = True
+        self._set_reload_status(f"Hot-reloading '{app_id}'...", "#fbbf24")
+
+        def worker():
+            try:
+                ok, res = self.mcp_core.reload_app(
+                    app_id,
+                    build=build,
+                    launch=launch,
+                    on_progress=lambda m: self._set_reload_status(m, "#fbbf24"),
+                )
+                if ok:
+                    msg = f"Reloaded '{res['app']}' ({res['bytes']} B, {res['chunks']} chunks) in {res['elapsed_ms']} ms"
+                    self._set_reload_status(msg, "#34d399")
+                else:
+                    err = str(res.get("error", "Unknown error")).splitlines()[0][:140]
+                    self._set_reload_status(f"FAILED ({res.get('stage', 'err')}): {err}", "#f87171")
+                    self.log(f"[HotReload] ERROR: {res.get('error')}")
+            except Exception as exc:
+                self._set_reload_status(f"ERROR: {exc}", "#f87171")
+                self.log(f"[HotReload] Exception: {exc}")
+            finally:
+                self.busy_reload = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _build_all_apps_async(self):
+        sdk_py = os.path.join(REPO_ROOT, "tools", "esp32_app_sdk.py")
+        self._set_reload_status("Building & validating all apps...", "#fbbf24")
+
+        def worker():
+            try:
+                for sub in ("build", "validate"):
+                    res = subprocess.run(
+                        [sys.executable, sdk_py, sub, "all"],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    if res.stdout:
+                        self.log(res.stdout.strip())
+                    if res.returncode != 0:
+                        if res.stderr:
+                            self.log(res.stderr.strip())
+                        self._set_reload_status(f"Build all FAILED at {sub}", "#f87171")
+                        return
+                self._set_reload_status("Built & validated all apps OK", "#34d399")
+            except Exception as exc:
+                self._set_reload_status(f"ERROR: {exc}", "#f87171")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _watch_app_tick(self):
+        try:
+            if self.watch_app_var.get() and not self.busy_reload:
+                app_id = self.app_var.get().strip()
+                tsx_path = os.path.join(REPO_ROOT, "apps", app_id, "App.tsx")
+                if os.path.isfile(tsx_path):
+                    mtime = os.path.getmtime(tsx_path)
+                    if app_id != self._watch_last_app:
+                        self._watch_last_app = app_id
+                        self._watch_last_mtime = mtime
+                    elif mtime > self._watch_last_mtime:
+                        self._watch_last_mtime = mtime
+                        self.log(f"[Watch] Detected change in apps/{app_id}/App.tsx -> auto hot-reloading...")
+                        self.hot_reload_app_async(build=True, launch=True)
+        except Exception:
+            pass
+        self.root.after(600, self._watch_app_tick)
 
     def _build_env_tab(self, parent):
         self.env_labels = {}

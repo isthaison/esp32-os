@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use crate::drivers::console;
 use crate::kernel::{VERSION, executor, heap, time};
 
-const MAX_LINE: usize = 160;
+const MAX_LINE: usize = 256;
 
 static SHELL: crate::kernel::sync::Mutex<Shell> = crate::kernel::sync::Mutex::new(Shell::new());
 
@@ -665,8 +665,56 @@ fn cmd_pkg(args: &[&str]) {
                 Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
             }
         }
+        "push-begin" => {
+            let Some(id) = args.get(2).copied() else {
+                console::print_fmt(format_args!(
+                    "usage: pkg push-begin <id> [0xCOLOR] [title...]\r\n"
+                ));
+                return;
+            };
+            let (color, title_start) = match args.get(3).copied().and_then(|s| {
+                s.strip_prefix("0x")
+                    .or_else(|| s.strip_prefix("0X"))
+                    .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+            }) {
+                Some(c) => (c, 4usize),
+                None => (0x05BF, 3usize),
+            };
+            let title_owned = args.get(title_start..).unwrap_or(&[]).join(" ");
+            let title = if title_owned.is_empty() { id } else { title_owned.as_str() };
+            match pkg::push_begin(id, title, color) {
+                Ok(()) => console::print_fmt(format_args!("pkg: push-begin '{}' OK\r\n", id)),
+                Err(e) => console::print_fmt(format_args!("pkg: push-begin error: {}\r\n", e)),
+            }
+        }
+        "push-chunk" => {
+            let Some(hex) = args.get(2).copied() else {
+                console::print_fmt(format_args!("usage: pkg push-chunk <hex>\r\n"));
+                return;
+            };
+            match pkg::push_chunk_hex(hex) {
+                Ok(total) => console::print_fmt(format_args!("pkg: chunk OK ({} B)\r\n", total)),
+                Err(e) => console::print_fmt(format_args!("pkg: chunk error: {}\r\n", e)),
+            }
+        }
+        "push-commit" => {
+            let do_launch = args.get(2).copied() != Some("no-run");
+            match pkg::push_commit(do_launch) {
+                Ok((id, len)) => {
+                    #[cfg(feature = "has-display")]
+                    {
+                        if do_launch {
+                            crate::gui::set_screen(crate::gui::Screen::AppHost);
+                        }
+                        crate::gui::mark_dirty();
+                    }
+                    console::print_fmt(format_args!("pkg: reloaded '{}' ({} B)\r\n", id, len));
+                }
+                Err(e) => console::print_fmt(format_args!("pkg: commit error: {}\r\n", e)),
+            }
+        }
         _ => console::print_fmt(format_args!(
-            "usage: pkg list | install-demo <name> | install <id> <title> <script> | remove <id> | run <id>\r\n"
+            "usage: pkg list | install <id> | push-begin/chunk/commit | remove <id> | run <id>\r\n"
         )),
     }
 }

@@ -314,6 +314,21 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "reload_app",
+        "description": "Compile a React Native app (apps/<app>/App.tsx -> app.eapp), validate it, and hot-reload it onto the connected ESP32-OS board over USB serial without flashing firmware.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "app": {"type": "string", "description": "App directory/id under apps/ (e.g. 'piano', 'notes', 'pomodoro', 'calc')"},
+                "build": {"type": "boolean", "description": "Compile & validate App.tsx before pushing (default: true)"},
+                "launch": {"type": "boolean", "description": "Launch/reload the app immediately on screen after upload (default: true)"},
+                "port": {"type": "string", "description": "Optional serial port"},
+            },
+            "required": ["app"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -879,7 +894,148 @@ class Esp32McpCore:
                 {"type": "image", "data": b64_png, "mimeType": "image/png"},
             ], False
 
+        if name == "reload_app":
+            app_id = str(args.get("app", "")).strip()
+            do_build = bool(args.get("build", True))
+            do_launch = bool(args.get("launch", True))
+            port = args.get("port")
+            ok, result = self.reload_app(app_id, build=do_build, launch=do_launch, port=port)
+            return [{"type": "text", "text": json.dumps(result, indent=2)}], (not ok)
+
         return [{"type": "text", "text": f"Unknown tool: {name}"}], True
+
+    @staticmethod
+    def list_rn_apps() -> List[str]:
+        apps_root = os.path.join(REPO_ROOT, "apps")
+        if not os.path.isdir(apps_root):
+            return []
+        return sorted(
+            name
+            for name in os.listdir(apps_root)
+            if os.path.isfile(os.path.join(apps_root, name, "App.tsx"))
+        )
+
+    def reload_app(
+        self,
+        app_id: str,
+        build: bool = True,
+        launch: bool = True,
+        port: Optional[str] = None,
+        on_progress: Optional[Callable[[str], None]] = None,
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """Compile, validate, and hot-reload a React Native .eapp onto the connected ESP32-OS board."""
+        t0 = time.time()
+        app_dir = os.path.join(REPO_ROOT, "apps", app_id)
+        if not app_id or not os.path.isdir(app_dir):
+            return False, {"ok": False, "error": f"App '{app_id}' not found under apps/"}
+
+        def emit(msg: str) -> None:
+            self._log(msg)
+            if on_progress:
+                try:
+                    on_progress(msg)
+                except Exception:
+                    pass
+
+        sdk_py = os.path.join(REPO_ROOT, "tools", "esp32_app_sdk.py")
+        if build:
+            emit(f"[HotReload] Building {app_id}/App.tsx...")
+            for sub in ("build", "validate"):
+                res = subprocess.run(
+                    [sys.executable, sdk_py, sub, app_id],
+                    cwd=REPO_ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                if res.returncode != 0:
+                    err = (res.stdout + "\n" + res.stderr).strip()
+                    return False, {"ok": False, "app": app_id, "stage": sub, "error": err}
+
+        eapp_path = os.path.join(app_dir, "app.eapp")
+        if not os.path.isfile(eapp_path):
+            return False, {"ok": False, "app": app_id, "error": f"Missing {eapp_path}"}
+
+        with open(eapp_path, "rb") as f:
+            payload = f.read()
+
+        manifest_path = os.path.join(app_dir, "manifest.json")
+        pkg_id = app_id
+        title = app_id.capitalize()
+        color = "0x05BF"
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as mf:
+                    meta = json.load(mf)
+                pkg_id = str(meta.get("id", pkg_id))[:24]
+                title = str(meta.get("title", title))[:24]
+                color = str(meta.get("color", color))
+            except Exception:
+                pass
+
+        emit(f"[HotReload] Pushing '{pkg_id}' ({len(payload)} B) over USB serial...")
+        begin_cmd = f"pkg push-begin {pkg_id} {color} {title}"
+        resp = self._exec_serial_exchange(
+            begin_cmd, is_remote=False, port=port, expect_prefix="pkg: push-begin", timeout_s=3.0
+        )
+        if "OK" not in resp:
+            return False, {
+                "ok": False,
+                "app": pkg_id,
+                "stage": "push-begin",
+                "error": resp or "No response from device (check firmware supports pkg push-begin)",
+            }
+
+        chunk_bytes = 90  # 180 hex chars -> fits comfortably inside 256-byte shell line buffer
+        chunks = 0
+        for off in range(0, len(payload), chunk_bytes):
+            chunk_hex = payload[off : off + chunk_bytes].hex()
+            cresp = self._exec_serial_exchange(
+                f"pkg push-chunk {chunk_hex}",
+                is_remote=False,
+                port=port,
+                expect_prefix="pkg: chunk OK",
+                timeout_s=3.0,
+            )
+            if "chunk OK" not in cresp:
+                return False, {
+                    "ok": False,
+                    "app": pkg_id,
+                    "stage": f"push-chunk[{chunks}]",
+                    "error": cresp or "Chunk upload failed",
+                }
+            chunks += 1
+
+        commit_cmd = "pkg push-commit" if launch else "pkg push-commit no-run"
+        final_resp = self._exec_serial_exchange(
+            commit_cmd, is_remote=False, port=port, expect_prefix="pkg: reloaded", timeout_s=4.0
+        )
+        if "pkg: reloaded" not in final_resp:
+            return False, {
+                "ok": False,
+                "app": pkg_id,
+                "stage": "push-commit",
+                "error": final_resp or "Commit failed",
+            }
+
+        if self.studio and getattr(self.studio, "ser", None):
+            try:
+                self.studio.root.after(150, self.studio.refresh_frame_async)
+            except Exception:
+                pass
+
+        elapsed_ms = int((time.time() - t0) * 1000)
+        emit(f"[HotReload] Reloaded '{pkg_id}' ({len(payload)} B, {chunks} chunks) in {elapsed_ms} ms")
+        return True, {
+            "ok": True,
+            "app": pkg_id,
+            "title": title,
+            "bytes": len(payload),
+            "chunks": chunks,
+            "launched": launch,
+            "elapsed_ms": elapsed_ms,
+            "device_response": final_resp.strip(),
+        }
 
 
 class Esp32McpHttpServer:

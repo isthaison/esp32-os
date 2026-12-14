@@ -977,3 +977,109 @@ fn spawn_fetch_colored(
         Err("networking not enabled on this board")
     }
 }
+
+struct PushStage {
+    active: bool,
+    id: [u8; MAX_ID_LEN],
+    id_len: usize,
+    title: [u8; MAX_TITLE_LEN],
+    title_len: usize,
+    color: u16,
+    code: alloc::vec::Vec<u8>,
+}
+
+impl PushStage {
+    const fn new() -> Self {
+        Self {
+            active: false,
+            id: [0; MAX_ID_LEN],
+            id_len: 0,
+            title: [0; MAX_TITLE_LEN],
+            title_len: 0,
+            color: 0x05BF,
+            code: alloc::vec::Vec::new(),
+        }
+    }
+}
+
+static PUSH_STAGE: Mutex<PushStage> = Mutex::new(PushStage::new());
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Begin a chunked USB serial hot-reload upload for `/apps/<id>`.
+pub fn push_begin(id: &str, title: &str, color: u16) -> Result<(), &'static str> {
+    if id.is_empty() || id.len() > MAX_ID_LEN {
+        return Err("invalid app id (1..24 bytes)");
+    }
+    let title_b = if title.is_empty() { id.as_bytes() } else { title.as_bytes() };
+    let tlen = title_b.len().min(MAX_TITLE_LEN);
+    PUSH_STAGE.with(|st| {
+        st.active = true;
+        st.id[..id.len()].copy_from_slice(id.as_bytes());
+        st.id_len = id.len();
+        st.title[..tlen].copy_from_slice(&title_b[..tlen]);
+        st.title_len = tlen;
+        st.color = color;
+        st.code.clear();
+    });
+    Ok(())
+}
+
+/// Append a hex-encoded chunk of `.eapp` bytes to the active hot-reload staging buffer.
+pub fn push_chunk_hex(hex: &str) -> Result<usize, &'static str> {
+    let raw = hex.trim().as_bytes();
+    if raw.len() % 2 != 0 {
+        return Err("odd hex chunk length");
+    }
+    PUSH_STAGE.with(|st| {
+        if !st.active {
+            return Err("no active push (call pkg push-begin first)");
+        }
+        let add = raw.len() / 2;
+        if st.code.len() + add > MAX_CODE_SIZE {
+            st.active = false;
+            st.code.clear();
+            return Err("payload exceeds MAX_CODE_SIZE (3968 B)");
+        }
+        let mut i = 0;
+        while i < raw.len() {
+            let hi = hex_nibble(raw[i]).ok_or("invalid hex char")?;
+            let lo = hex_nibble(raw[i + 1]).ok_or("invalid hex char")?;
+            st.code.push((hi << 4) | lo);
+            i += 2;
+        }
+        Ok(st.code.len())
+    })
+}
+
+/// Commit the staged `.eapp` upload to Flash, reset Mini-VM state, and optionally launch/reload it.
+pub fn push_commit(do_launch: bool) -> Result<(String, usize), &'static str> {
+    let (id, title, color, code) = PUSH_STAGE.with(|st| {
+        if !st.active {
+            return Err("no active push");
+        }
+        let id = String::from(core::str::from_utf8(&st.id[..st.id_len]).unwrap_or(""));
+        let title = String::from(core::str::from_utf8(&st.title[..st.title_len]).unwrap_or(""));
+        let color = st.color;
+        let code = core::mem::take(&mut st.code);
+        st.active = false;
+        Ok((id, title, color, code))
+    })?;
+    if code.is_empty() {
+        return Err("empty payload");
+    }
+    let len = code.len();
+    install(&id, &title, color, &code)?;
+    crate::kernel::app_vm::reset();
+    if do_launch {
+        let _ = launch(&id)?;
+    }
+    Ok((id, len))
+}

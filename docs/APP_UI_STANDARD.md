@@ -20,6 +20,12 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 - `useEffect(() => { ... }, [a, b])` (reactive dependency effect) → `EFFECT|a,b|stmt;...`
 - `useInterval(() => { ... }, ms)` / `useEffect(() => { setInterval(..., ms) }, [])` → `TIMER|<ms>|stmt;...`
 
+## Conditional JSX Rendering (`App.tsx` → `.eapp`)
+
+- `{cond && <View>...</View>}` → `IF|<cond>` ... `ENDIF` (reactive subtree mount/unmount on every state change; supports `&&`, `||`, `!`, `==`/`===`, `!=`/`!==`, `<`, `<=`, `>`, `>=`, string equality, and truthiness).
+- `{cond ? <A /> : <B />}` → `IF|<cond>` ... `ELSE` ... `ENDIF` (nested up to depth 8).
+- `{cond ? "Pause" : "Start"}` → inline ternary template `{cond?Pause:Start}` inside `<Text>` or `<TouchableOpacity>`.
+
 ## Standard Host Components (`App.tsx` → `.eapp`)
 
 - `<SafeAreaView title="..." subtitle="..." icon="...">` / `<Screen ...>` → `ICON|icon` + `H|title|subtitle`

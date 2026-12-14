@@ -278,7 +278,7 @@ fn state_key_from_token(tok: &str) -> &str {
     }
 }
 
-/// Format `{key}` templates by querying per-app `app_vm` state first, then OS `services`.
+/// Format `{key}` templates and `{cond?then:else}` ternaries by querying per-app `app_vm` state first, then OS `services`.
 pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
     let mut rest = raw;
     while !rest.is_empty() {
@@ -287,6 +287,14 @@ pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
             let after = &rest[pos + 1..];
             if let Some(end) = after.find('}') {
                 let tag = &after[..end];
+                if let Some((cond, branches)) = tag.split_once('?') {
+                    if let Some((t_val, f_val)) = branches.split_once(':') {
+                        let chosen = if app_vm::eval_cond(cond) { t_val } else { f_val };
+                        let _ = out.write_str(chosen);
+                        rest = &after[end + 1..];
+                        continue;
+                    }
+                }
                 if !app_vm::resolve_var(tag, out) && !services::resolve_var(tag, out) {
                     let _ = write!(out, "{{{}}}", tag);
                 }
@@ -332,6 +340,10 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
     let target_scr = core::str::from_utf8(&target_buf[..target_len]).unwrap_or("");
     let mut in_active_scr = !multi_screen;
     let mut matched_any_scr = false;
+    // Conditional JSX rendering stack (`IF|cond`, `ELSE`, `ENDIF`):
+    // Each frame stores (parent_active, branch_active, took_true).
+    let mut cond_stack: [(bool, bool, bool); 8] = [(true, true, false); 8];
+    let mut cond_depth = 0usize;
 
     for line in script.lines() {
         let line = line.trim();
@@ -357,6 +369,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 !matched_any_scr
             };
             in_active_scr = is_match;
+            cond_depth = 0;
             if is_match {
                 matched_any_scr = true;
                 has_header = true;
@@ -371,9 +384,38 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
         if line == "ENDSCR" {
             in_active_scr = false;
             depth = 1;
+            cond_depth = 0;
             continue;
         }
         if !in_active_scr {
+            continue;
+        }
+        if let Some(cond) = line.strip_prefix("IF|") {
+            if cond_depth < cond_stack.len() {
+                let parent_act = cond_depth == 0 || cond_stack[cond_depth - 1].1;
+                let res = if parent_act { app_vm::eval_cond(cond) } else { false };
+                cond_stack[cond_depth] = (parent_act, parent_act && res, res);
+                cond_depth += 1;
+            }
+            continue;
+        }
+        if line == "ELSE" {
+            if cond_depth > 0 {
+                let top = &mut cond_stack[cond_depth - 1];
+                if top.0 {
+                    top.1 = !top.2;
+                    top.2 = true;
+                }
+            }
+            continue;
+        }
+        if line == "ENDIF" {
+            if cond_depth > 0 {
+                cond_depth -= 1;
+            }
+            continue;
+        }
+        if cond_depth > 0 && !cond_stack[cond_depth - 1].1 {
             continue;
         }
         let parent = stack[depth - 1];

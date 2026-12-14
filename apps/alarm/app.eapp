@@ -9,9 +9,15 @@ TEXT|{clock}|2|accent|center|1
 END
 TOG|Daily Alarm Armed|armed
 ROW|8|0|44|0|10|card|14
+TEXT|Status|1|||1
+TEXT|{armed?Armed:Off}|1|muted|right|0|120
+END
+IF|armed
+ROW|8|0|44|0|10|card|14
 TEXT|Chime Count|1|||1
 TEXT|{rings} rings|1|muted|right|0|120
 END
+ENDIF
 ROW|8|0|42
 BTN|Test Chime|ev1|primary|1
 BTN|Reset|ev2|secondary|1

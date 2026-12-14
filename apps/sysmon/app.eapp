@@ -1,3 +1,4 @@
+STATE|tick=0
 ICON|dashboard
 H|System Monitor|{board}
 COL|6|1|0
@@ -30,3 +31,4 @@ TEXT|Uptime|1|||1
 TEXT|{uptime}s|1|muted|right|1
 END
 END
+TIMER|1000|set tick=tick+1

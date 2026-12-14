@@ -24,9 +24,15 @@ export default function AlarmApp() {
         </View>
         <Switch label="Daily Alarm Armed" state="armed" value={armed} />
         <View style={styles.row}>
-          <Text style={styles.lbl}>Chime Count</Text>
-          <Text style={styles.val}>{rings} rings</Text>
+          <Text style={styles.lbl}>Status</Text>
+          <Text style={styles.val}>{armed ? "Armed" : "Off"}</Text>
         </View>
+        {armed && (
+          <View style={styles.row}>
+            <Text style={styles.lbl}>Chime Count</Text>
+            <Text style={styles.val}>{rings} rings</Text>
+          </View>
+        )}
         <View style={styles.actions}>
           <TouchableOpacity
             variant="primary"

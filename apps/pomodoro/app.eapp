@@ -7,18 +7,28 @@ ICON|bell
 H|Focus|Pomodoro
 COL|10|1|0
 COL|4|0|88|0|14|card|18
-TEXT|Focus Timer ({sessions} / 8 sessions)|1|muted|center
+TEXT|{running?Focusing...:Paused} ({sessions} / 8)|1|muted|center
 TEXT|{mins}m {rem}s|2|accent|center|1
 END
+IF|sessions>=8
+COL|8|0|36|0|8|surface_hi|12
+TEXT|Daily goal reached! Great work.|1|green|center
+END
+ENDIF
 BAR|Daily Goal|sessions|8
 ROW|8|0|42
-BTN|Start / Pause|ev1|primary|1
-BTN|Reset 25m|ev2|secondary|1
-BTN|+1 Done|ev3|secondary|1
+IF|running
+BTN|Pause|ev1|secondary|1
+ELSE
+BTN|Start|ev2|primary|1
+ENDIF
+BTN|Reset 25m|ev3|secondary|1
+BTN|+1 Done|ev4|secondary|1
 END
 END
 TIMER|1000|if running then set secs=secs-1
 EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then set sessions=sessions+1;if secs<=0 then beep:880:200;if secs<=0 then toast:Focus session complete!;if secs<=0 then set secs=1500
 ON|ev1|set running=!running
-ON|ev2|set running=0;set secs=1500
-ON|ev3|set running=0;set secs=1500;set sessions=sessions+1;beep:880:140;toast:Session complete!
+ON|ev2|set running=!running
+ON|ev3|set running=0;set secs=1500
+ON|ev4|set running=0;set secs=1500;set sessions=sessions+1;beep:880:140;toast:Session complete!

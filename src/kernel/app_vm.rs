@@ -502,11 +502,21 @@ fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
 
 fn eval_atom_depth(token: &str, depth: u8) -> i32 {
     let t = token.trim();
+    if t == "true" {
+        return 1;
+    }
+    if t == "false" {
+        return 0;
+    }
     if let Ok(n) = t.parse::<i32>() {
         return n;
     }
     if let Some(v) = get_var(t) {
         return v;
+    }
+    let mut sbuf = [0u8; MAX_STR_LEN];
+    if let Some(n) = read_str(t, &mut sbuf) {
+        return if n > 0 { 1 } else { 0 };
     }
     if depth < 4 {
         let mut ebuf = [0u8; MAX_EXPR_LEN];
@@ -518,12 +528,53 @@ fn eval_atom_depth(token: &str, depth: u8) -> i32 {
     0
 }
 
-fn eval_cond(cond: &str) -> bool {
-    let c = cond.trim();
+fn eval_str_operand<'a>(tok: &'a str, buf: &'a mut [u8; MAX_STR_LEN]) -> Option<&'a str> {
+    let t = tok.trim();
+    if (t.starts_with('"') && t.ends_with('"') && t.len() >= 2)
+        || (t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2)
+    {
+        return Some(&t[1..t.len() - 1]);
+    }
+    if let Some(n) = read_str(t, buf) {
+        return Some(core::str::from_utf8(&buf[..n]).unwrap_or(""));
+    }
+    None
+}
+
+/// Evaluate a boolean condition against per-app VM state (supports `||`, `&&`, `!`,
+/// `==`, `!=`, `>=`, `<=`, `>`, `<`, string equality, and numeric/string truthiness).
+pub fn eval_cond(cond: &str) -> bool {
+    let mut c = cond.trim();
+    if c.starts_with('(') && c.ends_with(')') && c.len() >= 2 {
+        let inner = &c[1..c.len() - 1];
+        if !inner.contains('(') && !inner.contains(')') {
+            c = inner.trim();
+        }
+    }
+    if let Some((l, r)) = c.split_once("||") {
+        return eval_cond(l) || eval_cond(r);
+    }
+    if let Some((l, r)) = c.split_once("&&") {
+        return eval_cond(l) && eval_cond(r);
+    }
     if let Some((l, r)) = c.split_once("==") {
+        let mut lb = [0u8; MAX_STR_LEN];
+        let mut rb = [0u8; MAX_STR_LEN];
+        let ls = eval_str_operand(l, &mut lb);
+        let rs = eval_str_operand(r, &mut rb);
+        if ls.is_some() || rs.is_some() {
+            return ls.unwrap_or("") == rs.unwrap_or("");
+        }
         return eval_expr(l) == eval_expr(r);
     }
     if let Some((l, r)) = c.split_once("!=") {
+        let mut lb = [0u8; MAX_STR_LEN];
+        let mut rb = [0u8; MAX_STR_LEN];
+        let ls = eval_str_operand(l, &mut lb);
+        let rs = eval_str_operand(r, &mut rb);
+        if ls.is_some() || rs.is_some() {
+            return ls.unwrap_or("") != rs.unwrap_or("");
+        }
         return eval_expr(l) != eval_expr(r);
     }
     if let Some((l, r)) = c.split_once(">=") {
@@ -537,6 +588,9 @@ fn eval_cond(cond: &str) -> bool {
     }
     if let Some((l, r)) = c.split_once('<') {
         return eval_expr(l) < eval_expr(r);
+    }
+    if let Some(inner) = c.strip_prefix('!') {
+        return !eval_cond(inner);
     }
     eval_expr(c) != 0
 }

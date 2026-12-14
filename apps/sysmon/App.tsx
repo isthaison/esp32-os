@@ -1,4 +1,6 @@
 import {
+  useState,
+  useInterval,
   SafeAreaView,
   ScrollView,
   View,
@@ -7,6 +9,12 @@ import {
 } from "@esp32-os/react-native";
 
 export default function SysmonApp() {
+  const [tick, setTick] = useState(0);
+
+  useInterval(() => {
+    setTick(t => t + 1);
+  }, 1000);
+
   return (
     <SafeAreaView title="System Monitor" subtitle="{board}" icon="dashboard">
       <ScrollView style={styles.list}>

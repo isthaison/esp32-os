@@ -33,6 +33,7 @@ VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "G", "DOCK", "L", "P", "BAR", "T", "TOG", "B", "ON",
     "COL", "ROW", "END", "SPACER", "STATE", "MEMO", "EFFECT", "TIMER",
+    "IF", "ELSE", "ENDIF",
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
@@ -74,6 +75,7 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
 
     in_screen = False
     nest_depth = 0
+    if_depth = 0
     nav_refs: list[tuple[int, str]] = []
 
     def check_nav_target(lineno: int, act: str) -> None:
@@ -93,13 +95,29 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: nested SCR without ENDSCR")
             in_screen = True
             nest_depth = 0
+            if_depth = 0
         elif op == "ENDSCR":
             if not in_screen:
                 errors.append(f"{app_name}:app.eapp:{lineno}: ENDSCR without matching SCR")
             if nest_depth != 0:
                 errors.append(f"{app_name}:app.eapp:{lineno}: unclosed COL/ROW before ENDSCR (depth={nest_depth})")
+            if if_depth != 0:
+                errors.append(f"{app_name}:app.eapp:{lineno}: unclosed IF before ENDSCR (depth={if_depth})")
             in_screen = False
             nest_depth = 0
+            if_depth = 0
+        elif op == "IF":
+            if len(parts) < 2 or not parts[1].strip():
+                errors.append(f"{app_name}:app.eapp:{lineno}: IF requires IF|<cond>")
+            if_depth += 1
+        elif op == "ELSE":
+            if if_depth <= 0:
+                errors.append(f"{app_name}:app.eapp:{lineno}: stray ELSE without matching IF")
+        elif op == "ENDIF":
+            if if_depth <= 0:
+                errors.append(f"{app_name}:app.eapp:{lineno}: stray ENDIF without matching IF")
+            else:
+                if_depth -= 1
         elif op in ("ROW", "COL"):
             nest_depth += 1
             if len(parts) >= 9 and parts[8]:
@@ -179,6 +197,8 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
         errors.append(f"{app_name}:app.eapp: unclosed SCR (missing ENDSCR)")
     if nest_depth != 0:
         errors.append(f"{app_name}:app.eapp: unclosed COL/ROW at EOF (depth={nest_depth})")
+    if if_depth != 0:
+        errors.append(f"{app_name}:app.eapp: unclosed IF at EOF (depth={if_depth})")
     for lineno, target in nav_refs:
         if target not in defined_screens:
             errors.append(f"{app_name}:app.eapp:{lineno}: nav:{target} references unknown screen '{target}'")
@@ -449,10 +469,23 @@ def _normalize_expr(expr: str, refs: set[str] | None = None) -> str:
     if refs:
         for r in refs:
             e = re.sub(rf"\b{re.escape(r)}\.current\b", r, e)
+    e = e.replace("===", "==").replace("!==", "!=")
     e = re.sub(r"\btrue\b", "1", e)
     e = re.sub(r"\bfalse\b", "0", e)
-    e = re.sub(r"\s+", "", e)
-    return e
+    # Strip whitespace outside of string literals
+    out: list[str] = []
+    quote: str | None = None
+    for ch in e:
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+        elif not ch.isspace():
+            out.append(ch)
+    return "".join(out)
 
 
 def _split_js_stmts(raw_body: str) -> list[str]:
@@ -750,6 +783,170 @@ def _extract_balanced_block(src: str, open_idx: int, open_ch: str, close_ch: str
     return src[open_idx + 1 : i - 1], i
 
 
+def _unwrap_parens(s: str) -> str:
+    s = s.strip()
+    while s.startswith("(") and s.endswith(")"):
+        blk = _extract_balanced_block(s, 0, "(", ")")
+        if blk and blk[1] == len(s):
+            s = blk[0].strip()
+        else:
+            break
+    return s
+
+
+def _strip_quotes(s: str) -> str:
+    s = s.strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        return s[1:-1]
+    return s
+
+
+def _split_top_level_ternary(expr: str) -> tuple[str, str, str] | None:
+    """Split `cond ? a : b` at top level (ignoring nested parens/braces/brackets/quotes)."""
+    pdepth = bdepth = kdepth = 0
+    quote: str | None = None
+    q_pos = -1
+    nested_q = 0
+    for i, ch in enumerate(expr):
+        if quote:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch == "(":
+            pdepth += 1
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+        elif ch == "{":
+            bdepth += 1
+        elif ch == "}":
+            bdepth = max(0, bdepth - 1)
+        elif ch == "[":
+            kdepth += 1
+        elif ch == "]":
+            kdepth = max(0, kdepth - 1)
+        elif pdepth == 0 and bdepth == 0 and kdepth == 0:
+            if ch == "?":
+                if q_pos < 0:
+                    q_pos = i
+                else:
+                    nested_q += 1
+            elif ch == ":" and q_pos >= 0:
+                if nested_q > 0:
+                    nested_q -= 1
+                else:
+                    return expr[:q_pos].strip(), expr[q_pos + 1 : i].strip(), expr[i + 1 :].strip()
+    return None
+
+
+def _split_top_level_jsx_and(expr: str) -> tuple[str, str] | None:
+    """Split `cond && <Element>...</Element>` at the top-level `&&` right before JSX."""
+    pdepth = bdepth = kdepth = 0
+    quote: str | None = None
+    n = len(expr)
+    i = 0
+    while i < n - 1:
+        ch = expr[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch == "(":
+            pdepth += 1
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+        elif ch == "{":
+            bdepth += 1
+        elif ch == "}":
+            bdepth = max(0, bdepth - 1)
+        elif ch == "[":
+            kdepth += 1
+        elif ch == "]":
+            kdepth = max(0, kdepth - 1)
+        elif pdepth == 0 and bdepth == 0 and kdepth == 0 and expr[i : i + 2] == "&&":
+            rhs = _unwrap_parens(expr[i + 2 :])
+            if re.match(r"^<[A-Z]", rhs):
+                return expr[:i].strip(), rhs
+            i += 2
+            continue
+        i += 1
+    return None
+
+
+def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
+    """Expand JSX `{cond && <El/>}`, `{cond ? <A/> : <B/>}`, and `{cond ? "A" : "B"}`."""
+    out: list[str] = []
+    i = 0
+    n = len(jsx)
+    while i < n:
+        ch = jsx[i]
+        # Skip complete JSX tags verbatim so prop expressions (`onPress`, `style`) are untouched
+        if ch == "<" and i + 1 < n and (jsx[i + 1].isupper() or jsx[i + 1] == "/"):
+            j = i + 1
+            bdepth = 0
+            quote: str | None = None
+            while j < n:
+                c = jsx[j]
+                if quote:
+                    if c == quote:
+                        quote = None
+                elif c in ('"', "'"):
+                    quote = c
+                elif c == "{":
+                    bdepth += 1
+                elif c == "}":
+                    bdepth = max(0, bdepth - 1)
+                elif c == ">" and bdepth == 0:
+                    j += 1
+                    break
+                j += 1
+            out.append(jsx[i:j])
+            i = j
+            continue
+        if ch == "{":
+            blk = _extract_balanced_block(jsx, i, "{", "}")
+            if blk:
+                inner, after = blk
+                s = inner.strip()
+                tern = _split_top_level_ternary(s)
+                if tern:
+                    cond, t_br, f_br = tern
+                    t_u = _unwrap_parens(t_br)
+                    f_u = _unwrap_parens(f_br)
+                    cond_n = _normalize_expr(cond, refs).replace('"', "'")
+                    if re.search(r"<[A-Z]", t_u) or re.search(r"<[A-Z]", f_u):
+                        t_exp = _expand_jsx_conditionals(t_u, refs)
+                        f_exp = _expand_jsx_conditionals(f_u, refs)
+                        if f_u in ("null", "false", "undefined"):
+                            out.append(f'<If cond="{cond_n}">{t_exp}</If>')
+                        elif t_u in ("null", "false", "undefined"):
+                            out.append(f'<If cond="{cond_n}"><Else />{f_exp}</If>')
+                        else:
+                            out.append(f'<If cond="{cond_n}">{t_exp}<Else />{f_exp}</If>')
+                    else:
+                        out.append(f"{{{cond_n}?{_strip_quotes(t_u)}:{_strip_quotes(f_u)}}}")
+                    i = after
+                    continue
+                and_res = _split_top_level_jsx_and(s)
+                if and_res:
+                    cond, elem = and_res
+                    cond_n = _normalize_expr(cond, refs).replace('"', "'")
+                    elem_exp = _expand_jsx_conditionals(elem, refs)
+                    out.append(f'<If cond="{cond_n}">{elem_exp}</If>')
+                    i = after
+                    continue
+                out.append(jsx[i:after])
+                i = after
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def compile_tsx_to_eapp(tsx_source: str) -> str:
     """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
     out_lines: list[str] = []
@@ -861,6 +1058,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     jsx = ret_m.group(1) if ret_m else tsx_source
     for r in refs:
         jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
+    jsx = _expand_jsx_conditionals(jsx, refs)
 
     def compile_on_press(on_press: str) -> str:
         nonlocal ev_idx
@@ -918,7 +1116,9 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
 
         _, closing, tag, raw_props, self_close = tok
         if closing:
-            if tag == "Screen" and in_named_screen:
+            if tag == "If":
+                out_lines.append("ENDIF")
+            elif tag == "Screen" and in_named_screen:
                 in_named_screen = False
                 out_lines.append("ENDSCR")
             elif tag in ("Col", "Row", "View", "ScrollView"):
@@ -947,7 +1147,11 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         p = _parse_jsx_props(raw_props)
         st = _resolve_style(p.get("style"), sheets)
 
-        if tag == "Navigator":
+        if tag == "If":
+            out_lines.append(f"IF|{p.get('cond', '1')}")
+        elif tag == "Else":
+            out_lines.append("ELSE")
+        elif tag == "Navigator":
             if p.get("icon"):
                 out_lines.append(f"ICON|{p['icon']}")
         elif tag == "Screen" and p.get("name"):
@@ -1251,20 +1455,69 @@ export default function HooksApp() {
         print("Output:\n" + hout, file=sys.stderr)
         return 1
 
+    cond_sample = """
+import { useState, SafeAreaView, View, Text, TouchableOpacity } from "@esp32-os/react-native";
+export default function CondApp() {
+  const [running, setRunning] = useState(false);
+  const [secs, setSecs] = useState(0);
+  return (
+    <SafeAreaView title="Cond" icon="bell">
+      <View>
+        <Text>{running ? "Focusing" : "Paused"}</Text>
+        {secs === 0 && (
+          <View>
+            <Text>Done!</Text>
+          </View>
+        )}
+        {running ? (
+          <TouchableOpacity variant="secondary" onPress={() => setRunning(false)}>
+            <Text>Pause</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity variant="primary" onPress={() => setRunning(true)}>
+            <Text>Start</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    cout = compile_tsx_to_eapp(cond_sample)
+    cond_expected = [
+        "TEXT|{running?Focusing:Paused}|1",
+        "IF|secs==0",
+        "TEXT|Done!|1",
+        "ENDIF",
+        "IF|running",
+        "BTN|Pause|ev1|secondary|1",
+        "ELSE",
+        "BTN|Start|ev2|primary|1",
+    ]
+    cfailed = [s for s in cond_expected if s not in cout]
+    if cfailed:
+        print("CONDITIONAL JSX TEST FAILED. Missing:", cfailed, file=sys.stderr)
+        print("Output:\n" + cout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
         ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
+        ("valid_cond", len(validate_eapp_text("cond", cout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
         ("bad_timer", any("TIMER requires" in e for e in validate_eapp_text("bad", "H|T|S\nTIMER|abc|set x=1\n"))),
+        ("unclosed_if", any("unclosed IF" in e for e in validate_eapp_text("bad", "H|T|S\nIF|x>0\nTEXT|Hi|1\n"))),
+        ("stray_else", any("stray ELSE" in e for e in validate_eapp_text("bad", "H|T|S\nELSE\nTEXT|Hi|1\n"))),
+        ("stray_endif", any("stray ENDIF" in e for e in validate_eapp_text("bad", "H|T|S\nENDIF\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

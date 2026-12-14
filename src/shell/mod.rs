@@ -1837,6 +1837,10 @@ fn cmd_gpio(args: &[&str]) {
                         "  {:8} {:7} GPIO{:<2}  {:10}  ADC {} ({}mV)\r\n",
                         p.port, p.label, p.gpio, p.kind, s.adc_raw, s.adc_mv
                     )),
+                    Some(s) if s.mode == PinMode::Pwm => console::print_fmt(format_args!(
+                        "  {:8} {:7} GPIO{:<2}  {:10}  PWM {}% (1kHz)\r\n",
+                        p.port, p.label, p.gpio, p.kind, s.pwm_duty
+                    )),
                     Some(s) if s.mode == PinMode::Output && s.high => console::print_fmt(format_args!(
                         "  {:8} {:7} GPIO{:<2}  {:10}  OUT HIGH\r\n",
                         p.port, p.label, p.gpio, p.kind
@@ -1916,12 +1920,25 @@ fn cmd_gpio(args: &[&str]) {
                 console::print_fmt(format_args!("usage: gpio adc <gpio>\r\n"));
             }
         }
+        "pwm" => {
+            if let (Some(pin), Some(duty)) = (
+                args.get(2).and_then(|s| s.parse::<u8>().ok()),
+                args.get(3).and_then(|s| s.parse::<u8>().ok()),
+            ) {
+                match gpio_ports::set_pwm(pin, duty) {
+                    Ok(d) => console::print_fmt(format_args!("gpio: GPIO{} PWM 1kHz duty={}% \r\n", pin, d)),
+                    Err(e) => console::print_fmt(format_args!("gpio: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("usage: gpio pwm <gpio> <duty 0..100>\r\n"));
+            }
+        }
         "off" | "all_off" => {
             gpio_ports::all_off();
             console::print_fmt(format_args!("gpio: all expansion outputs LOW\r\n"));
         }
         _ => console::print_fmt(format_args!(
-            "usage: gpio list | high <n> | low <n> | toggle <n> | read <n> | adc <n> | off\r\n"
+            "usage: gpio list | high <n> | low <n> | toggle <n> | read <n> | adc <n> | pwm <n> <0..100> | off\r\n"
         )),
     }
 }

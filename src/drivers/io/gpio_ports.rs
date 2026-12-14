@@ -8,8 +8,18 @@
 //! ADC1 Analog voltage sampling (`0..=4095`, `0..=3300 mV`).
 
 use esp_hal::analog::adc::{Adc, AdcConfig, Attenuation};
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::gpio::DriveMode;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::ledc::channel::{self as ledc_ch, ChannelIFace};
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::ledc::timer::{self as ledc_tmr, TimerIFace};
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
 use esp_hal::peripherals;
+#[cfg(feature = "chip-esp32s3")]
+use esp_hal::time::Rate;
 
 use crate::board::{ExpansionPin, BOARD};
 use crate::kernel::sync::Mutex;
@@ -22,6 +32,7 @@ pub enum PinMode {
     Input,
     Output,
     Analog,
+    Pwm,
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +41,7 @@ pub struct PinState {
     pub high: bool,
     pub adc_raw: u16,
     pub adc_mv: u16,
+    pub pwm_duty: u8,
 }
 
 impl PinState {
@@ -39,6 +51,7 @@ impl PinState {
             high: false,
             adc_raw: 0,
             adc_mv: 0,
+            pwm_duty: 0,
         }
     }
 }
@@ -112,6 +125,7 @@ pub fn write(gpio: u8, high: bool) -> Result<bool, &'static str> {
             high,
             adc_raw: 0,
             adc_mv: if high { 3300 } else { 0 },
+            pwm_duty: if high { 100 } else { 0 },
         };
         s.last_pin = Some(gpio);
     });
@@ -140,6 +154,7 @@ pub fn read(gpio: u8) -> Result<bool, &'static str> {
             high,
             adc_raw: if high { 4095 } else { 0 },
             adc_mv: if high { 3300 } else { 0 },
+            pwm_duty: 0,
         };
         s.last_pin = Some(gpio);
     });
@@ -217,18 +232,139 @@ pub fn read_analog(gpio: u8) -> Result<(u16, u16), &'static str> {
             high: clamped >= 2048,
             adc_raw: clamped,
             adc_mv: mv,
+            pwm_duty: 0,
         };
         s.last_pin = Some(gpio);
     });
     Ok((clamped, mv))
 }
 
-/// Drive all currently-output expansion pins LOW.
+/// Drive a 1 kHz hardware PWM signal (`0..=100%` duty cycle) on an allowed expansion pin.
+/// Uses `MCPWM1` on ESP32-P4 and `LEDC` Timer1/Channel1 on ESP32-S3.
+pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
+    let idx = slot_of(gpio).ok_or("GPIO not in board expansion ports")?;
+    let duty = duty_pct.min(100);
+
+    #[cfg(feature = "chip-esp32s3")]
+    {
+        let mut ledc = Ledc::new(unsafe { peripherals::LEDC::steal() });
+        ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
+        let mut timer = ledc.timer::<LowSpeed>(ledc_tmr::Number::Timer1);
+        timer
+            .configure(ledc_tmr::config::Config {
+                duty: ledc_tmr::config::Duty::Duty10Bit,
+                clock_source: ledc_tmr::LSClockSource::APBClk,
+                frequency: Rate::from_khz(1),
+            })
+            .map_err(|_| "LEDC PWM timer init failed")?;
+        let timer_ref: &'static ledc_tmr::Timer<'static, LowSpeed> =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new(timer));
+        let mut ch =
+            ledc.channel::<LowSpeed>(ledc_ch::Number::Channel1, unsafe { AnyPin::steal(gpio) });
+        ch.configure(ledc_ch::config::Config {
+            timer: timer_ref,
+            duty_pct: duty,
+            drive_mode: DriveMode::PushPull,
+        })
+        .map_err(|_| "LEDC PWM channel init failed")?;
+        core::mem::forget(ch);
+        core::mem::forget(ledc);
+    }
+
+    #[cfg(feature = "chip-esp32p4")]
+    {
+        // Configure pin as output first so GPIO output-enable is active.
+        let out = Output::new(unsafe { AnyPin::steal(gpio) }, Level::Low, OutputConfig::default());
+        core::mem::forget(out);
+
+        // ESP32-P4 GPIO matrix output signal for MCPWM1 Channel 0 A.
+        const SIG_PWM1_CH0_A: u16 = 95;
+        const PWM_PERIOD: u16 = 1000;
+
+        let clkrst = peripherals::HP_SYS_CLKRST::regs();
+        clkrst
+            .soc_clk_ctrl2()
+            .modify(|_, w| w.mcpwm1_apb_clk_en().set_bit());
+        clkrst.peri_clk_ctrl20().modify(|_, w| unsafe {
+            w.mcpwm1_clk_src_sel()
+                .bits(0)
+                .mcpwm1_clk_div_num()
+                .bits(0)
+                .mcpwm1_clk_en()
+                .set_bit()
+        });
+        clkrst.hp_rst_en1().modify(|_, w| w.rst_en_pwm1().set_bit());
+        clkrst
+            .hp_rst_en1()
+            .modify(|_, w| w.rst_en_pwm1().clear_bit());
+
+        let pwm = peripherals::MCPWM1::regs();
+        // Prescale down to ~1 MHz / 1000 ticks = 1 kHz PWM.
+        pwm.clk_cfg()
+            .write(|w| unsafe { w.clk_prescale().bits(159) });
+        pwm.clk().write(|w| w.en().set_bit());
+        pwm.timer(0).cfg0().write(|w| unsafe {
+            w.prescale()
+                .bits(0)
+                .period()
+                .bits(PWM_PERIOD)
+                .period_upmethod()
+                .bits(0)
+        });
+        pwm.operator_timersel()
+            .write(|w| unsafe { w.operator0_timersel().bits(0) });
+
+        let cmp = ((duty as u32) * (PWM_PERIOD as u32) / 100) as u16;
+        if duty == 0 {
+            pwm.ch(0)
+                .gen_(0)
+                .write(|w| unsafe { w.utez().bits(1).utea().bits(1) });
+            pwm.ch(0).gen_tstmp_a().write(|w| unsafe { w.a().bits(0) });
+        } else if duty >= 100 {
+            pwm.ch(0)
+                .gen_(0)
+                .write(|w| unsafe { w.utez().bits(2).utea().bits(2) });
+            pwm.ch(0)
+                .gen_tstmp_a()
+                .write(|w| unsafe { w.a().bits(PWM_PERIOD) });
+        } else {
+            // High at timer=0 (utez=2), Low at timer=cmp (utea=1).
+            pwm.ch(0)
+                .gen_(0)
+                .write(|w| unsafe { w.utez().bits(2).utea().bits(1) });
+            pwm.ch(0)
+                .gen_tstmp_a()
+                .write(|w| unsafe { w.a().bits(cmp) });
+        }
+        pwm.timer(0)
+            .cfg1()
+            .write(|w| unsafe { w.start().bits(2).mod_().bits(1) });
+
+        let gpio_regs = peripherals::GPIO::regs();
+        gpio_regs
+            .func_out_sel_cfg(gpio as usize)
+            .modify(|_, w| unsafe { w.out_sel().bits(SIG_PWM1_CH0_A) });
+    }
+
+    STORE.with(|s| {
+        s.states[idx] = PinState {
+            mode: PinMode::Pwm,
+            high: duty > 0,
+            adc_raw: ((duty as u32) * 4095 / 100) as u16,
+            adc_mv: ((duty as u32) * 3300 / 100) as u16,
+            pwm_duty: duty,
+        };
+        s.last_pin = Some(gpio);
+    });
+    Ok(duty)
+}
+
+/// Drive all currently-output or PWM expansion pins LOW.
 pub fn all_off() {
     let pins = BOARD.expansion_pins;
     for (idx, p) in pins.iter().take(MAX_EXPANSION_PINS).enumerate() {
-        let was_out = STORE.with(|s| s.states[idx].mode == PinMode::Output);
-        if was_out {
+        let was_active = STORE.with(|s| matches!(s.states[idx].mode, PinMode::Output | PinMode::Pwm));
+        if was_active {
             let _ = write(p.gpio, false);
         }
     }

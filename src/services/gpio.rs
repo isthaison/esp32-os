@@ -75,6 +75,9 @@ impl OsService for GpioService {
                         gpio_ports::PinMode::Output => {
                             let _ = write!(out, "GPIO{}: OUT {}", pin, if st.high { "HIGH" } else { "LOW" });
                         }
+                        gpio_ports::PinMode::Pwm => {
+                            let _ = write!(out, "GPIO{}: PWM {}% (1kHz)", pin, st.pwm_duty);
+                        }
                         gpio_ports::PinMode::Unused => {
                             let _ = write!(out, "GPIO{}: IDLE", pin);
                         }
@@ -146,6 +149,17 @@ impl OsService for GpioService {
             };
             return match gpio_ports::read_analog(pin) {
                 Ok(_) => Some("Analog ADC sampled"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(rest) = cmd.strip_prefix("pwm:") {
+            let (pin_arg, duty_arg) = rest.split_once(':').unwrap_or((rest, "50"));
+            let Some(pin) = resolve_gpio(pin_arg) else {
+                return Some("Select an expansion pin");
+            };
+            let duty = duty_arg.trim().parse::<u8>().unwrap_or(50).min(100);
+            return match gpio_ports::set_pwm(pin, duty) {
+                Ok(_) => Some("PWM 1kHz updated"),
                 Err(e) => Some(e),
             };
         }

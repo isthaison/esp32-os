@@ -17,8 +17,9 @@ BTN|Toggle Out|gpio:toggle:pin|secondary|1
 BTN|{poll==1?Stop ADC:Auto ADC}|ev1|secondary|1
 END
 ROW|6|0|40
-BTN|I2C0 Bus ({i2c_count})|nav:i2c|secondary|1
-BTN|RGB LED ({led_state})|nav:led|secondary|1
+BTN|PWM 50%|gpio:pwm:pin:50|secondary|1
+BTN|I2C0 ({i2c_count})|nav:i2c|secondary|1
+BTN|LED|nav:led|secondary|1
 BTN|All Low|gpio:all_off|danger|1
 END
 END

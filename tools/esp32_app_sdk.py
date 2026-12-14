@@ -920,6 +920,10 @@ def _compile_js_stmt(
         op = "adc" if m.group(1) == "readAnalog" else m.group(1)
         arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"gpio:{op}:{arg}"
+    m = re.match(r'^NativeModules\.Gpio\.setPwm\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(\d+))\s*,\s*(\d+)\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"gpio:pwm:{arg}:{m.group(3)}"
     m = re.match(r'^NativeModules\.I2c\.readReg\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(0x[0-9a-fA-F]+|\d+))\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*\)$', s)
     if m:
         arg = m.group(1) if m.group(1) is not None else m.group(2)
@@ -3807,6 +3811,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Gpio.high(4)}><Text>GpioHi</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.read("msg")}><Text>GpioRd</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.readAnalog("msg")}><Text>GpioAdc</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Gpio.setPwm("msg", 50)}><Text>GpioPwm</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.allOff()}><Text>GpioOff</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.scan()}><Text>I2cScan</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.readReg("msg", 0)}><Text>I2cRd</Text></TouchableOpacity>'
@@ -3827,6 +3832,7 @@ export default function FlowPipeApp() {
         "BTN|GpioHi|gpio:high:4|primary|1",
         "BTN|GpioRd|gpio:read:msg|primary|1",
         "BTN|GpioAdc|gpio:adc:msg|primary|1",
+        "BTN|GpioPwm|gpio:pwm:msg:50|primary|1",
         "BTN|GpioOff|gpio:all_off|primary|1",
         "BTN|I2cScan|i2c:scan|primary|1",
         "BTN|I2cRd|i2c:read:msg:0|primary|1",

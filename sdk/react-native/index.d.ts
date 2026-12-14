@@ -135,6 +135,7 @@ export declare const NativeModules: {
     toggle(pinOrStateKey: string | number): void;
     read(pinOrStateKey: string | number): void;
     readAnalog(pinOrStateKey: string | number): void;
+    setPwm(pinOrStateKey: string | number, dutyPct: number): void;
     allOff(): void;
   };
   I2c: {

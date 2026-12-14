@@ -2344,6 +2344,10 @@ fn draw_dynamic_list(
                         let _ = write!(right_buf, "{}mV", st.adc_mv);
                         theme::PURPLE
                     }
+                    Some(st) if st.mode == PinMode::Pwm => {
+                        let _ = write!(right_buf, "PWM {}%", st.pwm_duty);
+                        theme::accent()
+                    }
                     Some(st) if st.mode == PinMode::Output && st.high => {
                         let _ = right_buf.write_str("OUT HIGH");
                         theme::GREEN

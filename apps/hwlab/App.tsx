@@ -63,11 +63,14 @@ export default function HwLabApp() {
             </TouchableOpacity>
           </View>
           <View style={styles.actions}>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.setPwm("pin", 50)}>
+              <Text>PWM 50%</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("i2c")}>
-              <Text>I2C0 Bus ({i2c_count})</Text>
+              <Text>I2C0 ({i2c_count})</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("led")}>
-              <Text>RGB LED ({led_state})</Text>
+              <Text>LED</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="danger" onPress={() => NativeModules.Gpio.allOff()}>
               <Text>All Low</Text>

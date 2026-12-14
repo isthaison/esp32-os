@@ -5,6 +5,7 @@
 //! Future LittleFS/FAT mounts on the `storage` partition can attach under
 //! `/var` or `/home` alongside these virtual trees.
 
+use alloc::string::String;
 use alloc::vec;
 use core::fmt::Write;
 
@@ -12,7 +13,7 @@ use crate::board::{BOARD, ConsoleKind};
 use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, service, storage, time};
 
 const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/"];
-const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services", "events"];
+const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "cpuinfo", "tasks", "services", "events"];
 const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
 const DEV_ENTRIES: &[&str] = &["console", "input", "fb0", "flash0"];
 const VAR_ENTRIES: &[&str] = &["log/"];
@@ -24,6 +25,46 @@ fn normalize(path: &str) -> &str {
         "/"
     } else {
         trimmed.trim_end_matches('/')
+    }
+}
+
+/// Check whether `path` is a valid VFS directory.
+pub fn is_dir(path: &str) -> bool {
+    matches!(
+        normalize(path),
+        "/" | "/proc" | "/etc" | "/dev" | "/var" | "/var/log" | "/home"
+    )
+}
+
+/// Resolve a relative or absolute path against `cwd` (handles `.` and `..`).
+pub fn resolve_path(cwd: &str, input: &str) -> String {
+    let trimmed = input.trim();
+    let mut parts: alloc::vec::Vec<&str> = alloc::vec::Vec::new();
+    if !trimmed.starts_with('/') {
+        for seg in normalize(cwd).split('/') {
+            if !seg.is_empty() {
+                parts.push(seg);
+            }
+        }
+    }
+    for seg in trimmed.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    if parts.is_empty() {
+        String::from("/")
+    } else {
+        let mut out = String::new();
+        for p in parts {
+            out.push('/');
+            out.push_str(p);
+        }
+        out
     }
 }
 
@@ -66,6 +107,29 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
             let _ = writeln!(out, "HeapFree:    {:>8} B", stats.free);
             let _ = writeln!(out, "FlashSize:   {:>8} MiB", BOARD.flash_mb);
             let _ = writeln!(out, "PsramSize:   {:>8} MiB", BOARD.psram_mb);
+            Ok(())
+        }
+        "/proc/cpuinfo" | "proc/cpuinfo" => {
+            let arch = if cfg!(feature = "chip-esp32p4") {
+                "riscv32imafc"
+            } else {
+                "xtensa-esp32s3"
+            };
+            let _ = writeln!(out, "chip        : {}", BOARD.chip);
+            let _ = writeln!(out, "arch        : {}", arch);
+            let _ = writeln!(out, "board       : {} ({})", BOARD.name, BOARD.manufacturer);
+            let _ = writeln!(out, "flash       : {} MiB", BOARD.flash_mb);
+            let _ = writeln!(out, "psram       : {} MiB", BOARD.psram_mb);
+            let _ = writeln!(
+                out,
+                "features    : display={} touch={} audio={} wifi={} ble={} camera={}",
+                cfg!(feature = "has-display"),
+                BOARD.touch.is_some(),
+                cfg!(feature = "drv-audio-es8311"),
+                cfg!(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")),
+                cfg!(any(feature = "drv-ble-s3", feature = "chip-esp32p4")),
+                cfg!(feature = "drv-camera-p4"),
+            );
             Ok(())
         }
         "/proc/tasks" | "proc/tasks" => {

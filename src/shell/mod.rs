@@ -18,15 +18,21 @@ pub struct Shell {
     len: usize,
     skip_lf: bool,
     escape: u8,
+    cwd: [u8; 32],
+    cwd_len: usize,
 }
 
 impl Shell {
     const fn new() -> Self {
+        let mut cwd = [0u8; 32];
+        cwd[0] = b'/';
         Self {
             line: [0; MAX_LINE],
             len: 0,
             skip_lf: false,
             escape: 0,
+            cwd,
+            cwd_len: 1,
         }
     }
 
@@ -171,6 +177,9 @@ fn execute(line: &str) {
         "tasks" | "ps" => cmd_tasks(),
         "services" | "svc" => cmd_services(),
         "ls" => cmd_ls(args),
+        "cd" => cmd_cd(args),
+        "pwd" => cmd_pwd(),
+        "df" => cmd_df(),
         "cat" => cmd_cat(args),
         "write" => cmd_write(args),
         "rm" => cmd_rm(args),
@@ -220,6 +229,8 @@ fn cmd_help() {
          \x20 tasks | ps        list scheduler tasks\r\n\
          \x20 services | svc    list registered kernel/driver services\r\n\
          \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev, /var, /home)\r\n\
+         \x20 cd [dir] | pwd    change or print working directory\r\n\
+         \x20 df                show flash filesystem usage\r\n\
          \x20 cat <path>        read VFS or /home/<file>\r\n\
          \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
          \x20 rm <path>         delete persistent file under /home/<name>\r\n\
@@ -286,10 +297,72 @@ fn cmd_services() {
     console::print_fmt(format_args!("{} services registered\r\n", count));
 }
 
+fn current_cwd() -> alloc::string::String {
+    SHELL.with(|s| {
+        let slice = &s.cwd[..s.cwd_len.min(s.cwd.len())];
+        alloc::string::String::from(core::str::from_utf8(slice).unwrap_or("/"))
+    })
+}
+
+fn set_cwd(path: &str) {
+    SHELL.with(|s| {
+        let n = path.len().min(s.cwd.len());
+        s.cwd[..n].copy_from_slice(&path.as_bytes()[..n]);
+        s.cwd_len = n;
+    });
+}
+
+fn cmd_pwd() {
+    let cwd = current_cwd();
+    console::print_fmt(format_args!("{}\r\n", cwd));
+}
+
+fn cmd_cd(args: &[&str]) {
+    let target = args.get(1).copied().unwrap_or("/");
+    let cwd = current_cwd();
+    let resolved = crate::kernel::vfs::resolve_path(&cwd, target);
+    if crate::kernel::vfs::is_dir(&resolved) {
+        set_cwd(&resolved);
+    } else {
+        console::print_fmt(format_args!("cd: {}: not a directory\r\n", target));
+    }
+}
+
+fn cmd_df() {
+    let (files, bytes, offset) = crate::kernel::storage::stats();
+    let total_bytes = crate::kernel::storage::MAX_FILES * crate::kernel::storage::MAX_FILE_SIZE;
+    let avail_bytes = total_bytes.saturating_sub(bytes);
+    console::print_fmt(format_args!(
+        "{:<12} {:>7} {:>7} {:>7} {:<8} {}\r\n",
+        "FILESYSTEM", "SIZE", "USED", "AVAIL", "FILES", "MOUNT"
+    ));
+    console::print_fmt(format_args!(
+        "{:<12} {:>6}B {:>6}B {:>6}B {:>2}/{:<5} /home ({:#X})\r\n",
+        "espfs",
+        total_bytes,
+        bytes,
+        avail_bytes,
+        files,
+        crate::kernel::storage::MAX_FILES,
+        offset
+    ));
+    console::print_fmt(format_args!(
+        "{:<12} {:>6}B {:>6}B {:>6}B {:<8} /etc/config (0xE000)\r\n",
+        "nvs-cfg",
+        4096,
+        core::mem::size_of::<crate::kernel::config::OsConfig>(),
+        4096 - core::mem::size_of::<crate::kernel::config::OsConfig>(),
+        "1/1"
+    ));
+}
+
 fn cmd_ls(args: &[&str]) {
-    let path = args.get(1).copied().unwrap_or("/");
-    let trimmed = path.trim_end_matches('/');
-    if trimmed == "/home" || trimmed == "home" {
+    let cwd = current_cwd();
+    let resolved = match args.get(1).copied() {
+        Some(p) => crate::kernel::vfs::resolve_path(&cwd, p),
+        None => cwd,
+    };
+    if resolved == "/home" {
         let entries = crate::kernel::storage::list();
         let mut count = 0usize;
         for entry in entries.iter().flatten() {
@@ -305,7 +378,7 @@ fn cmd_ls(args: &[&str]) {
         }
         return;
     }
-    match crate::kernel::vfs::list_dir(path) {
+    match crate::kernel::vfs::list_dir(&resolved) {
         Some(entries) => {
             for (i, name) in entries.iter().enumerate() {
                 if i > 0 {
@@ -315,7 +388,7 @@ fn cmd_ls(args: &[&str]) {
             }
             console::print_fmt(format_args!("\r\n"));
         }
-        None => console::print_fmt(format_args!("ls: cannot access '{}': no such directory\r\n", path)),
+        None => console::print_fmt(format_args!("ls: cannot access '{}': no such directory\r\n", resolved)),
     }
 }
 
@@ -340,36 +413,42 @@ fn cmd_cat(args: &[&str]) {
         }
     }
 
-    let Some(path) = args.get(1).copied() else {
+    let Some(arg) = args.get(1).copied() else {
         console::print_fmt(format_args!("usage: cat <path> (try 'ls /proc' or 'ls /etc')\r\n"));
         return;
     };
+    let cwd = current_cwd();
+    let resolved = crate::kernel::vfs::resolve_path(&cwd, arg);
     let mut out = CrlfConsole;
-    if let Err(err) = crate::kernel::vfs::read_file(path, &mut out) {
-        console::print_fmt(format_args!("cat: {}: {}\r\n", path, err));
+    if let Err(err) = crate::kernel::vfs::read_file(&resolved, &mut out) {
+        console::print_fmt(format_args!("cat: {}: {}\r\n", resolved, err));
     }
 }
 
 fn cmd_write(args: &[&str]) {
-    let Some(path) = args.get(1).copied() else {
+    let Some(arg) = args.get(1).copied() else {
         console::print_fmt(format_args!("usage: write /home/<name> <text>\r\n"));
         return;
     };
+    let cwd = current_cwd();
+    let resolved = crate::kernel::vfs::resolve_path(&cwd, arg);
     let content = args.get(2..).unwrap_or(&[]).join(" ");
-    match crate::kernel::vfs::write_file(path, content.as_bytes()) {
-        Ok(()) => console::print_fmt(format_args!("wrote {} bytes to {}\r\n", content.len(), path)),
-        Err(err) => console::print_fmt(format_args!("write: {}: {}\r\n", path, err)),
+    match crate::kernel::vfs::write_file(&resolved, content.as_bytes()) {
+        Ok(()) => console::print_fmt(format_args!("wrote {} bytes to {}\r\n", content.len(), resolved)),
+        Err(err) => console::print_fmt(format_args!("write: {}: {}\r\n", resolved, err)),
     }
 }
 
 fn cmd_rm(args: &[&str]) {
-    let Some(path) = args.get(1).copied() else {
+    let Some(arg) = args.get(1).copied() else {
         console::print_fmt(format_args!("usage: rm /home/<name>\r\n"));
         return;
     };
-    match crate::kernel::vfs::remove_file(path) {
-        Ok(()) => console::print_fmt(format_args!("removed {}\r\n", path)),
-        Err(err) => console::print_fmt(format_args!("rm: {}: {}\r\n", path, err)),
+    let cwd = current_cwd();
+    let resolved = crate::kernel::vfs::resolve_path(&cwd, arg);
+    match crate::kernel::vfs::remove_file(&resolved) {
+        Ok(()) => console::print_fmt(format_args!("removed {}\r\n", resolved)),
+        Err(err) => console::print_fmt(format_args!("rm: {}: {}\r\n", resolved, err)),
     }
 }
 

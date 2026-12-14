@@ -163,6 +163,14 @@ fn main() -> ! {
     }
     board::bring_up_board(flush_console);
 
+    kernel::storage::init();
+    kernel::service::register(
+        "espfs",
+        "fs",
+        kernel::service::ServiceState::Running,
+        "/home 16x4KiB",
+    );
+
     shell::prompt();
 
     let delay = Delay::new();

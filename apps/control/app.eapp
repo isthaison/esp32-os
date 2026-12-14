@@ -1,19 +1,32 @@
-STATE|bri=70
+STATE|bri=80
 STATE|vol=70
-ICON|control
-H|Control Center|EspApp
-STAT|Wi-Fi|{wifi_ssid}|Battery|{battery}
-ROW|8|0|36
-BTN|Wi-Fi|sys:app:wifi|primary|1
-BTN|BLE: {ble_state}|ble:toggle|secondary|1
+ICON|brightness
+H|Control Center|{wifi_ssid}
+COL|10|1|0
+ROW|10|0|64
+COL|4|1|0|0|12|#007AFF|18|sys:app:wifi
+TEXT|Wi-Fi|1|white||0|0
+TEXT|{wifi_ssid}|1|white||0|0
 END
-ROW|8|0|36
-BTN|Theme: {theme}|display:theme|secondary|1
-BTN|Accent Color|display:accent|secondary|1
+COL|4|1|0|0|12|#5856D6|18|ble:toggle
+TEXT|Bluetooth|1|white||0|0
+TEXT|{ble_state}|1|white||0|0
 END
-SLD|Brightness|bri|10|100|display:bright
-SLD|Volume|vol|0|100|beep:vol
-ROW|8|0|36
+END
+ROW|10|0|64
+COL|4|1|0|0|12|#FF9500|18|display:theme
+TEXT|Appearance|1|white||0|0
+TEXT|{theme}|1|white||0|0
+END
+COL|4|1|0|0|12|#AF52DE|18|display:accent
+TEXT|Accent Color|1|white||0|0
+TEXT|{battery}|1|white||0|0
+END
+END
+SLD|Brightness %|bri|10|100|display:bright
+SLD|Volume %|vol|0|100|beep:vol
+ROW|8|0|40
 BTN|Mute / Unmute|beep:mute|secondary|1
 BTN|Test Beep|beep:880:180|primary|1
+END
 END

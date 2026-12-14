@@ -1,12 +1,51 @@
-STATE|file=""
+STATE|fname=""
 ICON|search
-H|Files|EspApp
-STAT|On My ESP32|{int_storage}|SD Card|{ext_storage}
-L|fs_files|file|1
-L|sd_files|file|1
-INP|Selected File|file|Tap internal or SD file
-ROW|8|0|36
-BTN|Refresh SD|fs:mount_sd|primary|1
-BTN|Notes|sys:app:notes|secondary|1
-BTN|Delete|fs:rm:file|danger|1
+SCR|main|Files|
+COL|8|1|0
+ROW|10|0|48|0|10|card|16|nav:internal
+COL|8|0|28|28|0|#007AFF|6|
+TEXT|F|1|white|center|1|0
 END
+TEXT|On My ESP32|1|||1|0
+TEXT|{int_storage}|1|muted|right|0|170
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|48|0|10|card|16|nav:sdcard
+COL|8|0|28|28|0|#FF9500|6|
+TEXT|SD|1|white|center|1|0
+END
+TEXT|SD Card (/sd)|1|||1|0
+TEXT|{sd_storage}|1|muted|right|0|170
+TEXT|>|1|faint|center|0|14
+END
+ROW|10|0|48|0|10|card|16|sys:app:notes
+COL|8|0|28|28|0|#FFCC00|6|
+TEXT|N|1|white|center|1|0
+END
+TEXT|Quick Notes|1|||1|0
+TEXT|/home/note.txt|1|muted|right|0|170
+TEXT|>|1|faint|center|0|14
+END
+ROW|8|0|40
+BTN|Mount / Refresh SD|fs:mount_sd|primary|1
+END
+END
+ENDSCR
+SCR|internal|On My ESP32|
+COL|8|1|0
+L|fs_files|fname|1
+INP|Selected File|fname|Tap a file above
+ROW|8|0|40
+BTN|Edit Note|sys:app:notes|secondary|1
+BTN|Delete|fs:rm:fname|danger|1
+END
+END
+ENDSCR
+SCR|sdcard|SD Card|
+COL|8|1|0
+L|sd_files|fname|1
+ROW|8|0|40
+BTN|Refresh SD Card|fs:mount_sd|primary|1
+END
+END
+ENDSCR

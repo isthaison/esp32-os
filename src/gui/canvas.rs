@@ -183,6 +183,37 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// WWDC 2025 Liquid Glass floating surface: soft elevation shadow +
+    /// translucent tinted body + top/bottom optical specular lensing rim.
+    pub fn liquid_glass(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        tint: Color,
+        alpha: u8,
+    ) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let r = radius.min(w / 2).min(h / 2).max(0);
+        // 1. Soft elevation drop shadow
+        self.round_rect_alpha(x, y + 4, w, h, r, Color(0x0000), 50);
+        // 2. Alpha-blended translucent glass body
+        self.round_rect_alpha(x, y, w, h, r, tint, alpha);
+        // 3. Top specular lensing highlight + subtle bottom refraction rim
+        let inset = r.max(2);
+        if w > inset * 2 {
+            self.fill_rect_alpha(x + inset, y, w - inset * 2, 1, Color(0xFFFF), 145);
+            if h >= 12 {
+                self.fill_rect_alpha(x + inset, y + 1, w - inset * 2, 1, Color(0xFFFF), 55);
+                self.fill_rect_alpha(x + inset, y + h - 1, w - inset * 2, 1, Color(0xFFFF), 42);
+            }
+        }
+    }
+
     /// Vertical gradient rounded rectangle (glossy iOS 18 app squircles & widgets).
     pub fn round_rect_gradient(
         &mut self,

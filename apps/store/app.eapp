@@ -1,12 +1,26 @@
-STATE|appId=""
+STATE|appid=""
 ICON|oslogo
-H|App Store|EspApp
-STAT|Installed|{pkg_count}|Wi-Fi|{wifi}
-L|pkg_remote|appId|1
-INP|App ID|appId|Tap app above or type ID
-ROW|8|0|36
-BTN|Sync Repo|pkg:sync|primary|1
-BTN|Install|pkg:install:appId|primary|1
-BTN|Open|pkg:open:appId|secondary|1
-BTN|Remove|pkg:remove:appId|danger|1
+SCR|discover|App Store|
+COL|8|1|0
+ROW|8|0|42|0|10|card|14|nav:installed
+TEXT|Installed Apps ({apps_count})|1|||1|0
+TEXT|{wifi}|1|muted|right|0|130
+TEXT|>|1|faint|center|0|14
 END
+L|pkg_remote|appid|1
+ROW|8|0|40
+BTN|Sync Repo|pkg:sync|primary|1
+BTN|Manage Installed|nav:installed|secondary|1
+END
+END
+ENDSCR
+SCR|installed|Installed Apps|
+COL|8|1|0
+L|pkg_installed|appid|1
+INP|Selected App ID|appid|Tap app above
+ROW|8|0|40
+BTN|Open|pkg:open:appid|primary|1
+BTN|Remove|pkg:remove:appid|danger|1
+END
+END
+ENDSCR

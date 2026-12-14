@@ -33,7 +33,7 @@ impl OsService for FsService {
                 let _ = write!(out, "Flash: {}/{} files ({} apps)", used, total, pkg::count());
                 true
             }
-            "ext_storage" => {
+            "ext_storage" | "sd_storage" => {
                 let sd = crate::drivers::sdcard::info();
                 if sd.mounted {
                     if sd.capacity_mib >= 1024 {

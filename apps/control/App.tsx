@@ -1,71 +1,66 @@
 import {
-  Screen,
-  StatRow,
-  Slider,
-  View,
-  TouchableOpacity,
-  Text,
   useState,
-  NativeModules,
+  SafeAreaView,
+  ScrollView,
+  View,
+  Text,
+  TouchableOpacity,
+  Slider,
   StyleSheet,
+  NativeModules,
 } from "@esp32-os/react-native";
 
-export default function App() {
-  const [bri, setBri] = useState(70);
+export default function ControlApp() {
+  const [bri, setBri] = useState(80);
   const [vol, setVol] = useState(70);
 
-  const openWifi = () => {
-    NativeModules.App.open("wifi");
-  };
-  const toggleBle = () => {
-    NativeModules.Ble.toggle();
-  };
-  const toggleTheme = () => {
-    NativeModules.Display.toggleTheme();
-  };
-  const cycleAccent = () => {
-    NativeModules.Display.cycleAccent();
-  };
-  const toggleMute = () => {
-    NativeModules.Audio.toggleMute();
-  };
-  const beep = () => {
-    NativeModules.Audio.beep(880, 180);
-  };
-
   return (
-    <Screen title="Control Center" icon="control">
-      <StatRow label1="Wi-Fi" value1="{wifi_ssid}" label2="Battery" value2="{battery}" />
-      <View style={styles.row}>
-        <TouchableOpacity variant="primary" onPress={openWifi}>
-          <Text>Wi-Fi</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="secondary" onPress={toggleBle}>
-          <Text>BLE: {ble_state}</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.row}>
-        <TouchableOpacity variant="secondary" onPress={toggleTheme}>
-          <Text>Theme: {theme}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="secondary" onPress={cycleAccent}>
-          <Text>Accent Color</Text>
-        </TouchableOpacity>
-      </View>
-      <Slider label="Brightness" state="bri" min={10} max={100} onValueChange="display:bright" />
-      <Slider label="Volume" state="vol" min={0} max={100} onValueChange="beep:vol" />
-      <View style={styles.row}>
-        <TouchableOpacity variant="secondary" onPress={toggleMute}>
-          <Text>Mute / Unmute</Text>
-        </TouchableOpacity>
-        <TouchableOpacity variant="primary" onPress={beep}>
-          <Text>Test Beep</Text>
-        </TouchableOpacity>
-      </View>
-    </Screen>
+    <SafeAreaView title="Control Center" subtitle="{wifi_ssid}" icon="brightness">
+      <ScrollView style={styles.col}>
+        <View style={styles.tilesRow}>
+          <TouchableOpacity style={[styles.tile, styles.bgBlue]} onPress={() => NativeModules.App.open("wifi")}>
+            <Text style={styles.tileTitle}>Wi-Fi</Text>
+            <Text style={styles.tileSub}>{wifi_ssid}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.tile, styles.bgIndigo]} onPress={() => NativeModules.Ble.toggle()}>
+            <Text style={styles.tileTitle}>Bluetooth</Text>
+            <Text style={styles.tileSub}>{ble_state}</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.tilesRow}>
+          <TouchableOpacity style={[styles.tile, styles.bgOrange]} onPress={() => NativeModules.Display.toggleTheme()}>
+            <Text style={styles.tileTitle}>Appearance</Text>
+            <Text style={styles.tileSub}>{theme}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.tile, styles.bgPurple]} onPress={() => NativeModules.Display.cycleAccent()}>
+            <Text style={styles.tileTitle}>Accent Color</Text>
+            <Text style={styles.tileSub}>{battery}</Text>
+          </TouchableOpacity>
+        </View>
+        <Slider label="Brightness %" state="bri" min={10} max={100} onValueChange="display:bright" />
+        <Slider label="Volume %" state="vol" min={0} max={100} onValueChange="beep:vol" />
+        <View style={styles.actions}>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}>
+            <Text>Mute / Unmute</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="primary" onPress={() => NativeModules.Audio.beep(880, 180)}>
+            <Text>Test Beep</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8 },
+  col: { flex: 1, gap: 10 },
+  tilesRow: { flexDirection: "row", gap: 10, height: 64 },
+  tile: { flex: 1, borderRadius: 18, padding: 12, gap: 4 },
+  tileTitle: { color: "white", fontSize: 16 },
+  tileSub: { color: "white" },
+  bgBlue: { backgroundColor: "#007AFF" },
+  bgIndigo: { backgroundColor: "#5856D6" },
+  bgOrange: { backgroundColor: "#FF9500" },
+  bgPurple: { backgroundColor: "#AF52DE" },
+  actions: { flexDirection: "row", gap: 8, height: 40 },
 });

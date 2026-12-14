@@ -159,8 +159,12 @@ pub fn button(
         }
     };
 
-    let rad = (h / 2).clamp(10, 16);
+    // WWDC 2025 Capsule geometry (r = h / 2) with subtle top specular sheen
+    let rad = (h / 2).max(8);
     canvas.round_rect(x, y, w, h, rad, fill);
+    if matches!(style, ButtonStyle::Primary | ButtonStyle::Success | ButtonStyle::Danger) && w > rad * 2 {
+        canvas.fill_rect_alpha(x + rad, y, w - rad * 2, 1, white, 95);
+    }
     let dy = if pressed { 1 } else { 0 };
     let label = truncate(label, ((w - 12) / 6).max(1) as usize);
     canvas.text_center(x + w / 2, y + (h - 8) / 2 + dy, label, 1, fg);
@@ -222,9 +226,10 @@ pub fn text_field(
         return;
     }
     let p = theme::current();
-    canvas.round_rect(x, y, w, h, 14, p.surface);
+    canvas.round_rect(x, y, w, h, 16, p.surface);
     if focused {
-        canvas.round_rect_stroke(x, y, w, h, 14, p.accent);
+        canvas.round_rect_stroke(x, y, w, h, 16, p.accent);
+        canvas.round_rect_stroke(x + 1, y + 1, w - 2, h - 2, 15, p.accent);
     }
     let ty = y + (h - 8) / 2;
     let max_chars = ((w - 28) / 6).max(1) as usize;
@@ -260,16 +265,15 @@ pub fn card(
     pressed: bool,
 ) {
     let p = theme::current();
-    // Soft elevation shadow + borderless modern iOS 18 glass card
-    canvas.round_rect_alpha(x, y + 3, w, h, 20, theme::rgb(0, 0, 0), 42);
-    canvas.round_rect_alpha(
+    // WWDC 2025 Liquid Glass card (soft shadow + translucent body + specular rim)
+    canvas.liquid_glass(
         x,
         y,
         w,
         h,
         20,
         if pressed { p.surface_hi } else { p.surface },
-        215,
+        220,
     );
     canvas.text_tracked(
         x + 16,

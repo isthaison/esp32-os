@@ -71,10 +71,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             let max_w = (canvas.width() - 16).max(80);
             let tw = (Canvas::text_width(msg, 1) + 24).min(max_w);
             let tx = (canvas.width() - tw) / 2;
-            let ty = top_bar_h(canvas.height()) + 4;
-            canvas.round_rect(tx, ty, tw, 22, 11, theme::accent_dark());
-            canvas.round_rect_stroke(tx, ty, tw, 22, 11, theme::accent());
-            canvas.text_center(canvas.width() / 2, ty + 7, msg, 1, theme::text());
+            let ty = top_bar_h(canvas.height()) + 6;
+            canvas.liquid_glass(tx, ty, tw, 28, 14, theme::surface(), 238);
+            canvas.text_center(canvas.width() / 2, ty + 10, msg, 1, theme::text());
         }
     }
 }
@@ -302,9 +301,8 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
     let layout = shade_geometry(cw, ch);
     let (px, py, pw, ph) = layout.panel;
     let compact = ch < 240;
-    // Soft elevation shadow + translucent iOS 18 frosted glass panel (borderless)
-    canvas.round_rect_alpha(px, py + 6, pw, ph, 28, theme::rgb(0, 0, 0), 90);
-    canvas.round_rect_alpha(px, py, pw, ph, 28, theme::surface(), 230);
+    // WWDC 2025 Liquid Glass floating sheet (shadow + translucent tint + specular rim)
+    canvas.liquid_glass(px, py, pw, ph, 28, theme::surface(), 224);
 
     canvas.text(px + 20, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
     let mut vol_str = FmtBuf::<24>::new();

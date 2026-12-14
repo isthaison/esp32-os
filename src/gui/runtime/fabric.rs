@@ -1019,10 +1019,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             if w > 0 && h > 0 {
                 canvas.fill_rect(0, vp.1 - 12, width, h + 14, theme::bg());
                 let compact = height < 240;
-                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 76, h), 2);
+                // WWDC 2025 Floating Liquid Glass Capsule Back/Home Pill
+                let pill_w = if compact { 64 } else { 78 };
+                let pill_h = if compact { 22 } else { 30 };
+                let pill_y = y + (h - pill_h) / 2;
+                let pill_rect = (x, pill_y, pill_w, pill_h);
+                let back_pressed = components::is_pressed(frame.press_pos, pill_rect, 4);
+                let pill_tint = if back_pressed { theme::surface_hi() } else { theme::surface() };
+                canvas.liquid_glass(x, pill_y, pill_w, pill_h, pill_h / 2, pill_tint, 232);
                 let back_col = if back_pressed { theme::text() } else { theme::BLUE };
                 let back_lbl = if nav_depth() > 0 { "< Back" } else { "< Home" };
-                canvas.text(x + 2, y + (h - 8) / 2, back_lbl, 1, back_col);
+                canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
                 canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
             }
@@ -1034,7 +1041,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         let (kb_top, kb_bottom) = kb_bounds(height);
         let panel_top = kb_top - 34;
         canvas.fill_rect_alpha(0, 0, width, panel_top, theme::rgb(0, 0, 0), 110);
-        canvas.round_rect_alpha(4, panel_top, width - 8, kb_bottom - panel_top + 4, 22, theme::surface(), 242);
+        canvas.liquid_glass(4, panel_top, width - 8, kb_bottom - panel_top + 4, 24, theme::surface(), 240);
 
         let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
         let klen = FOCUS.with(|f| {
@@ -1455,10 +1462,9 @@ fn draw_ios_dock(
     } else {
         theme::rgb(28, 30, 42)
     };
-    let rad = (rh / 3).clamp(18, 28);
-    // Real translucent frosted glass iPhone Dock (wallpaper glows through!)
-    canvas.round_rect_alpha(dx, ry + 4, dock_w, rh, rad, theme::rgb(0, 0, 0), 50);
-    canvas.round_rect_alpha(dx, ry, dock_w, rh, rad, dock_bg, 155);
+    let rad = (rh / 3).clamp(20, 28);
+    // WWDC 2025 Liquid Glass Floating Dock (concentric with squircle icons)
+    canvas.liquid_glass(dx, ry, dock_w, rh, rad, dock_bg, 165);
 
     let mut ids = [""; 6];
     let mut n = 0usize;

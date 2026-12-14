@@ -10,6 +10,16 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | **Unified OS Services** | `src/services/*.rs` | Single source of truth (`cam`, `beep`, `ble`, `display`, `fs`, `locale`, `net`, `pkg`, `power`, `sys`) for RN & Shell |
 | **TSX → EAPP Compiler** | `tools/esp32_app_sdk.py build` | Compiles React Native `App.tsx` (`@esp32-os/react-native`) into compact `.eapp` packages (typically 100–1400 B) |
 
+## Supported React Hooks (`App.tsx` → `.eapp`)
+
+- `useState(init)` (`number | string | boolean`, including functional updaters `setX(prev => prev + 1)`) → `STATE|key=val`
+- `useRef(init)` (`ref.current` reads/writes) → `STATE|ref=val`
+- `useMemo(() => expr, [deps])` (derived expressions, `Math.floor(a / b)`) → `MEMO|key=expr`
+- `useCallback(() => { ... }, [deps])` → named `ON|evN|...` event handler
+- `useEffect(() => { ... }, [])` (on-mount) → `EFFECT|mount|stmt;...`
+- `useEffect(() => { ... }, [a, b])` (reactive dependency effect) → `EFFECT|a,b|stmt;...`
+- `useInterval(() => { ... }, ms)` / `useEffect(() => { setInterval(..., ms) }, [])` → `TIMER|<ms>|stmt;...`
+
 ## Standard Host Components (`App.tsx` → `.eapp`)
 
 - `<SafeAreaView title="..." subtitle="..." icon="...">` / `<Screen ...>` → `ICON|icon` + `H|title|subtitle`

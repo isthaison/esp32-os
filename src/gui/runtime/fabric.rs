@@ -339,6 +339,9 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
             || line.starts_with('#')
             || line.starts_with("ON|")
             || line.starts_with("STATE|")
+            || line.starts_with("MEMO|")
+            || line.starts_with("EFFECT|")
+            || line.starts_with("TIMER|")
             || line.starts_with("ICON|")
         {
             continue;
@@ -787,7 +790,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
     let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
         .unwrap_or("App");
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    app_vm::ensure_initialized(fallback_title, script);
+    ensure_app_mounted(fallback_title, script);
 
     let vp = viewport_bounds(width, height);
     let mut tree = build_tree(script, fallback_title, height);
@@ -851,7 +854,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
         .unwrap_or("App");
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    app_vm::ensure_initialized(fallback_title, script);
+    ensure_app_mounted(fallback_title, script);
 
     let vp = viewport_bounds(width, height);
     let mut tree = build_tree(script, fallback_title, height);
@@ -1133,6 +1136,85 @@ fn run_vm_statement(stmt: &str) {
     }
 }
 
+fn run_mount_effects(script: &str) {
+    for line in script.lines() {
+        let line = line.trim();
+        if let Some(body) = line.strip_prefix("EFFECT|mount|") {
+            for stmt in body.split(';') {
+                run_vm_statement(stmt);
+            }
+        }
+    }
+    let _ = app_vm::take_dirty_mask();
+}
+
+fn ensure_app_mounted(fallback_title: &str, script: &str) {
+    if app_vm::ensure_initialized(fallback_title, script) {
+        run_mount_effects(script);
+    }
+}
+
+fn flush_dep_effects(script: &str) {
+    for _ in 0..2 {
+        let dirty = app_vm::take_dirty_mask();
+        if dirty == 0 {
+            break;
+        }
+        for line in script.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("EFFECT|") {
+                if let Some((deps, body)) = rest.split_once('|') {
+                    if app_vm::deps_match_mask(deps, dirty) {
+                        for stmt in body.split(';') {
+                            run_vm_statement(stmt);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Advance any `TIMER|<ms>|<stmts>` (`useInterval` / `setInterval`) hooks for the active `.eapp`.
+pub fn tick(now_ms: u64) {
+    if !app_vm::has_timers() {
+        return;
+    }
+    let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
+    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
+        return;
+    };
+    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+        .unwrap_or("App");
+    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
+    ensure_app_mounted(fallback_title, script);
+
+    let mut fired = false;
+    let mut timer_idx = 0usize;
+    for line in script.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("TIMER|") {
+            if let Some((ms_s, body)) = rest.split_once('|') {
+                let interval_ms = ms_s.trim().parse::<u64>().unwrap_or(1000);
+                if app_vm::check_timer(timer_idx, now_ms, interval_ms) {
+                    for stmt in body.split(';') {
+                        run_vm_statement(stmt);
+                    }
+                    fired = true;
+                }
+            }
+            timer_idx += 1;
+            if timer_idx >= app_vm::MAX_TIMERS {
+                break;
+            }
+        }
+    }
+    if fired {
+        flush_dep_effects(script);
+        mark_dirty();
+    }
+}
+
 fn dispatch_event(script: &str, event: &str) {
     for line in script.lines() {
         let line = line.trim();
@@ -1142,6 +1224,7 @@ fn dispatch_event(script: &str, event: &str) {
                     for stmt in body.split(';') {
                         run_vm_statement(stmt);
                     }
+                    flush_dep_effects(script);
                     mark_dirty();
                     return;
                 }
@@ -1149,6 +1232,7 @@ fn dispatch_event(script: &str, event: &str) {
         }
     }
     run_vm_statement(event);
+    flush_dep_effects(script);
     mark_dirty();
 }
 
@@ -1183,7 +1267,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
         .unwrap_or("App");
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
-    app_vm::ensure_initialized(fallback_title, script);
+    ensure_app_mounted(fallback_title, script);
 
     let vp = viewport_bounds(width, height);
     if y < vp.1 || y >= vp.1 + vp.3 {
@@ -1235,6 +1319,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
             NodeKind::Toggle { state_key, .. } => {
                 let cur = app_vm::get_var(state_key).unwrap_or(0);
                 app_vm::set_var(state_key, if cur == 0 { 1 } else { 0 });
+                flush_dep_effects(script);
                 mark_dirty();
                 return;
             }

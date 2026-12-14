@@ -6,6 +6,7 @@
 //! requiring a heavy JS engine in firmware.
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::kernel::sync::Mutex;
 
@@ -13,6 +14,40 @@ pub const MAX_STATE_VARS: usize = 16;
 pub const MAX_KEY_LEN: usize = 16;
 pub const MAX_STR_VARS: usize = 4;
 pub const MAX_STR_LEN: usize = 64;
+pub const MAX_MEMOS: usize = 8;
+pub const MAX_EXPR_LEN: usize = 48;
+pub const MAX_TIMERS: usize = 4;
+
+static HAS_TIMERS: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy)]
+struct MemoEntry {
+    used: bool,
+    key: [u8; MAX_KEY_LEN],
+    key_len: usize,
+    expr: [u8; MAX_EXPR_LEN],
+    expr_len: usize,
+}
+
+impl MemoEntry {
+    const fn empty() -> Self {
+        Self {
+            used: false,
+            key: [0; MAX_KEY_LEN],
+            key_len: 0,
+            expr: [0; MAX_EXPR_LEN],
+            expr_len: 0,
+        }
+    }
+
+    fn key_str(&self) -> &str {
+        core::str::from_utf8(&self.key[..self.key_len]).unwrap_or("")
+    }
+
+    fn expr_str(&self) -> &str {
+        core::str::from_utf8(&self.expr[..self.expr_len]).unwrap_or("")
+    }
+}
 
 #[derive(Clone, Copy)]
 struct StrEntry {
@@ -71,6 +106,10 @@ struct AppVmState {
     app_id_len: usize,
     entries: [StateEntry; MAX_STATE_VARS],
     strs: [StrEntry; MAX_STR_VARS],
+    memos: [MemoEntry; MAX_MEMOS],
+    dirty_mask: u32,
+    timer_last_ms: [u64; MAX_TIMERS],
+    timer_armed: [bool; MAX_TIMERS],
 }
 
 impl AppVmState {
@@ -80,6 +119,10 @@ impl AppVmState {
             app_id_len: 0,
             entries: [StateEntry::empty(); MAX_STATE_VARS],
             strs: [StrEntry::empty(); MAX_STR_VARS],
+            memos: [MemoEntry::empty(); MAX_MEMOS],
+            dirty_mask: 0,
+            timer_last_ms: [0; MAX_TIMERS],
+            timer_armed: [false; MAX_TIMERS],
         }
     }
 
@@ -90,6 +133,38 @@ impl AppVmState {
         for s in &mut self.strs {
             *s = StrEntry::empty();
         }
+        for m in &mut self.memos {
+            *m = MemoEntry::empty();
+        }
+        self.dirty_mask = 0;
+        self.timer_last_ms = [0; MAX_TIMERS];
+        self.timer_armed = [false; MAX_TIMERS];
+        HAS_TIMERS.store(false, Ordering::Relaxed);
+    }
+
+    fn set_memo(&mut self, key: &str, expr: &str) {
+        let kb = key.as_bytes();
+        let eb = expr.as_bytes();
+        if kb.is_empty() || kb.len() > MAX_KEY_LEN || eb.is_empty() || eb.len() > MAX_EXPR_LEN {
+            return;
+        }
+        for m in &mut self.memos {
+            if m.used && m.key_str() == key {
+                m.expr[..eb.len()].copy_from_slice(eb);
+                m.expr_len = eb.len();
+                return;
+            }
+        }
+        for m in &mut self.memos {
+            if !m.used {
+                m.used = true;
+                m.key[..kb.len()].copy_from_slice(kb);
+                m.key_len = kb.len();
+                m.expr[..eb.len()].copy_from_slice(eb);
+                m.expr_len = eb.len();
+                return;
+            }
+        }
     }
 
     fn set_str(&mut self, key: &str, text: &str) {
@@ -99,20 +174,24 @@ impl AppVmState {
         }
         let tb = text.as_bytes();
         let tn = tb.len().min(MAX_STR_LEN);
-        for s in &mut self.strs {
+        for (idx, s) in self.strs.iter_mut().enumerate() {
             if s.used && s.key_str() == key {
-                s.val[..tn].copy_from_slice(&tb[..tn]);
-                s.val_len = tn;
+                if s.val_len != tn || &s.val[..tn] != &tb[..tn] {
+                    s.val[..tn].copy_from_slice(&tb[..tn]);
+                    s.val_len = tn;
+                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
+                }
                 return;
             }
         }
-        for s in &mut self.strs {
+        for (idx, s) in self.strs.iter_mut().enumerate() {
             if !s.used {
                 s.used = true;
                 s.key[..kb.len()].copy_from_slice(kb);
                 s.key_len = kb.len();
                 s.val[..tn].copy_from_slice(&tb[..tn]);
                 s.val_len = tn;
+                self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
                 return;
             }
         }
@@ -123,32 +202,35 @@ impl AppVmState {
         if kb.is_empty() || kb.len() > MAX_KEY_LEN {
             return;
         }
-        for s in &mut self.strs {
+        for (idx, s) in self.strs.iter_mut().enumerate() {
             if s.used && s.key_str() == key {
                 if s.val_len < MAX_STR_LEN {
                     s.val[s.val_len] = ch;
                     s.val_len += 1;
+                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
                 }
                 return;
             }
         }
-        for s in &mut self.strs {
+        for (idx, s) in self.strs.iter_mut().enumerate() {
             if !s.used {
                 s.used = true;
                 s.key[..kb.len()].copy_from_slice(kb);
                 s.key_len = kb.len();
                 s.val[0] = ch;
                 s.val_len = 1;
+                self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
                 return;
             }
         }
     }
 
     fn pop_str_char(&mut self, key: &str) {
-        for s in &mut self.strs {
+        for (idx, s) in self.strs.iter_mut().enumerate() {
             if s.used && s.key_str() == key {
                 if s.val_len > 0 {
                     s.val_len -= 1;
+                    self.dirty_mask |= 1u32 << (MAX_STATE_VARS + idx);
                 }
                 return;
             }
@@ -169,18 +251,22 @@ impl AppVmState {
         if kb.is_empty() || kb.len() > MAX_KEY_LEN {
             return;
         }
-        for e in &mut self.entries {
+        for (idx, e) in self.entries.iter_mut().enumerate() {
             if e.used && e.key_str() == key {
-                e.value = val;
+                if e.value != val {
+                    e.value = val;
+                    self.dirty_mask |= 1u32 << idx;
+                }
                 return;
             }
         }
-        for e in &mut self.entries {
+        for (idx, e) in self.entries.iter_mut().enumerate() {
             if !e.used {
                 e.used = true;
                 e.key[..kb.len()].copy_from_slice(kb);
                 e.key_len = kb.len();
                 e.value = val;
+                self.dirty_mask |= 1u32 << idx;
                 return;
             }
         }
@@ -189,12 +275,13 @@ impl AppVmState {
 
 static VM: Mutex<AppVmState> = Mutex::new(AppVmState::new());
 
-/// Initialize (or keep if already active) per-app state from `STATE|key=val` lines.
-pub fn ensure_initialized(app_id: &str, script: &str) {
+/// Initialize (or keep if already active) per-app state from `STATE|`, `MEMO|`, and `TIMER|` lines.
+/// Returns `true` if a new app was freshly mounted (so `EFFECT|mount|...` hooks should run).
+pub fn ensure_initialized(app_id: &str, script: &str) -> bool {
     VM.with(|vm| {
         let cur = core::str::from_utf8(&vm.app_id[..vm.app_id_len]).unwrap_or("");
         if cur == app_id {
-            return;
+            return false;
         }
         vm.clear();
         let b = app_id.as_bytes();
@@ -204,6 +291,7 @@ pub fn ensure_initialized(app_id: &str, script: &str) {
         // Pre-seed legacy var0..var3 slots for compatibility with EspPkg v1 scripts
         vm.set("var0", 0);
         vm.set("var1", 0);
+        let mut has_timers = false;
         for line in script.lines() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("STATE|") {
@@ -215,9 +303,99 @@ pub fn ensure_initialized(app_id: &str, script: &str) {
                         vm.set_str(k.trim(), v_trim.trim_matches('"'));
                     }
                 }
+            } else if let Some(rest) = line.strip_prefix("MEMO|") {
+                if let Some((k, expr)) = rest.split_once('=') {
+                    vm.set_memo(k.trim(), expr.trim());
+                }
+            } else if line.starts_with("TIMER|") {
+                has_timers = true;
             }
         }
-    });
+        vm.dirty_mask = 0;
+        HAS_TIMERS.store(has_timers, Ordering::Relaxed);
+        true
+    })
+}
+
+/// Fast atomic check whether the active app declared any `TIMER|` (`useInterval` / `setInterval`) hooks.
+pub fn has_timers() -> bool {
+    HAS_TIMERS.load(Ordering::Relaxed)
+}
+
+/// Check if timer slot `idx` is due to fire at `now_ms` for `interval_ms`.
+pub fn check_timer(idx: usize, now_ms: u64, interval_ms: u64) -> bool {
+    if idx >= MAX_TIMERS {
+        return false;
+    }
+    let period = interval_ms.max(50);
+    VM.with(|vm| {
+        if !vm.timer_armed[idx] {
+            vm.timer_armed[idx] = true;
+            vm.timer_last_ms[idx] = now_ms;
+            return false;
+        }
+        if now_ms.saturating_sub(vm.timer_last_ms[idx]) >= period {
+            vm.timer_last_ms[idx] = now_ms;
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Atomically read and clear the bitmask of state variables modified since the last check.
+pub fn take_dirty_mask() -> u32 {
+    VM.with(|vm| {
+        let m = vm.dirty_mask;
+        vm.dirty_mask = 0;
+        m
+    })
+}
+
+/// Return `true` if `deps` (e.g. `"count,armed"` or `"*"`) intersects `dirty_mask`.
+pub fn deps_match_mask(deps: &str, dirty_mask: u32) -> bool {
+    if dirty_mask == 0 {
+        return false;
+    }
+    let d = deps.trim();
+    if d == "*" {
+        return true;
+    }
+    if d.is_empty() || d == "mount" {
+        return false;
+    }
+    VM.with(|vm| {
+        for dep in d.split(',') {
+            let dep = dep.trim();
+            if dep.is_empty() {
+                continue;
+            }
+            for (idx, e) in vm.entries.iter().enumerate() {
+                if e.used && e.key_str() == dep && (dirty_mask & (1u32 << idx)) != 0 {
+                    return true;
+                }
+            }
+            for (idx, s) in vm.strs.iter().enumerate() {
+                if s.used && s.key_str() == dep && (dirty_mask & (1u32 << (MAX_STATE_VARS + idx))) != 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+}
+
+fn read_memo_expr(key: &str, buf: &mut [u8; MAX_EXPR_LEN]) -> Option<usize> {
+    VM.with(|vm| {
+        for m in &vm.memos {
+            if m.used && m.key_str() == key {
+                let n = m.expr_len.min(MAX_EXPR_LEN);
+                buf[..n].copy_from_slice(&m.expr[..n]);
+                return Some(n);
+            }
+        }
+        None
+    })
 }
 
 /// Reset VM state (e.g., when switching apps).
@@ -268,7 +446,7 @@ pub fn pop_str_char(key: &str) {
     VM.with(|vm| vm.pop_str_char(key));
 }
 
-/// Format a named state variable (integer or string) into `out`. Returns `true` if found.
+/// Format a named state or `useMemo` variable (integer or string) into `out`. Returns `true` if found.
 pub fn resolve_var<W: Write>(key: &str, out: &mut W) -> bool {
     if let Some(v) = get_var(key) {
         let _ = write!(out, "{}", v);
@@ -280,15 +458,29 @@ pub fn resolve_var<W: Write>(key: &str, out: &mut W) -> bool {
         let _ = out.write_str(s);
         return true;
     }
+    let mut ebuf = [0u8; MAX_EXPR_LEN];
+    if let Some(en) = read_memo_expr(key, &mut ebuf) {
+        let expr = core::str::from_utf8(&ebuf[..en]).unwrap_or("");
+        let val = eval_expr_depth(expr, 1);
+        let _ = write!(out, "{}", val);
+        return true;
+    }
     false
 }
 
 /// Evaluate a simple arithmetic/boolean expression against app state:
-/// supports literals (`42`, `-5`), variables (`shots`), `!var`, and `a+b`, `a-b`, `a*b`, `a/b`, `a%b`.
+/// supports literals (`42`, `-5`), variables (`shots`), `useMemo` keys, `!var`, and `a+b`, `a-b`, `a*b`, `a/b`, `a%b`.
 pub fn eval_expr(expr: &str) -> i32 {
+    eval_expr_depth(expr, 0)
+}
+
+fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
+    if depth > 4 {
+        return 0;
+    }
     let e = expr.trim();
     if let Some(inner) = e.strip_prefix('!') {
-        return if eval_atom(inner) == 0 { 1 } else { 0 };
+        return if eval_atom_depth(inner, depth) == 0 { 1 } else { 0 };
     }
     // Check binary operators (skip index 0 so negative numbers like -5 parse as atoms)
     for (op_ch, op_fn) in [
@@ -300,20 +492,30 @@ pub fn eval_expr(expr: &str) -> i32 {
     ] {
         if let Some(pos) = e[1..].find(op_ch) {
             let idx = pos + 1;
-            let lhs = eval_atom(&e[..idx]);
-            let rhs = eval_atom(&e[idx + 1..]);
+            let lhs = eval_atom_depth(&e[..idx], depth);
+            let rhs = eval_atom_depth(&e[idx + 1..], depth);
             return op_fn(lhs, rhs);
         }
     }
-    eval_atom(e)
+    eval_atom_depth(e, depth)
 }
 
-fn eval_atom(token: &str) -> i32 {
+fn eval_atom_depth(token: &str, depth: u8) -> i32 {
     let t = token.trim();
     if let Ok(n) = t.parse::<i32>() {
         return n;
     }
-    get_var(t).unwrap_or(0)
+    if let Some(v) = get_var(t) {
+        return v;
+    }
+    if depth < 4 {
+        let mut ebuf = [0u8; MAX_EXPR_LEN];
+        if let Some(en) = read_memo_expr(t, &mut ebuf) {
+            let expr = core::str::from_utf8(&ebuf[..en]).unwrap_or("");
+            return eval_expr_depth(expr, depth + 1);
+        }
+    }
+    0
 }
 
 fn eval_cond(cond: &str) -> bool {

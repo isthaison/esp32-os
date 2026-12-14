@@ -1,5 +1,6 @@
 import {
   useState,
+  useEffect,
   SafeAreaView,
   ScrollView,
   View,
@@ -12,6 +13,10 @@ import {
 
 export default function NotesApp() {
   const [note, setNote] = useState("Hello ESP32-OS!");
+
+  useEffect(() => {
+    NativeModules.Fs.load("note.txt", "note");
+  }, []);
 
   return (
     <SafeAreaView title="Notes" subtitle="/home/note.txt" icon="note">

@@ -31,8 +31,17 @@ export declare const StyleSheet: {
   create<T extends Record<string, StyleProp>>(styles: T): T;
 };
 
-export declare function useState(initial: number): [number, (next: number) => void];
-export declare function useState(initial: string): [string, (next: string) => void];
+export type SetStateAction<T> = T | ((prev: T) => T);
+
+export declare function useState(initial: number): [number, (next: SetStateAction<number>) => void];
+export declare function useState(initial: string): [string, (next: SetStateAction<string>) => void];
+export declare function useState(initial: boolean): [boolean, (next: SetStateAction<boolean>) => void];
+
+export declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+export declare function useMemo<T>(factory: () => T, deps: readonly any[]): T;
+export declare function useCallback<T extends (...args: any[]) => any>(callback: T, deps: readonly any[]): T;
+export declare function useRef<T>(initial: T): { current: T };
+export declare function useInterval(callback: () => void, delayMs: number): void;
 
 export declare const Alert: {
   alert(message: string): void;

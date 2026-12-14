@@ -1,5 +1,9 @@
 import {
   useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useInterval,
   SafeAreaView,
   ScrollView,
   View,
@@ -12,29 +16,63 @@ import {
 } from "@esp32-os/react-native";
 
 export default function PomodoroApp() {
+  const [secs, setSecs] = useState(1500);
+  const [running, setRunning] = useState(false);
   const [sessions, setSessions] = useState(0);
+
+  const mins = useMemo(() => Math.floor(secs / 60), [secs]);
+  const rem = useMemo(() => secs % 60, [secs]);
+
+  useInterval(() => {
+    if (running) {
+      setSecs(s => s - 1);
+    }
+  }, 1000);
+
+  useEffect(() => {
+    if (secs <= 0) {
+      setRunning(false);
+      setSessions(s => s + 1);
+      NativeModules.Audio.beep(880, 200);
+      Alert.alert("Focus session complete!");
+      setSecs(1500);
+    }
+  }, [secs]);
+
+  const toggleTimer = useCallback(() => {
+    setRunning(r => !r);
+  }, [running]);
+
+  const resetTimer = useCallback(() => {
+    setRunning(false);
+    setSecs(1500);
+  }, []);
+
+  const completeNow = useCallback(() => {
+    setRunning(false);
+    setSecs(1500);
+    setSessions(s => s + 1);
+    NativeModules.Audio.beep(880, 140);
+    Alert.alert("Session complete!");
+  }, [sessions]);
 
   return (
     <SafeAreaView title="Focus" subtitle="Pomodoro" icon="bell">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
-          <Text style={styles.heroSub}>Completed Focus Sessions</Text>
-          <Text style={styles.heroNum}>{sessions} / 8</Text>
+          <Text style={styles.heroSub}>Focus Timer ({sessions} / 8 sessions)</Text>
+          <Text style={styles.heroNum}>{mins}m {rem}s</Text>
         </View>
         <ProgressBar label="Daily Goal" state="sessions" max={8} />
         <View style={styles.actions}>
-          <TouchableOpacity
-            variant="primary"
-            onPress={() => {
-              setSessions(sessions + 1);
-              NativeModules.Audio.beep(880, 140);
-              Alert.alert("Session complete!");
-            }}
-          >
-            <Text>+1 Focus Session</Text>
+          <TouchableOpacity variant="primary" onPress={toggleTimer}>
+            <Text>Start / Pause</Text>
           </TouchableOpacity>
-          <TouchableOpacity variant="secondary" onPress={() => setSessions(0)}>
-            <Text>Reset</Text>
+          <TouchableOpacity variant="secondary" onPress={resetTimer}>
+            <Text>Reset 25m</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={completeNow}>
+            <Text>+1 Done</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

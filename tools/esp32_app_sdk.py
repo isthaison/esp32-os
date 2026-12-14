@@ -32,8 +32,8 @@ MAX_CODE_SIZE = 3968
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
     "V", "VIEW", "G", "DOCK", "L", "P", "BAR", "T", "TOG", "B", "ON",
-    "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
-    "SCR", "ENDSCR",
+    "COL", "ROW", "END", "SPACER", "STATE", "MEMO", "EFFECT", "TIMER",
+    "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:", "nav:")
@@ -137,6 +137,34 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
                 k = parts[1].split("=", 1)[0].strip()
                 if not k or len(k.encode("utf-8")) > 16:
                     errors.append(f"{app_name}:app.eapp:{lineno}: STATE key '{k}' must be 1..16 bytes")
+        elif op == "MEMO":
+            if len(parts) < 2 or "=" not in parts[1]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: MEMO requires MEMO|key=expr")
+            else:
+                k, expr = parts[1].split("=", 1)
+                k, expr = k.strip(), expr.strip()
+                if not k or len(k.encode("utf-8")) > 16:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: MEMO key '{k}' must be 1..16 bytes")
+                if not expr or len(expr.encode("utf-8")) > 48:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: MEMO expr '{expr}' must be 1..48 bytes")
+        elif op == "EFFECT":
+            if len(parts) < 3 or not parts[1] or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: EFFECT requires EFFECT|deps|stmt;...")
+            else:
+                for st in parts[2].split(";"):
+                    s = st.strip()
+                    if " then " in s:
+                        s = s.split(" then ", 1)[1].strip()
+                    check_nav_target(lineno, s)
+        elif op == "TIMER":
+            if len(parts) < 3 or not parts[1].isdigit() or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: TIMER requires TIMER|<ms>|stmt;...")
+            else:
+                for st in parts[2].split(";"):
+                    s = st.strip()
+                    if " then " in s:
+                        s = s.split(" then ", 1)[1].strip()
+                    check_nav_target(lineno, s)
         elif op == "ON":
             if len(parts) < 3 or not parts[1] or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
@@ -414,7 +442,52 @@ def cmd_watch(args: argparse.Namespace) -> int:
     return 0
 
 
-def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
+def _normalize_expr(expr: str, refs: set[str] | None = None) -> str:
+    e = expr.strip()
+    # Unwrap Math.floor(x) -> x since app_vm uses integer division
+    e = re.sub(r"Math\.floor\(\s*([^()]+)\s*\)", r"\1", e)
+    if refs:
+        for r in refs:
+            e = re.sub(rf"\b{re.escape(r)}\.current\b", r, e)
+    e = re.sub(r"\btrue\b", "1", e)
+    e = re.sub(r"\bfalse\b", "0", e)
+    e = re.sub(r"\s+", "", e)
+    return e
+
+
+def _split_js_stmts(raw_body: str) -> list[str]:
+    """Split JS statements by ';' or newline at brace/paren-depth 0."""
+    raw_stmts: list[str] = []
+    cur: list[str] = []
+    bdepth = 0
+    pdepth = 0
+    for ch in raw_body:
+        if ch == "{":
+            bdepth += 1
+            cur.append(ch)
+        elif ch == "}":
+            bdepth = max(0, bdepth - 1)
+            cur.append(ch)
+        elif ch == "(":
+            pdepth += 1
+            cur.append(ch)
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+            cur.append(ch)
+        elif ch in (";", "\n") and bdepth == 0 and pdepth == 0:
+            seg = "".join(cur).strip()
+            if seg:
+                raw_stmts.append(seg)
+            cur.clear()
+        else:
+            cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        raw_stmts.append(tail)
+    return raw_stmts
+
+
+def _compile_js_stmt(stmt: str, setters: dict[str, str], refs: set[str] | None = None) -> str:
     s = stmt.strip().rstrip(";")
     if not s:
         return ""
@@ -477,13 +550,16 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     }
     if s in rn_map:
         return rn_map[s]
-    # Support simple `if (cond) { stmt }` -> `if cond then stmt`
-    m = re.match(r"^if\s*\(([^)]+)\)\s*\{?\s*([^{}]+?)\s*\}?$", s)
+    # Support `if (cond) { stmt1; stmt2; }` -> `if cond then s1;if cond then s2`
+    m = re.match(r"^if\s*\(([^)]+)\)\s*\{([\s\S]*?)\}$", s)
+    if not m:
+        m = re.match(r"^if\s*\(([^)]+)\)\s*([^{}]+)$", s)
     if m:
-        cond = re.sub(r"\s+", "", m.group(1))
-        inner = _compile_js_stmt(m.group(2), setters)
-        if inner:
-            return f"if {cond} then {inner}"
+        cond = _normalize_expr(m.group(1), refs)
+        subs = [_compile_js_stmt(st, setters, refs) for st in _split_js_stmts(m.group(2))]
+        subs = [sub for sub in subs if sub]
+        if subs:
+            return ";".join(f"if {cond} then {sub}" for sub in subs)
     m = re.match(r'^navigation\.navigate\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"nav:{m.group(1)}"
@@ -511,11 +587,22 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
             "clock24": "24h",
         }
         return f"{ns}:{alias.get(fn, fn)}"
-    m = re.match(r"^([a-zA-Z0-9_]+)\((.+)\)$", s)
+    # Support useRef mutation: `ref.current = expr`
+    if refs:
+        m = re.match(r"^([a-zA-Z0-9_]+)\.current\s*=\s*(.+)$", s)
+        if m and m.group(1) in refs:
+            return f"set {m.group(1)}={_normalize_expr(m.group(2), refs)}"
+    # Support useState setter (direct value or functional updater `setX(prev => prev + 1)`)
+    m = re.match(r"^([a-zA-Z0-9_]+)\(([\s\S]+)\)$", s)
     if m and m.group(1) in setters:
         var = setters[m.group(1)]
-        expr = re.sub(r"\s+", "", m.group(2))
-        return f"set {var}={expr}"
+        arg = m.group(2).strip()
+        fn_m = re.match(r"^\(?\s*([a-zA-Z0-9_]+)\s*\)?\s*=>\s*([\s\S]+)$", arg)
+        if fn_m:
+            param, body_expr = fn_m.group(1), fn_m.group(2)
+            body_expr = re.sub(rf"\b{re.escape(param)}\b", var, body_expr)
+            return f"set {var}={_normalize_expr(body_expr, refs)}"
+        return f"set {var}={_normalize_expr(arg, refs)}"
     return s
 
 
@@ -646,32 +733,134 @@ def _iter_jsx_tokens(jsx: str):
             break
 
 
+def _extract_balanced_block(src: str, open_idx: int, open_ch: str, close_ch: str) -> tuple[str, int] | None:
+    if open_idx >= len(src) or src[open_idx] != open_ch:
+        return None
+    depth = 1
+    i = open_idx + 1
+    n = len(src)
+    while i < n and depth > 0:
+        if src[i] == open_ch:
+            depth += 1
+        elif src[i] == close_ch:
+            depth -= 1
+        i += 1
+    if depth != 0:
+        return None
+    return src[open_idx + 1 : i - 1], i
+
+
 def compile_tsx_to_eapp(tsx_source: str) -> str:
     """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
     out_lines: list[str] = []
     handlers: list[str] = []
     setters: dict[str, str] = {}
+    refs: set[str] = set()
     named_handlers: dict[str, str] = {}
     sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
 
+    def compile_body(raw_body: str) -> list[str]:
+        compiled: list[str] = []
+        for st in _split_js_stmts(raw_body):
+            c = _compile_js_stmt(st, setters, refs)
+            if c:
+                compiled.append(c)
+        return compiled
+
+    # 1. useState(number | "string" | boolean)
     for m in re.finditer(
-        r'const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+|"[^"]*")\s*\)',
+        r'const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+|"[^"]*"|true|false)\s*\)',
         tsx_source,
     ):
         var, setter, init = m.group(1), m.group(2), m.group(3)
+        if init == "true":
+            init = "1"
+        elif init == "false":
+            init = "0"
         setters[setter] = var
         out_lines.append(f"STATE|{var}={init}")
 
-    # Collect named arrow handlers: `const handleSnap = () => { ... };`
+    # 2. useRef(number | "string" | boolean)
     for m in re.finditer(
-        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*\{([\s\S]*?)\};",
+        r'const\s+([a-zA-Z0-9_]+)\s*=\s*useRef\(\s*(-?\d+|"[^"]*"|true|false)\s*\)',
         tsx_source,
     ):
-        named_handlers[m.group(1)] = m.group(2)
+        var, init = m.group(1), m.group(2)
+        if init == "true":
+            init = "1"
+        elif init == "false":
+            init = "0"
+        refs.add(var)
+        out_lines.append(f"STATE|{var}={init}")
+
+    # 3. useMemo(() => expr, [deps])
+    for m in re.finditer(
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*useMemo\(\s*\(\s*\)\s*=>\s*([^,\n]+?)\s*,\s*\[[^\]]*\]\s*\)",
+        tsx_source,
+    ):
+        var = m.group(1)
+        expr = _normalize_expr(m.group(2), refs)
+        out_lines.append(f"MEMO|{var}={expr}")
+
+    # 4. useCallback(() => { ... }, [deps])
+    for m in re.finditer(r"const\s+([a-zA-Z0-9_]+)\s*=\s*useCallback\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
+        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+        if blk:
+            named_handlers[m.group(1)] = blk[0]
+
+    # 5. Collect named arrow handlers: `const handleSnap = () => { ... };`
+    for m in re.finditer(
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*\{",
+        tsx_source,
+    ):
+        if m.group(1) not in named_handlers:
+            blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+            if blk:
+                named_handlers[m.group(1)] = blk[0]
+
+    # 6. useInterval(() => { ... }, ms)
+    for m in re.finditer(r"useInterval\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
+        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+        if blk:
+            body, after = blk
+            ms_m = re.match(r"\s*,\s*(\d+)\s*\)", tsx_source[after:])
+            if ms_m:
+                stmts = compile_body(body)
+                if stmts:
+                    handlers.append(f"TIMER|{ms_m.group(1)}|{';'.join(stmts)}")
+
+    # 7. useEffect(() => { ... }, [deps]) — supports mount ([]), dep list ([a,b]), wildcard, and setInterval(...)
+    for m in re.finditer(r"useEffect\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
+        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
+        if not blk:
+            continue
+        body, after = blk
+        si_m = re.search(r"setInterval\(\s*\(\s*\)\s*=>\s*\{", body)
+        if si_m:
+            si_blk = _extract_balanced_block(body, si_m.end() - 1, "{", "}")
+            if si_blk:
+                si_body, si_after = si_blk
+                ms_m = re.match(r"\s*,\s*(\d+)\s*\)", body[si_after:])
+                if ms_m:
+                    stmts = compile_body(si_body)
+                    if stmts:
+                        handlers.append(f"TIMER|{ms_m.group(1)}|{';'.join(stmts)}")
+            continue
+        deps_m = re.match(r"\s*,\s*\[([^\]]*)\]\s*\)", tsx_source[after:])
+        if deps_m:
+            deps_raw = [d.strip() for d in deps_m.group(1).split(",") if d.strip()]
+            deps_tok = ",".join(deps_raw) if deps_raw else "mount"
+        else:
+            deps_tok = "*"
+        stmts = compile_body(body)
+        if stmts:
+            handlers.append(f"EFFECT|{deps_tok}|{';'.join(stmts)}")
 
     ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", tsx_source)
     jsx = ret_m.group(1) if ret_m else tsx_source
+    for r in refs:
+        jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
 
     def compile_on_press(on_press: str) -> str:
         nonlocal ev_idx
@@ -681,29 +870,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         else:
             body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", op)
             raw_body = body_m.group(1) if body_m else op
-        # Split statements by ';' or newline at brace-depth 0 so `if (...) { ...; }` stays intact
-        raw_stmts: list[str] = []
-        cur: list[str] = []
-        bdepth = 0
-        for ch in raw_body:
-            if ch == "{":
-                bdepth += 1
-                cur.append(ch)
-            elif ch == "}":
-                bdepth = max(0, bdepth - 1)
-                cur.append(ch)
-            elif ch in (";", "\n") and bdepth == 0:
-                seg = "".join(cur).strip()
-                if seg:
-                    raw_stmts.append(seg)
-                cur.clear()
-            else:
-                cur.append(ch)
-        tail = "".join(cur).strip()
-        if tail:
-            raw_stmts.append(tail)
-        stmts = [_compile_js_stmt(st, setters) for st in raw_stmts]
-        stmts = [s for s in stmts if s]
+        stmts = compile_body(raw_body)
         if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
             return stmts[0]
         ev_idx += 1
@@ -1032,18 +1199,72 @@ export default function MultiApp() {
         return 1
 
     # Validator tests: valid multi-screen passes; bad nav / unclosed SCR / unbalanced END fail
+    hooks_sample = """
+import { useState, useEffect, useMemo, useCallback, useRef, useInterval, SafeAreaView, View, Text, TouchableOpacity, NativeModules, Alert } from "@esp32-os/react-native";
+export default function HooksApp() {
+  const [secs, setSecs] = useState(60);
+  const [running, setRunning] = useState(false);
+  const ticks = useRef(0);
+  const mins = useMemo(() => Math.floor(secs / 60), [secs]);
+  const toggleRun = useCallback(() => {
+    setRunning(r => !r);
+    ticks.current = ticks.current + 1;
+  }, [running]);
+  useEffect(() => {
+    NativeModules.Fs.load("note.txt", "note");
+  }, []);
+  useEffect(() => {
+    if (secs <= 0) {
+      setRunning(false);
+      Alert.alert("Done");
+    }
+  }, [secs]);
+  useInterval(() => {
+    if (running == 1) { setSecs(s => s - 1); }
+  }, 1000);
+  return (
+    <SafeAreaView title="Hooks" icon="bell">
+      <View>
+        <Text>{mins}m ({ticks.current})</Text>
+        <TouchableOpacity variant="primary" onPress={toggleRun}><Text>Toggle</Text></TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+"""
+    hout = compile_tsx_to_eapp(hooks_sample)
+    hooks_expected = [
+        "STATE|secs=60",
+        "STATE|running=0",
+        "STATE|ticks=0",
+        "MEMO|mins=secs/60",
+        "TEXT|{mins}m ({ticks})|1",
+        "BTN|Toggle|ev1|primary|1",
+        "TIMER|1000|if running==1 then set secs=secs-1",
+        "EFFECT|mount|fs:load:note.txt:note",
+        "EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then toast:Done",
+        "ON|ev1|set running=!running;set ticks=ticks+1",
+    ]
+    hfailed = [s for s in hooks_expected if s not in hout]
+    if hfailed:
+        print("HOOKS TEST FAILED. Missing:", hfailed, file=sys.stderr)
+        print("Output:\n" + hout, file=sys.stderr)
+        return 1
+
     val_checks = [
         ("valid_multi", len(validate_eapp_text("multi", mout)) == 0),
+        ("valid_hooks", len(validate_eapp_text("hooks", hout)) == 0),
         ("bad_nav_target", any("unknown screen 'missing'" in e for e in validate_eapp_text("bad", "SCR|main|M|\nBTN|Go|nav:missing|primary|1\nENDSCR\n"))),
         ("unclosed_scr", any("unclosed SCR" in e for e in validate_eapp_text("bad", "SCR|main|M|\nTEXT|Hi|1\n"))),
         ("unbalanced_col", any("unclosed COL/ROW" in e for e in validate_eapp_text("bad", "H|T|S\nCOL|8|1|0\nTEXT|Hi|1\n"))),
+        ("bad_timer", any("TIMER requires" in e for e in validate_eapp_text("bad", "H|T|S\nTIMER|abc|set x=1\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(val_checks)
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

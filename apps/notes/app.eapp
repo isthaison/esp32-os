@@ -12,3 +12,4 @@ BTN|Save to Flash|fs:save:note.txt:note|primary|1
 BTN|Load Saved|fs:load:note.txt:note|secondary|1
 END
 END
+EFFECT|mount|fs:load:note.txt:note

@@ -1,16 +1,24 @@
+STATE|secs=1500
+STATE|running=0
 STATE|sessions=0
+MEMO|mins=secs/60
+MEMO|rem=secs%60
 ICON|bell
 H|Focus|Pomodoro
 COL|10|1|0
 COL|4|0|88|0|14|card|18
-TEXT|Completed Focus Sessions|1|muted|center
-TEXT|{sessions} / 8|2|accent|center|1
+TEXT|Focus Timer ({sessions} / 8 sessions)|1|muted|center
+TEXT|{mins}m {rem}s|2|accent|center|1
 END
 BAR|Daily Goal|sessions|8
 ROW|8|0|42
-BTN|+1 Focus Session|ev1|primary|1
-BTN|Reset|ev2|secondary|1
+BTN|Start / Pause|ev1|primary|1
+BTN|Reset 25m|ev2|secondary|1
+BTN|+1 Done|ev3|secondary|1
 END
 END
-ON|ev1|set sessions=sessions+1;beep:880:140;toast:Session complete!
-ON|ev2|set sessions=0
+TIMER|1000|if running then set secs=secs-1
+EFFECT|secs|if secs<=0 then set running=0;if secs<=0 then set sessions=sessions+1;if secs<=0 then beep:880:200;if secs<=0 then toast:Focus session complete!;if secs<=0 then set secs=1500
+ON|ev1|set running=!running
+ON|ev2|set running=0;set secs=1500
+ON|ev3|set running=0;set secs=1500;set sessions=sessions+1;beep:880:140;toast:Session complete!

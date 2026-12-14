@@ -853,6 +853,10 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
             crate::kernel::config::set_brightness(b);
         }
 
+        if tick % 5 == 0 {
+            runtime::fabric::tick(now_ms);
+        }
+
         // Advance wall-clock UI animations (Control Center slide, screen transitions, toast, scroll inertia, sliders)
         #[cfg(feature = "drv-audio-es8311")]
         let target_vol = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(70);

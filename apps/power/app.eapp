@@ -1,41 +1,48 @@
+STATE|sel_notif=""
 ICON|power
-H|Battery & Security|{battery}
+SCR|main|Battery & Security|
 COL|6|1|0
-ROW|10|0|46|0|9|card|14
-COL|8|0|28|28|0|#34C759|7
-TEXT|P|1|white|center|1
-END
-TEXT|Battery Status|1|||1
-TEXT|{battery}|1|muted|right|0|230
-END
+BAR|Battery ({battery})|battery|100
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#007AFF|7
 TEXT|L|1|white|center|1
 END
 TEXT|Lock / Auto-Lock|1|||1
-TEXT|{lock_state} / {auto_lock}|1|muted|right|0|230
+TEXT|{lock_state} / {auto_lock}|1|muted|right|0|220
 END
-ROW|10|0|46|0|9|card|14
+ROW|10|0|46|0|9|card|14|nav:alerts
 COL|8|0|28|28|0|#FF9500|7
 TEXT|N|1|white|center|1
 END
-TEXT|Notifications|1|||1
-TEXT|{notif_count} ({notif_unread} new)|1|muted|right|0|230
+TEXT|Notifications (DND: {dnd_state})|1|||1
+TEXT|{notif_count} ({notif_unread} new) >|1|muted|right|0|220
 END
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#8E8E93|7
 TEXT|U|1|white|center|1
 END
 TEXT|Uptime / Board|1|||1
-TEXT|{uptime}s - {board}|1|muted|right|0|230
+TEXT|{uptime}s - {board}|1|muted|right|0|220
 END
-ROW|8|0|40
-BTN|Lock Screen|power:lock|primary|1
+ROW|6|0|40
+BTN|Lock Now|power:lock|primary|1
 BTN|Auto-Lock|power:autolock_cycle|secondary|1
 BTN|Boot Lock|power:lock_toggle|secondary|1
 END
-ROW|8|0|40
-BTN|Restart ESP32-OS|power:reboot|danger|1
-BTN|Alerts|notify:open|secondary|1
+ROW|6|0|40
+BTN|Alerts ({notif_count})|nav:alerts|secondary|1
+BTN|Read Alert|notify:speak|secondary|1
+BTN|Restart|power:reboot|danger|1
 END
 END
+ENDSCR
+SCR|alerts|Notifications|
+COL|6|1|0
+L|notifs|sel_notif|1
+ROW|6|0|40
+BTN|Speak Selected|beep:say_state:sel_notif|primary|1
+BTN|DND: {dnd_state}|notify:dnd|secondary|1
+BTN|Clear|notify:clear|danger|1
+END
+END
+ENDSCR

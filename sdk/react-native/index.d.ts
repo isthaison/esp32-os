@@ -81,6 +81,7 @@ export declare const Notifications: {
   clear(): void;
   open(): void;
   toggleDnd(): void;
+  speakLatest(): void;
 };
 
 export declare const Alert: {
@@ -317,7 +318,8 @@ export type ListSource =
   | "sd_files"
   | "tasks"
   | "services"
-  | "dmesg";
+  | "dmesg"
+  | "notifs";
 
 export declare function List(props: {
   key?: string | number;

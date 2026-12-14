@@ -38,7 +38,7 @@ VALID_OPCODES = {
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
-VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg"}
+VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -1026,6 +1026,7 @@ def _compile_js_stmt(
         "Notifications.clear()": "notify:clear",
         "Notifications.open()": "notify:open",
         "Notifications.toggleDnd()": "notify:dnd",
+        "Notifications.speakLatest()": "notify:speak",
         "NativeModules.Sys.openTasks()": "sys:tasks",
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
         "NativeModules.Sys.openSettings()": "sys:settings",
@@ -3774,6 +3775,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Audio.playWav("alarm.wav")}><Text>Wav</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.playWavState("msg")}><Text>WavSt</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Sys.killTask("msg")}><Text>Kill</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => Notifications.speakLatest()}><Text>ReadAlert</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3782,6 +3784,7 @@ export default function FlowPipeApp() {
         "BTN|Wav|beep:wav:alarm.wav|primary|1",
         "BTN|WavSt|beep:wav_state:msg|primary|1",
         "BTN|Kill|sys:kill:msg|primary|1",
+        "BTN|ReadAlert|notify:speak|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

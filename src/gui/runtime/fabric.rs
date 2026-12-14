@@ -1982,6 +1982,7 @@ fn list_item_count(source: &str) -> usize {
         "tasks" => crate::kernel::executor::EXECUTOR.task_info().len(),
         "services" => crate::kernel::service::list().iter().flatten().count(),
         "dmesg" => crate::kernel::dmesg::recent_lines(32).len(),
+        "notifs" => crate::services::notify::snapshot().1,
         _ => 0,
     }
 }
@@ -2293,6 +2294,32 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Kernel log is empty", 1, theme::text_dim());
             }
         }
+        "notifs" => {
+            let (items, count) = crate::services::notify::snapshot();
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No notifications", 1, theme::text_dim());
+                return;
+            }
+            for (i, it) in items[..count].iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
+                let mut left = FmtBuf::<72>::new();
+                let _ = write!(left, "{}: {}", it.title_str(), it.body_str());
+                let col = if it.read { theme::text_dim() } else { theme::accent() };
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(left.as_str(), max_ch),
+                    it.time_str(),
+                    col,
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
         _ => {}
     }
 
@@ -2417,6 +2444,19 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
                     app_vm::set_str(target_key, line.as_str());
                 }
                 show_toast(truncate(line.as_str(), 32));
+                mark_dirty();
+            }
+        }
+        "notifs" => {
+            let (items, count) = crate::services::notify::snapshot();
+            if idx < count {
+                let it = &items[idx];
+                let mut msg = FmtBuf::<72>::new();
+                let _ = write!(msg, "{}. {}", it.title_str(), it.body_str());
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, msg.as_str());
+                }
+                show_toast(truncate(msg.as_str(), 32));
                 mark_dirty();
             }
         }

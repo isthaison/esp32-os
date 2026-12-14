@@ -180,6 +180,27 @@ pub fn toggle_dnd() -> bool {
     next
 }
 
+/// Speak the latest notification out loud via ES8311 Formant TTS.
+pub fn speak_latest() -> &'static str {
+    let (items, count) = snapshot();
+    if count == 0 {
+        return "No notifications";
+    }
+    let title = items[0].title_str();
+    let body = items[0].body_str();
+    #[cfg(feature = "drv-audio-es8311")]
+    {
+        let mut msg = alloc::string::String::new();
+        let _ = write!(msg, "{}. {}", title, body);
+        let _ = crate::drivers::audio::speak_text(&msg);
+    }
+    #[cfg(not(feature = "drv-audio-es8311"))]
+    {
+        let _ = (title, body);
+    }
+    "Spoke latest alert"
+}
+
 pub struct NotifyService;
 
 impl OsService for NotifyService {
@@ -248,6 +269,7 @@ impl OsService for NotifyService {
                 crate::gui::set_notif_shade(true);
                 None
             }
+            "speak" => Some(speak_latest()),
             _ => None,
         }
     }

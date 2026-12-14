@@ -1681,8 +1681,12 @@ fn cmd_notify(args: &[&str]) {
             notify::clear_all();
             console::print_fmt(format_args!("notify: cleared\r\n"));
         }
+        "speak" => {
+            let res = notify::speak_latest();
+            console::print_fmt(format_args!("notify: {}\r\n", res));
+        }
         _ => console::print_fmt(format_args!(
-            "usage: notify list | push <title> <body...> | dnd [on|off] | clear\r\n"
+            "usage: notify list | push <title> <body...> | dnd [on|off] | speak | clear\r\n"
         )),
     }
 }
@@ -1720,8 +1724,20 @@ fn cmd_lock(args: &[&str]) {
                 console::print_fmt(format_args!("lock: autolock={}s (usage: lock autolock <0..255>)\r\n", cur));
             }
         }
+        "pin" => {
+            let raw = args.get(2).copied().unwrap_or("");
+            let pb = raw.as_bytes();
+            if pb.len() == 4 && pb.iter().all(|b| b.is_ascii_digit()) {
+                let cfg = crate::kernel::config::current();
+                let pin = [pb[0] - b'0', pb[1] - b'0', pb[2] - b'0', pb[3] - b'0'];
+                crate::kernel::config::set_lock(cfg.lock_enabled != 0, pin);
+                console::print_fmt(format_args!("lock: PIN updated\r\n"));
+            } else {
+                console::print_fmt(format_args!("usage: lock pin <4 digits>\r\n"));
+            }
+        }
         _ => console::print_fmt(format_args!(
-            "usage: lock now | unlock | boot [on|off] | autolock <secs>\r\n"
+            "usage: lock now | unlock | boot [on|off] | autolock <secs> | pin <4digits>\r\n"
         )),
     }
 }

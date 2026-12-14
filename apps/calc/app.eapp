@@ -3,75 +3,75 @@ STATE|step=1
 ICON|control
 H|Calculator|iOS Keypad
 COL|8|1|0
-COL|4|0|78|0|12|card|16|
-TEXT|Step: {step}|1|muted|right|0|0
-TEXT|{acc}|2||right|1|0
+COL|4|0|78|0|12|card|16
+TEXT|Step: {step}|1|muted|right
+TEXT|{acc}|2||right|1
 END
 ROW|8|1|36
 COL|8|1|0|0|8|#A5A5A5|18|ev1
-TEXT|AC|2|black|center|1|0
+TEXT|AC|2|black|center|1
 END
 COL|8|1|0|0|8|#A5A5A5|18|ev2
-TEXT|+/-|2|black|center|1|0
+TEXT|+/-|2|black|center|1
 END
 COL|8|1|0|0|8|#A5A5A5|18|ev3
-TEXT|/2|2|black|center|1|0
+TEXT|/2|2|black|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev4
-TEXT|x2|2|white|center|1|0
+TEXT|x2|2|white|center|1
 END
 END
 ROW|8|1|36
 COL|8|1|0|0|8|#333333|18|ev5
-TEXT|7|2|white|center|1|0
+TEXT|7|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev6
-TEXT|8|2|white|center|1|0
+TEXT|8|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev7
-TEXT|9|2|white|center|1|0
+TEXT|9|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev8
-TEXT|- {step}|2|white|center|1|0
+TEXT|- {step}|2|white|center|1
 END
 END
 ROW|8|1|36
 COL|8|1|0|0|8|#333333|18|ev9
-TEXT|4|2|white|center|1|0
+TEXT|4|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev10
-TEXT|5|2|white|center|1|0
+TEXT|5|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev11
-TEXT|6|2|white|center|1|0
+TEXT|6|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev12
-TEXT|+ {step}|2|white|center|1|0
+TEXT|+ {step}|2|white|center|1
 END
 END
 ROW|8|1|36
 COL|8|1|0|0|8|#333333|18|ev13
-TEXT|1|2|white|center|1|0
+TEXT|1|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev14
-TEXT|2|2|white|center|1|0
+TEXT|2|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev15
-TEXT|3|2|white|center|1|0
+TEXT|3|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|ev16
-TEXT|Step x10|2|white|center|1|0
+TEXT|Step x10|2|white|center|1
 END
 END
 ROW|8|1|36
 COL|8|2|0|0|8|#333333|18|ev17
-TEXT|0|2|white|center|1|0
+TEXT|0|2|white|center|1
 END
 COL|8|1|0|0|8|#333333|18|ev18
-TEXT|Step 1|2|white|center|1|0
+TEXT|Step 1|2|white|center|1
 END
 COL|8|1|0|0|8|#FF9500|18|toast:Result = {acc}
-TEXT|=|2|white|center|1|0
+TEXT|=|2|white|center|1
 END
 END
 END

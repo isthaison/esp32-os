@@ -127,7 +127,11 @@ export type IconName =
   | "dashboard"
   | "wifi"
   | "bluetooth"
-  | "tasks";
+  | "tasks"
+  | "folder"
+  | "gear"
+  | "calc"
+  | "note";
 
 export declare function SafeAreaView(props: {
   title?: string;
@@ -238,6 +242,45 @@ export declare function List(props: {
 }): any;
 
 declare global {
+  // OS Service template variables resolved at runtime by src/services/*.rs
+  const cam: string;
+  const volume: string;
+  const ble: string;
+  const ble_state: string;
+  const ble_devices: string;
+  const theme: string;
+  const brightness: string;
+  const fs_files: string;
+  const fs_free: string;
+  const int_storage: string;
+  const ext_storage: string;
+  const sd_storage: string;
+  const apps_count: string;
+  const fs_list: string;
+  const lang: string;
+  const clock: string;
+  const tz: string;
+  const h24: string;
+  const wifi: string;
+  const wifi_state: string;
+  const wifi_ssid: string;
+  const wifi_aps: string;
+  const pkg_count: string;
+  const pkg_installed: string;
+  const pkg_remote: string;
+  const pkg_repo: string;
+  const battery: string;
+  const board: string;
+  const uptime: string;
+  const heap: string;
+  const ip: string;
+  const tasks: string;
+  const services: string;
+  const heap_pct: string;
+  const recent_count: string;
+  const ram_free: string;
+  const os_ver: string;
+
   namespace JSX {
     interface IntrinsicElements {}
     type Element = any;

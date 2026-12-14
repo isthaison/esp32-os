@@ -1,33 +1,33 @@
 ICON|globe
 H|Language & Region|{lang}
 COL|6|1|0
-ROW|8|0|40|0|10|card|12|
-TEXT|Active Language|1|||1|0
+ROW|8|0|40|0|10|card|12
+TEXT|Active Language|1|||1
 TEXT|{lang}|1|muted|right|0|220
 END
-ROW|8|0|40|0|10|card|12|
-TEXT|Local Clock|1|||1|0
+ROW|8|0|40|0|10|card|12
+TEXT|Local Clock|1|||1
 TEXT|{clock}|1|muted|right|0|220
 END
 ROW|10|0|46|0|9|card|14|locale:en
-COL|8|0|28|28|0|#007AFF|7|
-TEXT|EN|1|white|center|1|0
+COL|8|0|28|28|0|#007AFF|7
+TEXT|EN|1|white|center|1
 END
-TEXT|English (United States)|1|||1|0
+TEXT|English (United States)|1|||1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|46|0|9|card|14|locale:vi
-COL|8|0|28|28|0|#FF3B30|7|
-TEXT|VI|1|white|center|1|0
+COL|8|0|28|28|0|#FF3B30|7
+TEXT|VI|1|white|center|1
 END
-TEXT|Tieng Viet (Vietnam)|1|||1|0
+TEXT|Tieng Viet (Vietnam)|1|||1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|46|0|9|card|14|locale:zh
-COL|8|0|28|28|0|#FF9500|7|
-TEXT|ZH|1|white|center|1|0
+COL|8|0|28|28|0|#FF9500|7
+TEXT|ZH|1|white|center|1
 END
-TEXT|Zhongwen (Chinese)|1|||1|0
+TEXT|Zhongwen (Chinese)|1|||1
 TEXT|>|1|faint|center|0|14
 END
 ROW|8|0|38

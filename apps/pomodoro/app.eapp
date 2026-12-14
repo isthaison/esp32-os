@@ -2,9 +2,9 @@ STATE|sessions=0
 ICON|bell
 H|Focus|Pomodoro
 COL|10|1|0
-COL|4|0|88|0|14|card|18|
-TEXT|Completed Focus Sessions|1|muted|center|0|0
-TEXT|{sessions} / 8|2|accent|center|1|0
+COL|4|0|88|0|14|card|18
+TEXT|Completed Focus Sessions|1|muted|center
+TEXT|{sessions} / 8|2|accent|center|1
 END
 BAR|Daily Goal|sessions|8
 ROW|8|0|42

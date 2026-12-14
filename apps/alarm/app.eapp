@@ -3,13 +3,13 @@ STATE|rings=0
 ICON|bell
 H|Alarm|{clock}
 COL|10|1|0
-COL|4|0|84|0|14|card|18|
-TEXT|{tz} ({24h})|1|muted|center|0|0
-TEXT|{clock}|2|accent|center|1|0
+COL|4|0|84|0|14|card|18
+TEXT|{tz} ({h24})|1|muted|center
+TEXT|{clock}|2|accent|center|1
 END
 TOG|Daily Alarm Armed|armed
-ROW|8|0|44|0|10|card|14|
-TEXT|Chime Count|1|||1|0
+ROW|8|0|44|0|10|card|14
+TEXT|Chime Count|1|||1
 TEXT|{rings} rings|1|muted|right|0|120
 END
 ROW|8|0|42

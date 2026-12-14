@@ -2,7 +2,7 @@ ICON|tasks
 SCR|tasks|Activity Monitor|
 COL|8|1|0
 ROW|8|0|42|0|10|card|14|nav:services
-TEXT|Active Tasks: {tasks}|1|accent||1|0
+TEXT|Active Tasks: {tasks}|1|accent||1
 TEXT|OS Services >|1|muted|right|0|130
 END
 L|tasks||1

@@ -1,32 +1,32 @@
 ICON|power
 H|Battery & Power|{battery}
 COL|6|1|0
-ROW|10|0|46|0|9|card|14|
-COL|8|0|28|28|0|#34C759|7|
-TEXT|P|1|white|center|1|0
+ROW|10|0|46|0|9|card|14
+COL|8|0|28|28|0|#34C759|7
+TEXT|P|1|white|center|1
 END
-TEXT|Battery Status|1|||1|0
+TEXT|Battery Status|1|||1
 TEXT|{battery}|1|muted|right|0|230
 END
-ROW|10|0|46|0|9|card|14|
-COL|8|0|28|28|0|#007AFF|7|
-TEXT|U|1|white|center|1|0
+ROW|10|0|46|0|9|card|14
+COL|8|0|28|28|0|#007AFF|7
+TEXT|U|1|white|center|1
 END
-TEXT|System Uptime|1|||1|0
+TEXT|System Uptime|1|||1
 TEXT|{uptime}s|1|muted|right|0|230
 END
-ROW|10|0|46|0|9|card|14|
-COL|8|0|28|28|0|#8E8E93|7|
-TEXT|B|1|white|center|1|0
+ROW|10|0|46|0|9|card|14
+COL|8|0|28|28|0|#8E8E93|7
+TEXT|B|1|white|center|1
 END
-TEXT|Board|1|||1|0
+TEXT|Board|1|||1
 TEXT|{board}|1|muted|right|0|230
 END
-ROW|10|0|46|0|9|card|14|
-COL|8|0|28|28|0|#FF9500|7|
-TEXT|F|1|white|center|1|0
+ROW|10|0|46|0|9|card|14
+COL|8|0|28|28|0|#FF9500|7
+TEXT|F|1|white|center|1
 END
-TEXT|Internal Flash|1|||1|0
+TEXT|Internal Flash|1|||1
 TEXT|{int_storage}|1|muted|right|0|230
 END
 ROW|8|0|40

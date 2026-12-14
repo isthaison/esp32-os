@@ -1,32 +1,32 @@
 ICON|dashboard
 H|System Monitor|{board}
 COL|6|1|0
-ROW|8|0|42|0|10|card|14|
-TEXT|Board|1|||1|0
-TEXT|{board}|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Board|1|||1
+TEXT|{board}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|Kernel Heap|1|||1|0
-TEXT|{heap}|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Kernel Heap|1|||1
+TEXT|{heap}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|Active Tasks|1|||1|0
-TEXT|{tasks}|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Active Tasks|1|||1
+TEXT|{tasks}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|Wi-Fi Network|1|||1|0
-TEXT|{wifi_ssid} ({wifi})|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Wi-Fi Network|1|||1
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|Internal Flash|1|||1|0
-TEXT|{int_storage}|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Internal Flash|1|||1
+TEXT|{int_storage}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|External SD|1|||1|0
-TEXT|{sd_storage}|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|External SD|1|||1
+TEXT|{sd_storage}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14|
-TEXT|Uptime|1|||1|0
-TEXT|{uptime}s|1|muted|right|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Uptime|1|||1
+TEXT|{uptime}s|1|muted|right|1
 END
 END

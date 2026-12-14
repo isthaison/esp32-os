@@ -3,8 +3,8 @@ STATE|vol=70
 ICON|brightness
 H|Display & Sound|{theme} {brightness}
 COL|8|1|0
-ROW|8|0|42|0|10|card|12|
-TEXT|Appearance|1|||1|0
+ROW|8|0|42|0|10|card|12
+TEXT|Appearance|1|||1
 TEXT|{theme}|1|muted|right|0|180
 END
 ROW|8|0|38

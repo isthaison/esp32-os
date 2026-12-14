@@ -1,8 +1,8 @@
 ICON|dashboard
 H|App Switcher|{recent_count} recent
 COL|8|1|0
-ROW|8|0|40|0|10|card|14|
-TEXT|Recent Apps: {recent_count}|1|accent||1|0
+ROW|8|0|40|0|10|card|14
+TEXT|Recent Apps: {recent_count}|1|accent||1
 TEXT|Heap: {heap}|1|muted|right|0|140
 END
 G|recent|1

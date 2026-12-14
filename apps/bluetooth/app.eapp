@@ -1,8 +1,8 @@
 ICON|bluetooth
 H|Bluetooth|{ble_state}
 COL|8|1|0
-ROW|8|0|40|0|10|card|14|
-TEXT|BLE Radio: {ble_state}|1|accent||1|0
+ROW|8|0|40|0|10|card|14
+TEXT|BLE Radio: {ble_state}|1|accent||1
 TEXT|{board}|1|muted|right|0|140
 END
 L|ble_devices||1

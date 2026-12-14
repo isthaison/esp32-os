@@ -5,22 +5,22 @@ H|Control Center|{wifi_ssid}
 COL|10|1|0
 ROW|10|0|74
 COL|4|1|0|0|12|#007AFF|20|sys:app:wifi
-TEXT|Wi-Fi|2|white||0|0
-TEXT|{wifi_ssid}|1|white||0|0
+TEXT|Wi-Fi|2|white
+TEXT|{wifi_ssid}|1|white
 END
 COL|4|1|0|0|12|#5856D6|20|ble:toggle
-TEXT|Bluetooth|2|white||0|0
-TEXT|{ble_state}|1|white||0|0
+TEXT|Bluetooth|2|white
+TEXT|{ble_state}|1|white
 END
 END
 ROW|10|0|74
 COL|4|1|0|0|12|#FF9500|20|display:theme
-TEXT|Appearance|2|white||0|0
-TEXT|{theme}|1|white||0|0
+TEXT|Appearance|2|white
+TEXT|{theme}|1|white
 END
 COL|4|1|0|0|12|#AF52DE|20|display:accent
-TEXT|Accent Color|2|white||0|0
-TEXT|{battery}|1|white||0|0
+TEXT|Accent Color|2|white
+TEXT|{battery}|1|white
 END
 END
 SLD|Brightness %|bri|10|100|display:bright

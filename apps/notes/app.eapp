@@ -2,9 +2,9 @@ STATE|note="Hello ESP32-OS!"
 ICON|note
 H|Notes|/home/note.txt
 COL|10|1|0
-COL|6|0|92|0|14|card|18|
-TEXT|Quick Note|1|orange||0|0
-TEXT|{note}|1|||1|0
+COL|6|0|92|0|14|card|18
+TEXT|Quick Note|1|orange
+TEXT|{note}|1|||1
 END
 INP|Edit Note|note|Tap to type via keyboard...
 ROW|8|0|42

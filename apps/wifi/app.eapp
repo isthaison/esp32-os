@@ -3,9 +3,9 @@ STATE|pass=""
 ICON|wifi
 H|Wi-Fi|{wifi_state}
 COL|8|1|0
-ROW|8|0|40|0|10|card|14|
+ROW|8|0|40|0|10|card|14
 TEXT|{wifi_state}|1|accent||0|110
-TEXT|{wifi_ssid} ({wifi})|1|muted|right|1|0
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
 END
 L|wifi_aps|ssid|1
 INP|Network SSID|ssid|Tap a network above or type SSID

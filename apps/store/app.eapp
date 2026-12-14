@@ -3,7 +3,7 @@ ICON|oslogo
 SCR|discover|App Store|
 COL|8|1|0
 ROW|8|0|42|0|10|card|14|nav:installed
-TEXT|Installed Apps ({apps_count})|1|||1|0
+TEXT|Installed Apps ({apps_count})|1|||1
 TEXT|{wifi}|1|muted|right|0|130
 TEXT|>|1|faint|center|0|14
 END

@@ -1,9 +1,9 @@
 ICON|bell
 H|Clock|{tz}
 COL|10|1|0
-COL|4|0|96|0|14|card|20|
-TEXT|{tz} ({24h})|1|muted|center|0|0
-TEXT|{clock}|2|accent|center|1|0
+COL|4|0|96|0|14|card|20
+TEXT|{tz} ({h24})|1|muted|center
+TEXT|{clock}|2|accent|center|1
 END
 ROW|8|0|42
 BTN|UTC -1h|locale:tz-|secondary|1

@@ -19,7 +19,7 @@ export default function AlarmApp() {
     <SafeAreaView title="Alarm" subtitle="{clock}" icon="bell">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
-          <Text style={styles.heroSub}>{tz} ({24h})</Text>
+          <Text style={styles.heroSub}>{tz} ({h24})</Text>
           <Text style={styles.heroClock}>{clock}</Text>
         </View>
         <Switch label="Daily Alarm Armed" state="armed" value={armed} />

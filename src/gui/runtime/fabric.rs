@@ -15,6 +15,7 @@ use crate::kernel::pkg;
 use crate::kernel::sync::Mutex;
 
 static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
+static LIST_SCROLL: AtomicI32 = AtomicI32::new(0);
 static KB_MODE: AtomicU8 = AtomicU8::new(0);
 
 struct FocusState {
@@ -73,6 +74,7 @@ fn nav_push(name: &str) {
         }
     });
     APP_SCROLL.store(0, Ordering::Relaxed);
+    LIST_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
 }
 
@@ -87,6 +89,7 @@ fn nav_pop() -> bool {
     });
     if popped {
         APP_SCROLL.store(0, Ordering::Relaxed);
+        LIST_SCROLL.store(0, Ordering::Relaxed);
         FOCUS.with(|f| f.len = 0);
     }
     popped
@@ -95,6 +98,7 @@ fn nav_pop() -> bool {
 /// Reset vertical scroll offset, navigation stack, and input focus when launching a new app.
 pub fn reset_scroll() {
     APP_SCROLL.store(0, Ordering::Relaxed);
+    LIST_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
     NAV_STACK.with(|n| n.depth = 0);
 }
@@ -163,7 +167,7 @@ fn kb_bounds(height: i32) -> (i32, i32) {
 }
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
-use super::super::canvas::{Canvas, FmtBuf, truncate};
+use super::super::canvas::{Canvas, FmtBuf, truncate, truncate_px};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
 use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
@@ -731,8 +735,8 @@ fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32
     (max_bottom - (vp.1 + vp.3)).max(0)
 }
 
-/// Scroll the active `.eapp` vertically by `delta_y` pixels. Returns `true` if scrolled.
-pub fn scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
+/// Scroll the active `.eapp` (or a scrollable `<List>` under `(start_x, start_y)`) vertically by `delta_y` pixels.
+pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
     let mut code = vec![0u8; pkg::MAX_CODE_SIZE];
     let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
         return false;
@@ -744,13 +748,32 @@ pub fn scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
     let mut tree = build_tree(script, fallback_title, height);
     tree.layout.compute(tree.root, vp);
     let max_s = content_max_scroll(&tree, vp);
+    let app_scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
+
+    for i in (0..tree.layout.count).rev() {
+        if let NodeKind::List { source, .. } = tree.kinds[i] {
+            let r = tree.layout.nodes[i].rect;
+            let list_rect = (r.0, r.1 - app_scroll, r.2, r.3);
+            if components::hit_rect(start_x, start_y, list_rect, 4) {
+                let (row_h, gap) = list_row_metrics(list_rect.3);
+                let count = list_item_count(source);
+                let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
+                if max_ls > 0 {
+                    let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
+                    let next = (cur - delta_y).clamp(0, max_ls);
+                    LIST_SCROLL.store(next, Ordering::Relaxed);
+                    return next != cur;
+                }
+            }
+        }
+    }
+
     if max_s == 0 {
         return false;
     }
-    let cur = APP_SCROLL.load(Ordering::Relaxed);
-    let next = (cur - delta_y).clamp(0, max_s);
+    let next = (app_scroll - delta_y).clamp(0, max_s);
     APP_SCROLL.store(next, Ordering::Relaxed);
-    next != cur
+    next != app_scroll
 }
 
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
@@ -783,7 +806,9 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
             let track_rect = (r.0, r.1 - scroll + 14, r.2, (r.3 - 14).max(18));
             if components::slider_hit(start_x, start_y, track_rect) {
                 let val = components::slider_value(cur_x, track_rect, min_val, max_val);
-                let prev = app_vm::get_var(state_key).unwrap_or(-1);
+                let prev = services::live_slider_value(on_change)
+                    .or_else(|| app_vm::get_var(state_key))
+                    .unwrap_or(-1);
                 if prev != val as i32 {
                     app_vm::set_var(state_key, val as i32);
                     if !on_change.is_empty() {
@@ -873,14 +898,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                         let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
                         canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
                     } else {
-                        // Subtle top specular highlight on vibrant colored tiles
-                        canvas.round_rect_alpha(x, y + 3, w, h, r, theme::rgb(0, 0, 0), 35);
-                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 24);
-                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 18);
+                        canvas.round_rect_alpha(x, y + 3, w, h, r, theme::rgb(0, 0, 0), 28);
+                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 20);
+                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 16);
                         canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
-                        if w > r * 2 {
-                            canvas.fill_rect_alpha(x + r, y, w - r * 2, 1, theme::rgb(255, 255, 255), 110);
-                        }
                     }
                 }
             }
@@ -916,8 +937,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 format_template(body, &mut fmt);
                 let col = parse_color_token(color).unwrap_or_else(theme::text);
                 let ty = y + (h - 8 * scale).max(0) / 2;
-                let max_ch = ((w / (6 * scale).max(1)) as usize).max(1);
-                let txt = truncate(fmt.as_str(), max_ch);
+                let txt = truncate_px(fmt.as_str(), w, scale);
                 match align {
                     TextAlign::Left => {
                         canvas.text(x, ty, txt, scale, col);
@@ -989,10 +1009,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 state_key,
                 min_val,
                 max_val,
-                ..
+                on_change,
             } => {
-                let val = (app_vm::get_var(state_key).unwrap_or(min_val as i32).max(0) as u32)
-                    .clamp(min_val, max_val);
+                let live = services::live_slider_value(on_change);
+                let raw_val = live.or_else(|| app_vm::get_var(state_key)).unwrap_or(min_val as i32);
+                let val = (raw_val.max(0) as u32).clamp(min_val, max_val);
                 let mut val_s = FmtBuf::<12>::new();
                 let _ = write!(val_s, "{}", val);
                 canvas.text(x + 2, y, label, 1, theme::text_dim());
@@ -1304,6 +1325,7 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
             theme::rgb(8, 40, 72),     // Deep ocean aurora teal
         )
     };
+    // Fast single-pass iOS 26 gradient (60 FPS even while dragging floating Control Center sliders)
     let half = (usable_h / 2).max(1);
     for row in 0..usable_h {
         let col = if row < half {
@@ -1314,19 +1336,6 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
             Canvas::lerp_color(c_mid, c_bot, t)
         };
         canvas.fill_rect(0, row, width, 1, col);
-    }
-
-    // Layered 2D luminous aurora mesh orbs for rich Liquid Glass depth
-    let orb1 = if is_light { theme::rgb(255, 160, 215) } else { theme::rgb(130, 52, 220) };
-    let orb2 = if is_light { theme::rgb(120, 235, 255) } else { theme::rgb(16, 140, 210) };
-    let orb3 = if is_light { theme::rgb(255, 215, 145) } else { theme::rgb(210, 75, 140) };
-    let r1 = (width.min(height) / 2).max(90);
-    for step in (0..6).rev() {
-        let rad = r1 * (step + 2) / 7;
-        let a = if is_light { 16 } else { 22 };
-        canvas.round_rect_alpha(width / 5 - rad, height / 4 - rad, rad * 2, rad * 2, rad, orb1, a);
-        canvas.round_rect_alpha(width * 4 / 5 - rad, height * 2 / 3 - rad, rad * 2, rad * 2, rad, orb2, a);
-        canvas.round_rect_alpha(width / 2 - rad / 2, height * 4 / 5 - rad / 2, rad, rad, rad / 2, orb3, a);
     }
 }
 
@@ -1346,14 +1355,10 @@ fn draw_ios_squircle(
     let base = if pressed { theme::accent() } else { fill };
     // Soft iOS drop shadow underneath squircle
     canvas.round_rect_alpha(x, y + 5, size, size, r, theme::rgb(0, 0, 0), 60);
-    // Glossy vertical gradient inside squircle (brighter top -> richer bottom)
-    let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 55);
-    let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 38);
+    // Glossy vertical gradient inside squircle (smooth sub-pixel AA, no harsh white top bar)
+    let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 48);
+    let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 32);
     canvas.round_rect_gradient(x, y, size, size, r, top_col, bot_col);
-    // Subtle Liquid Glass specular rim along top of squircle
-    if size > r * 2 {
-        canvas.fill_rect_alpha(x + r, y, size - r * 2, 1, theme::rgb(255, 255, 255), 145);
-    }
     let iscale = if size >= 50 { 2 } else { 1 };
     let g = 16 * iscale;
     icons::draw(canvas, cx - g / 2, y + (size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
@@ -1623,6 +1628,45 @@ fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
     }
 }
 
+fn list_row_metrics(vh: i32) -> (i32, i32) {
+    let row_h = if vh < 150 { 26 } else { 34 };
+    (row_h, 6)
+}
+
+fn list_item_count(source: &str) -> usize {
+    match source {
+        "wifi_aps" => {
+            #[cfg(feature = "chip-esp32p4")]
+            { crate::drivers::wifi::aps().1 }
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+            { crate::drivers::wifi_s3::aps().1 }
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+            { 0 }
+        }
+        "ble_devices" => {
+            #[cfg(feature = "chip-esp32p4")]
+            { crate::drivers::ble::devices().1 }
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
+            { crate::drivers::ble_s3::devices().1 }
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
+            { 0 }
+        }
+        "pkg_remote" => pkg::remote_catalog().1,
+        "pkg_installed" => pkg::list().iter().flatten().count(),
+        "fs_files" => crate::kernel::storage::list().iter().flatten().count(),
+        "sd_files" => {
+            if crate::drivers::sdcard::info().mounted {
+                crate::drivers::sdcard::list().1
+            } else {
+                0
+            }
+        }
+        "tasks" => crate::kernel::executor::EXECUTOR.task_info().len(),
+        "services" => crate::kernel::service::list().iter().flatten().count(),
+        _ => 0,
+    }
+}
+
 fn draw_dynamic_list(
     canvas: &mut Canvas,
     rect: (i32, i32, i32, i32),
@@ -1630,10 +1674,12 @@ fn draw_dynamic_list(
     press: Option<(i32, i32)>,
 ) {
     let (vx, vy, vw, vh) = rect;
-    let row_h = if vh < 150 { 26 } else { 34 };
-    let gap = 6;
-    let max_rows = ((vh + gap) / (row_h + gap)).max(1) as usize;
-    let max_ch = ((vw - 110) / 6).max(10) as usize;
+    let (row_h, gap) = list_row_metrics(vh);
+    let total_count = list_item_count(source);
+    let metrics = components::scroll_list_metrics(vh, total_count, row_h, gap);
+    let scroll = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
+    let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
+    let max_ch = ((item_w - 110) / 6).max(10) as usize;
 
     match source {
         "wifi_aps" => {
@@ -1650,16 +1696,19 @@ fn draw_dynamic_list(
                 return;
             }
             #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
-            for (i, ap) in aps[..count.min(max_rows)].iter().enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, ap) in aps[..count].iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut meta = FmtBuf::<24>::new();
                 let _ = write!(meta, "CH{} {}dBm", ap.channel, ap.rssi);
                 let col = if ap.rssi >= -65 { theme::GREEN } else if ap.rssi >= -82 { theme::AMBER } else { theme::text_dim() };
                 components::list_row(canvas, rr, truncate(ap.ssid_str(), max_ch), meta.as_str(), col, components::is_pressed(press, rr, 2));
             }
             #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
-            let _ = (aps, max_rows, max_ch, press);
+            let _ = (aps, max_ch, press);
         }
         "ble_devices" => {
             #[cfg(feature = "chip-esp32p4")]
@@ -1675,9 +1724,12 @@ fn draw_dynamic_list(
                 return;
             }
             #[cfg(feature = "chip-esp32p4")]
-            for (i, d) in devs[..count.min(max_rows)].iter().enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, d) in devs[..count].iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut label = FmtBuf::<32>::new();
                 let nlen = (d.name_len as usize).min(d.name.len());
                 if let Ok(s) = core::str::from_utf8(&d.name[..nlen]) {
@@ -1693,9 +1745,12 @@ fn draw_dynamic_list(
                 components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), theme::BLUE, components::is_pressed(press, rr, 2));
             }
             #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
-            for (i, d) in devs[..count.min(max_rows)].iter().enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, d) in devs[..count].iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut label = FmtBuf::<32>::new();
                 let nm = d.name_str();
                 if !nm.is_empty() {
@@ -1708,7 +1763,7 @@ fn draw_dynamic_list(
                 components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), theme::BLUE, components::is_pressed(press, rr, 2));
             }
             #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
-            let _ = (devs, max_rows, max_ch, press);
+            let _ = (devs, max_ch, press);
         }
         "pkg_remote" => {
             let (remote, count, status) = pkg::remote_catalog();
@@ -1717,15 +1772,17 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, status, 1, theme::text_dim());
                 return;
             }
-            for (i, item) in remote[..count.min(max_rows)].iter().flatten().enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, item) in remote[..count].iter().flatten().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
                 let installed = pkg::is_installed(item.id_str());
                 let p = theme::current();
-                canvas.round_rect_alpha(vx, ry, vw, row_h, 14, p.surface, 225);
+                canvas.round_rect_alpha(vx, ry, item_w, row_h, 14, p.surface, 225);
                 canvas.text(vx + 14, ry + (row_h - 8) / 2, truncate(item.title_str(), max_ch), 1, p.text);
                 let btn_w = 68;
-                let btn_r = (vx + vw - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
+                let btn_r = (vx + item_w - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
                 components::button(
                     canvas,
                     btn_r,
@@ -1733,15 +1790,18 @@ fn draw_dynamic_list(
                     if installed { ButtonStyle::Secondary } else { ButtonStyle::Primary },
                     components::is_pressed(press, btn_r, 3),
                 );
-                let _ = rr;
             }
         }
         "pkg_installed" => {
             let list = pkg::list();
             let mut drawn = 0usize;
-            for entry in list.iter().flatten().take(max_rows) {
-                let ry = vy + (drawn as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for entry in list.iter().flatten() {
+                let ry = vy + (drawn as i32) * metrics.row_step - scroll;
+                drawn += 1;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 components::list_row(
                     canvas,
                     rr,
@@ -1750,7 +1810,6 @@ fn draw_dynamic_list(
                     theme::accent(),
                     components::is_pressed(press, rr, 2),
                 );
-                drawn += 1;
             }
             if drawn == 0 {
                 canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
@@ -1760,9 +1819,13 @@ fn draw_dynamic_list(
         "fs_files" => {
             let files = crate::kernel::storage::list();
             let mut drawn = 0usize;
-            for entry in files.iter().flatten().take(max_rows) {
-                let ry = vy + (drawn as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for entry in files.iter().flatten() {
+                let ry = vy + (drawn as i32) * metrics.row_step - scroll;
+                drawn += 1;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut meta = FmtBuf::<16>::new();
                 let _ = write!(meta, "{} B", entry.size);
                 components::list_row(
@@ -1773,7 +1836,6 @@ fn draw_dynamic_list(
                     theme::AMBER,
                     components::is_pressed(press, rr, 2),
                 );
-                drawn += 1;
             }
             if drawn == 0 {
                 canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
@@ -1793,9 +1855,12 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "SD Card (/sd) is empty", 1, theme::text_dim());
                 return;
             }
-            for (i, entry) in files[..count.min(max_rows)].iter().flatten().enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, entry) in files[..count].iter().flatten().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut meta = FmtBuf::<16>::new();
                 if entry.is_dir {
                     let _ = meta.write_str("<DIR>");
@@ -1821,9 +1886,12 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No scheduled tasks", 1, theme::text_dim());
                 return;
             }
-            for (i, t) in tasks.iter().take(max_rows).enumerate() {
-                let ry = vy + (i as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for (i, t) in tasks.iter().enumerate() {
+                let ry = vy + (i as i32) * metrics.row_step - scroll;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut left = FmtBuf::<32>::new();
                 let _ = write!(left, "#{} {}", t.id, t.name);
                 let mut meta = FmtBuf::<24>::new();
@@ -1846,9 +1914,13 @@ fn draw_dynamic_list(
         "services" => {
             let svcs = crate::kernel::service::list();
             let mut drawn = 0usize;
-            for entry in svcs.iter().flatten().take(max_rows) {
-                let ry = vy + (drawn as i32) * (row_h + gap);
-                let rr = (vx, ry, vw, row_h);
+            for entry in svcs.iter().flatten() {
+                let ry = vy + (drawn as i32) * metrics.row_step - scroll;
+                drawn += 1;
+                if ry < vy || ry + row_h > vy + vh {
+                    continue;
+                }
+                let rr = (vx, ry, item_w, row_h);
                 let mut left = FmtBuf::<32>::new();
                 let _ = write!(left, "{} [{}]", entry.name, entry.kind);
                 let col = match entry.state {
@@ -1865,7 +1937,6 @@ fn draw_dynamic_list(
                     col,
                     components::is_pressed(press, rr, 2),
                 );
-                drawn += 1;
             }
             if drawn == 0 {
                 canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
@@ -1874,19 +1945,27 @@ fn draw_dynamic_list(
         }
         _ => {}
     }
+
+    if metrics.max_scroll > 0 && total_count > 0 {
+        let track_x = vx + vw - 4;
+        canvas.round_rect(track_x, vy, 4, vh, 2, theme::surface_hi());
+        let total_h = (total_count as i32) * metrics.row_step - gap;
+        let thumb_h = (vh * vh / total_h.max(1)).clamp(16, vh);
+        let thumb_y = vy + (vh - thumb_h) * scroll / metrics.max_scroll;
+        canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
+    }
 }
 
 fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, target_key: &str) {
-    let (vx, vy, vw, vh) = rect;
-    let row_h = if vh < 150 { 26 } else { 34 };
-    let gap = 6;
-    if y < vy {
+    let (vx, _, vw, vh) = rect;
+    let (row_h, gap) = list_row_metrics(vh);
+    let total_count = list_item_count(source);
+    let metrics = components::scroll_list_metrics(vh, total_count, row_h, gap);
+    let scroll = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
+    let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
+    let Some(idx) = components::scroll_list_hit(x, y, rect, total_count, row_h, gap, scroll) else {
         return;
-    }
-    let idx = ((y - vy) / (row_h + gap)) as usize;
-    if ((y - vy) % (row_h + gap)) > row_h {
-        return;
-    }
+    };
     match source {
         "wifi_aps" => {
             #[cfg(feature = "chip-esp32p4")]
@@ -1905,7 +1984,7 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
             if idx < count {
                 if let Some(item) = remote[idx] {
                     let id = item.id_str();
-                    if x >= vx + vw - 84 {
+                    if x >= vx + item_w - 84 {
                         if pkg::is_installed(id) {
                             if let Some(msg) = services::sys::open_rn_app(id) {
                                 show_toast(msg);

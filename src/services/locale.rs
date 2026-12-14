@@ -50,7 +50,7 @@ impl OsService for LocaleService {
                 let _ = write!(out, "UTC{:+}", time::tz_offset_hours());
                 true
             }
-            "24h" => {
+            "24h" | "h24" => {
                 let _ = out.write_str(if time::use_24h() { "24H" } else { "12H" });
                 true
             }

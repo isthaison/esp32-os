@@ -159,12 +159,9 @@ pub fn button(
         }
     };
 
-    // WWDC 2025 Capsule geometry (r = h / 2) with subtle top specular sheen
+    // WWDC 2025 Capsule geometry (r = h / 2) with sub-pixel AA corners
     let rad = (h / 2).max(8);
     canvas.round_rect(x, y, w, h, rad, fill);
-    if matches!(style, ButtonStyle::Primary | ButtonStyle::Success | ButtonStyle::Danger) && w > rad * 2 {
-        canvas.fill_rect_alpha(x + rad, y, w - rad * 2, 1, white, 95);
-    }
     let dy = if pressed { 1 } else { 0 };
     let label = truncate(label, ((w - 12) / 6).max(1) as usize);
     canvas.text_center(x + w / 2, y + (h - 8) / 2 + dy, label, 1, fg);

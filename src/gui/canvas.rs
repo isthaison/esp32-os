@@ -227,8 +227,8 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// WWDC 2025 Liquid Glass floating surface: soft elevation shadow +
-    /// translucent tinted body + top glass sheen + full curved specular lensing rim.
+    /// WWDC 2025 Liquid Glass floating surface: soft multi-layer shadow +
+    /// sub-pixel AA translucent body + soft curved glass sheen (zero jagged white border).
     pub fn liquid_glass(
         &mut self,
         x: i32,
@@ -243,45 +243,55 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Soft multi-layer elevation drop shadow
-        self.round_rect_alpha(x, y + 5, w, h, r, Color(0x0000), 34);
-        self.round_rect_alpha(x, y + 2, w, h, r, Color(0x0000), 38);
-        // 2. Alpha-blended translucent glass body
+        // 1. Soft feathered elevation drop shadow (sub-pixel AA)
+        self.round_rect_alpha(x, y + 5, w, h, r, Color(0x0000), 22);
+        self.round_rect_alpha(x, y + 2, w, h, r, Color(0x0000), 28);
+        // 2. Alpha-blended translucent glass body (sub-pixel AA corners)
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Subtle upper-half glass reflection sheen
+        // 3. Gentle upper-half glass reflection sheen (strictly inside AA boundary)
         let sheen_h = (h * 2 / 5).max(2);
         for row in 0..sheen_h {
-            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
-            let a = (32 - (row * 28 / sheen_h)).clamp(4, 32) as u8;
-            self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, Color(0xFFFF), a);
+            let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
+            let base_a = (24 - (row * 22 / sheen_h)).clamp(2, 24) as u8;
+            let inner_w = w - 2 * (dx + 1);
+            if inner_w > 0 {
+                self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), base_a);
+            }
+            let aa = ((edge_a as u32 * base_a as u32) >> 8) as u8;
+            if aa > 0 {
+                self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
+                if w - 1 - dx > dx {
+                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
+                }
+            }
         }
-        // 4. Full curved perimeter specular lensing rim (brighter top, softer sides/bottom)
+        // 4. Ultra-subtle anti-aliased inner glass rim (soft, never harsh or jagged)
         for row in 0..h {
-            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
+            let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
             let rim_a: u8 = if row < r {
-                185
+                70
             } else if row < h / 2 {
-                105
-            } else if row < h - r {
-                65
+                42
             } else {
-                85
+                26
             };
+            let aa = ((edge_a as u32 * rim_a as u32) >> 8) as u8;
             if row == 0 || row == h - 1 {
-                self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, Color(0xFFFF), rim_a);
-            } else if row < r {
-                let next_dx = corner_inset(row + 1, h, r);
-                let span = (dx - next_dx).max(1);
-                self.fill_rect_alpha(x + dx - span + 1, y + row, span, 1, Color(0xFFFF), rim_a);
-                self.fill_rect_alpha(x + w - 1 - dx, y + row, span, 1, Color(0xFFFF), rim_a);
-            } else if row >= h - r {
-                let prev_dx = corner_inset(row - 1, h, r);
-                let span = (dx - prev_dx).max(1);
-                self.fill_rect_alpha(x + dx - span + 1, y + row, span, 1, Color(0xFFFF), rim_a);
-                self.fill_rect_alpha(x + w - 1 - dx, y + row, span, 1, Color(0xFFFF), rim_a);
-            } else {
-                self.fill_rect_alpha(x, y + row, 1, 1, Color(0xFFFF), rim_a);
-                self.fill_rect_alpha(x + w - 1, y + row, 1, 1, Color(0xFFFF), rim_a);
+                let inner_w = w - 2 * (dx + 1);
+                if inner_w > 0 {
+                    self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), rim_a);
+                }
+                if aa > 0 {
+                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
+                    if w - 1 - dx > dx {
+                        self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
+                    }
+                }
+            } else if aa > 0 {
+                self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
+                if w - 1 - dx > dx {
+                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
+                }
             }
         }
     }
@@ -492,6 +502,11 @@ impl<'a> Canvas<'a> {
         } else {
             (min_c, (max_c - min_c + 2).clamp(3, 8))
         }
+    }
+
+    /// Width in pixels of a single character at the given scale.
+    pub fn text_width_char(ch: char, scale: i32) -> i32 {
+        Self::proportional_metrics(ch).1 * scale
     }
 
     /// Width in pixels of `text` at the given scale (proportional SF-style spacing).
@@ -762,6 +777,23 @@ pub fn truncate(text: &str, max_chars: usize) -> &str {
         Some((index, _)) => &text[..index],
         None => text,
     }
+}
+
+/// Shorten `text` so its proportional rendered width fits within `max_px` pixels.
+pub fn truncate_px(text: &str, max_px: i32, scale: i32) -> &str {
+    if max_px <= 0 {
+        return "";
+    }
+    let s = scale.max(1);
+    let mut w = 0i32;
+    for (idx, ch) in text.char_indices() {
+        let cw = Canvas::text_width_char(ch, s);
+        if w + cw > max_px {
+            return &text[..idx];
+        }
+        w += cw;
+    }
+    text
 }
 
 fn corner_inset(row: i32, h: i32, r: i32) -> i32 {

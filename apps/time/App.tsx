@@ -13,7 +13,7 @@ export default function TimeApp() {
     <SafeAreaView title="Clock" subtitle="{tz}" icon="bell">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
-          <Text style={styles.heroSub}>{tz} ({24h})</Text>
+          <Text style={styles.heroSub}>{tz} ({h24})</Text>
           <Text style={styles.heroClock}>{clock}</Text>
         </View>
         <View style={styles.actions}>

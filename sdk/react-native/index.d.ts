@@ -152,14 +152,6 @@ export declare function Screen(props: {
   children?: any;
 }): any;
 
-export declare function Screen(props: {
-  title?: string;
-  subtitle?: string;
-  icon?: IconName;
-  style?: ViewStyle;
-  children?: any;
-}): any;
-
 export declare function View(props: { style?: StyleAttr; children?: any }): any;
 export declare function ScrollView(props: { style?: StyleAttr; children?: any }): any;
 export declare function Text(props: { style?: StyleAttr; children?: any }): any;

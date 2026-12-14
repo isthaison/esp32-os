@@ -63,6 +63,12 @@ impl OsService for DisplayService {
             use crate::gui::theme::{self, AccentPreset, ThemeMode};
             use crate::kernel::config;
 
+            if let Some(pct_str) = cmd.strip_prefix("bright_live:") {
+                if let Ok(pct) = pct_str.parse::<u8>() {
+                    let _ = crate::gui::set_brightness_live(pct);
+                }
+                return None;
+            }
             if let Some(pct_str) = cmd.strip_prefix("bright:") {
                 if let Ok(pct) = pct_str.parse::<u8>() {
                     let _ = crate::gui::set_brightness(pct);

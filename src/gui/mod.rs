@@ -475,6 +475,10 @@ struct GestureTracker {
     last_y: i32,
     triggered: bool,
     dragging_slider: bool,
+    /// Locked Control Center shade slider (`0=none, 1=volume, 2=brightness`).
+    locked_shade_slider: u8,
+    /// Debounce counter so a 1-2 frame GT911 drop never cancels a slider drag.
+    release_ticks: u8,
 }
 
 impl GestureTracker {
@@ -487,6 +491,8 @@ impl GestureTracker {
             last_y: 0,
             triggered: false,
             dragging_slider: false,
+            locked_shade_slider: 0,
+            release_ticks: 0,
         }
     }
 
@@ -500,6 +506,14 @@ impl GestureTracker {
             if !self.active {
                 self.triggered = false;
                 self.dragging_slider = false;
+                self.locked_shade_slider = 0;
+                self.release_ticks = 0;
+                return false;
+            }
+            // While dragging a slider, tolerate up to 3 transient empty polls (~30ms)
+            // so capacitive touch jitter never cancels the drag or triggers Flash NVS mid-swipe.
+            if self.dragging_slider && self.release_ticks < 3 {
+                self.release_ticks += 1;
                 return false;
             }
             if !self.triggered {
@@ -509,6 +523,8 @@ impl GestureTracker {
                     handle_tap(self.start_x, self.start_y, width, height);
                     self.active = false;
                     self.dragging_slider = false;
+                    self.locked_shade_slider = 0;
+                    self.release_ticks = 0;
                     return true;
                 }
             }
@@ -518,8 +534,11 @@ impl GestureTracker {
             self.active = false;
             self.triggered = false;
             self.dragging_slider = false;
+            self.locked_shade_slider = 0;
+            self.release_ticks = 0;
             return false;
         };
+        self.release_ticks = 0;
 
         let raw_x = raw_x.min(width.saturating_sub(1) as u16);
         let raw_y = raw_y.min(height.saturating_sub(1) as u16);
@@ -537,12 +556,31 @@ impl GestureTracker {
             self.active = true;
             self.triggered = false;
             self.dragging_slider = false;
+            self.locked_shade_slider = 0;
             self.start_x = x;
             self.start_y = y;
             self.last_x = x;
             self.last_y = y;
             // Immediately latch onto a slider on touch-down so both taps and
             // drags track the finger from the very first frame.
+            if STATE.with(|s| s.control_shade) {
+                let layout = screens::shade_geometry(width as i32, height as i32);
+                if components::slider_hit(x, y, layout.vol_slider) {
+                    self.locked_shade_slider = 1;
+                    self.dragging_slider = true;
+                    self.triggered = true;
+                    let _ = apply_shade_slider(1, x, layout);
+                    return true;
+                }
+                if components::slider_hit(x, y, layout.bright_slider) {
+                    self.locked_shade_slider = 2;
+                    self.dragging_slider = true;
+                    self.triggered = true;
+                    let _ = apply_shade_slider(2, x, layout);
+                    return true;
+                }
+                return false;
+            }
             let (hit, changed) = try_drag_slider(x, y, x, width as i32, height as i32);
             if hit {
                 self.dragging_slider = true;
@@ -555,14 +593,20 @@ impl GestureTracker {
         let step_dy = y - self.last_y;
         self.last_x = x;
         self.last_y = y;
+        let shade_open = STATE.with(|s| s.control_shade);
 
         if self.triggered {
             if self.dragging_slider {
+                if self.locked_shade_slider != 0 && shade_open {
+                    let layout = screens::shade_geometry(width as i32, height as i32);
+                    return apply_shade_slider(self.locked_shade_slider, x, layout);
+                }
                 let (_hit, changed) =
                     try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
                 return changed;
             }
-            if step_dy != 0 {
+            // Strictly isolate modal Control Center: never scroll background app while shade is open!
+            if !shade_open && step_dy != 0 {
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
                 return true;
             }
@@ -571,25 +615,37 @@ impl GestureTracker {
 
         let dx = x - self.start_x;
         let dy = y - self.start_y;
-        let shade_open = STATE.with(|s| s.control_shade);
 
-        // Slider drag (both inside Control Center shade and Control app).
-        let (slider_hit, slider_changed) =
-            try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
-        if slider_hit {
-            self.dragging_slider = true;
-            self.triggered = true;
-            return slider_changed;
-        }
-
-        // If slide-down Control Center is open, swipe up closes it.
+        // If slide-down Control Center is open, it owns 100% of touch events (zero background conflict).
         if shade_open {
+            let layout = screens::shade_geometry(width as i32, height as i32);
+            if components::slider_hit(self.start_x, self.start_y, layout.vol_slider) {
+                self.locked_shade_slider = 1;
+                self.dragging_slider = true;
+                self.triggered = true;
+                return apply_shade_slider(1, x, layout);
+            }
+            if components::slider_hit(self.start_x, self.start_y, layout.bright_slider) {
+                self.locked_shade_slider = 2;
+                self.dragging_slider = true;
+                self.triggered = true;
+                return apply_shade_slider(2, x, layout);
+            }
             if dy <= -40 && dy.abs() > dx.abs() {
                 STATE.with(|s| s.control_shade = false);
                 self.triggered = true;
                 return true;
             }
             return false;
+        }
+
+        // Slider drag inside active React Native app.
+        let (slider_hit, slider_changed) =
+            try_drag_slider(self.start_x, self.start_y, x, width as i32, height as i32);
+        if slider_hit {
+            self.dragging_slider = true;
+            self.triggered = true;
+            return slider_changed;
         }
 
         let home_bar_zone = self.start_y >= height as i32 - if height < 240 { 34 } else { 64 };
@@ -689,7 +745,7 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
         prev_sample = sample;
 
         let acted = gesture.update(sample, width, height);
-        let next_press = if gesture.active && (!gesture.triggered || gesture.dragging_slider) {
+        let next_press = if gesture.active && !gesture.triggered {
             Some((gesture.last_x, gesture.last_y))
         } else {
             None
@@ -925,8 +981,34 @@ pub fn spawn_counter_app() {
     }
 }
 
-fn try_scroll_list(_start_x: i32, _start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
-    runtime::fabric::scroll_by(delta_y, width, height)
+fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
+    runtime::fabric::scroll_by(start_x, start_y, delta_y, width, height)
+}
+
+fn apply_shade_slider(which: u8, cur_x: i32, layout: screens::ShadeLayout) -> bool {
+    match which {
+        1 => {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
+                if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
+                    let _ = crate::drivers::audio::set_volume(val);
+                    return true;
+                }
+            }
+            let _ = (cur_x, layout);
+            false
+        }
+        2 => {
+            let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
+            let changed = brightness() != val;
+            if changed {
+                set_brightness_live(val);
+            }
+            changed
+        }
+        _ => false,
+    }
 }
 
 fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {

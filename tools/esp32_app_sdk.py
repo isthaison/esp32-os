@@ -643,9 +643,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         pad = st.get("padding", "0")
         bg = st.get("backgroundColor", "")
         rad = st.get("borderRadius", "0")
-        if any((w != "0", pad != "0", bg != "", rad != "0", action != "")):
-            return f"{op}|{gap}|{flex}|{h}|{w}|{pad}|{bg}|{rad}|{action}"
-        return f"{op}|{gap}|{flex}|{h}"
+        fields = [op, gap, flex, h, w, pad, bg, rad, action]
+        while len(fields) > 4 and fields[-1] in ("", "0"):
+            fields.pop()
+        return "|".join(fields)
 
     def emit_text(joined: str, scale: str, st: dict[str, str]) -> str:
         txt = joined.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
@@ -653,9 +654,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         align = st.get("textAlign", "")
         flex = st.get("flex", "0")
         w = st.get("width", "0")
-        if any((col != "", align != "", flex != "0", w != "0")):
-            return f"TEXT|{txt}|{scale}|{col}|{align}|{flex}|{w}"
-        return f"TEXT|{txt}|{scale}"
+        fields = ["TEXT", txt, scale, col, align, flex, w]
+        while len(fields) > 3 and fields[-1] in ("", "0"):
+            fields.pop()
+        return "|".join(fields)
 
     for tok in _iter_jsx_tokens(jsx):
         if tok[0] == "text":
@@ -889,9 +891,9 @@ const styles = StyleSheet.create({
         "L|wifi_aps|msg|1",
         "L|tasks||1",
         "ROW|10|0|44|0|8|card|14|sys:app:wifi",
-        "COL|8|0|28|28|0|#007AFF|7|",
-        "TEXT|W|1|white|center|0|0",
-        "TEXT|Wi-Fi|1|||1|0",
+        "COL|8|0|28|28|0|#007AFF|7",
+        "TEXT|W|1|white|center",
+        "TEXT|Wi-Fi|1|||1",
         "TEXT|{wifi_ssid}|1|muted|right|0|120",
         "G|apps|1",
         "G|recent|1",

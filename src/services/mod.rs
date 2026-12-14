@@ -109,3 +109,30 @@ pub fn draw_view(
         _ => false,
     }
 }
+
+/// Read the live hardware/OS value for a slider bound to `on_change` (e.g. `"display:bright"`, `"beep:vol"`).
+pub fn live_slider_value(on_change: &str) -> Option<i32> {
+    match on_change {
+        "display:bright" => {
+            #[cfg(feature = "has-display")]
+            {
+                Some(crate::gui::brightness() as i32)
+            }
+            #[cfg(not(feature = "has-display"))]
+            {
+                None
+            }
+        }
+        "beep:vol" => {
+            #[cfg(feature = "drv-audio-es8311")]
+            {
+                crate::drivers::audio::info().map(|i| i.volume as i32)
+            }
+            #[cfg(not(feature = "drv-audio-es8311"))]
+            {
+                None
+            }
+        }
+        _ => None,
+    }
+}

@@ -191,7 +191,7 @@ pub const APP_TABLE: [AppDescriptor; 10] = [
         icon: Icon::Tasks,
         color: theme::rgb(48, 176, 199),
         category: AppCategory::Store,
-        is_scrollable: false,
+        is_scrollable: true,
         show_on_home: false,
         parent: Screen::Apps,
         draw: app_host::draw,

@@ -6,9 +6,17 @@
 //! [`crate::kernel::app_vm`] + [`super::super::providers`].
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::kernel::app_vm::{self, VmEffect};
 use crate::kernel::pkg;
+
+static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
+
+/// Reset vertical scroll offset when launching a new app.
+pub fn reset_scroll() {
+    APP_SCROLL.store(0, Ordering::Relaxed);
+}
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
 use super::super::canvas::{Canvas, FmtBuf};
@@ -389,6 +397,87 @@ fn viewport_bounds(width: i32, height: i32) -> (i32, i32, i32, i32) {
     (MARGIN, top, (width - 2 * MARGIN).max(120), h)
 }
 
+fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32 {
+    let mut max_bottom = vp.1;
+    for i in 0..tree.layout.count {
+        let (_, y, _, h) = tree.layout.nodes[i].rect;
+        if y + h > max_bottom {
+            max_bottom = y + h;
+        }
+    }
+    (max_bottom - (vp.1 + vp.3)).max(0)
+}
+
+/// Scroll the active `.eapp` vertically by `delta_y` pixels. Returns `true` if scrolled.
+pub fn scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
+    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
+        return false;
+    };
+    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+        .unwrap_or("App");
+    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
+    let vp = viewport_bounds(width, height);
+    let mut tree = build_tree(script, fallback_title, height);
+    tree.layout.compute(tree.root, vp);
+    let max_s = content_max_scroll(&tree, vp);
+    if max_s == 0 {
+        return false;
+    }
+    let cur = APP_SCROLL.load(Ordering::Relaxed);
+    let next = (cur - delta_y).clamp(0, max_s);
+    APP_SCROLL.store(next, Ordering::Relaxed);
+    next != cur
+}
+
+/// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
+pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
+    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
+        return (false, false);
+    };
+    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+        .unwrap_or("App");
+    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
+    app_vm::ensure_initialized(fallback_title, script);
+
+    let vp = viewport_bounds(width, height);
+    let mut tree = build_tree(script, fallback_title, height);
+    tree.layout.compute(tree.root, vp);
+    let max_s = content_max_scroll(&tree, vp);
+    let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
+
+    for i in 0..tree.layout.count {
+        if let NodeKind::Slider {
+            state_key,
+            min_val,
+            max_val,
+            on_change,
+            ..
+        } = tree.kinds[i]
+        {
+            let r = tree.layout.nodes[i].rect;
+            let track_rect = (r.0, r.1 - scroll + 14, r.2, (r.3 - 14).max(18));
+            if components::slider_hit(start_x, start_y, track_rect) {
+                let val = components::slider_value(cur_x, track_rect, min_val, max_val);
+                let prev = app_vm::get_var(state_key).unwrap_or(-1);
+                if prev != val as i32 {
+                    app_vm::set_var(state_key, val as i32);
+                    if !on_change.is_empty() {
+                        let mut cmd = FmtBuf::<48>::new();
+                        let _ = write!(cmd, "{}:{}", on_change, val);
+                        let _ = providers::dispatch_action(cmd.as_str());
+                    }
+                    mark_dirty();
+                    return (true, true);
+                }
+                return (true, false);
+            }
+        }
+    }
+    (false, false)
+}
+
 /// Render the active `.eapp` using the Mini-Yoga Flexbox + Mini-Fabric pipeline.
 pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
@@ -410,13 +499,17 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
     app_vm::ensure_initialized(fallback_title, script);
 
+    let vp = viewport_bounds(width, height);
     let mut tree = build_tree(script, fallback_title, height);
-    tree.layout.compute(tree.root, viewport_bounds(width, height));
+    tree.layout.compute(tree.root, vp);
+    let max_s = content_max_scroll(&tree, vp);
+    let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
     for i in 0..tree.layout.count {
-        let rect = tree.layout.nodes[i].rect;
+        let raw_rect = tree.layout.nodes[i].rect;
+        let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
         let (x, y, w, h) = rect;
-        if w <= 0 || h <= 0 {
+        if w <= 0 || h <= 0 || y + h < vp.1 || y > vp.1 + vp.3 {
             continue;
         }
         match tree.kinds[i] {
@@ -558,11 +651,15 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
     let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
     app_vm::ensure_initialized(fallback_title, script);
 
+    let vp = viewport_bounds(width, height);
     let mut tree = build_tree(script, fallback_title, height);
-    tree.layout.compute(tree.root, viewport_bounds(width, height));
+    tree.layout.compute(tree.root, vp);
+    let max_s = content_max_scroll(&tree, vp);
+    let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
     for i in 0..tree.layout.count {
-        let rect = tree.layout.nodes[i].rect;
+        let raw_rect = tree.layout.nodes[i].rect;
+        let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
         if !components::hit_rect(x, y, rect, 4) {
             continue;
         }

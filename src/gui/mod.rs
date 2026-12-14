@@ -369,6 +369,9 @@ pub fn set_screen(screen: Screen) {
         if screen == Screen::Switcher {
             state.switcher_scroll = 0;
         }
+        if screen == Screen::AppHost {
+            runtime::fabric::reset_scroll();
+        }
         state.dirty = true;
     });
 }
@@ -1288,6 +1291,7 @@ fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height:
             });
             true
         }
+        Screen::AppHost => runtime::fabric::scroll_by(delta_y, width, height),
         _ => false,
     }
 }
@@ -1340,6 +1344,10 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
             }
             return (true, changed);
         }
+    }
+
+    if STATE.with(|s| s.screen == Screen::AppHost) {
+        return runtime::fabric::try_drag_slider(start_x, start_y, cur_x, width, height);
     }
     (false, false)
 }

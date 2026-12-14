@@ -200,6 +200,26 @@
       "color": "0x0C3F",
       "description": "React Native EspPkg App Store & Flash /apps manager",
       "entry": "store/app.eapp"
+    },
+    {
+      "id": "launcher",
+      "title": "Launcher",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x0C3F",
+      "description": "React Native SpringBoard Home Launcher with AppGrid & Dock",
+      "entry": "launcher/app.eapp"
+    },
+    {
+      "id": "switcher",
+      "title": "Switcher",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x0C3F",
+      "description": "React Native recent apps Switcher & task manager",
+      "entry": "switcher/app.eapp"
     }
   ]
 }

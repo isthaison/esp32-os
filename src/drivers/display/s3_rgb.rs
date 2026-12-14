@@ -1,12 +1,10 @@
 //! 16-bit RGB565 parallel LCD (`LCD_CAM` DPI) driver for ESP32-S3 boards.
 
-use esp_hal::dma::{
-    BurstConfig, DmaDescriptor, DmaTxBuffer, ExternalBurstConfig, Preparation,
-};
+use esp_hal::dma::{BurstConfig, DmaDescriptor, DmaTxBuffer, ExternalBurstConfig, Preparation};
 use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
+use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, DpiTransfer, Format, FrameTiming};
 use esp_hal::lcd_cam::lcd::{ClockMode, Phase, Polarity};
-use esp_hal::lcd_cam::LcdCam;
 use esp_hal::peripherals::{DMA_CH0, LCD_CAM, PSRAM};
 use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
 use esp_hal::time::Rate;
@@ -19,7 +17,8 @@ pub const BYTES_PER_PIXEL: usize = 2;
 
 /// Number of DMA descriptors needed for an 800x480 RGB565 frame (768 KiB / 4092 B = 188).
 const DMA_DESC_COUNT: usize = 200;
-static mut DMA_DESCRIPTORS: [DmaDescriptor; DMA_DESC_COUNT] = [DmaDescriptor::EMPTY; DMA_DESC_COUNT];
+static mut DMA_DESCRIPTORS: [DmaDescriptor; DMA_DESC_COUNT] =
+    [DmaDescriptor::EMPTY; DMA_DESC_COUNT];
 
 const DMA_CHUNK_SIZE: usize = 4032;
 
@@ -102,7 +101,11 @@ impl S3RgbDisplay {
         back_fb.fill(0);
         writeback_dcache(raw as u32, (fb_bytes * 2) as u32);
         crate::kernel::heap::register_psram(raw as usize, size, fb_bytes * 2);
-        kprintln!("psram: {} KiB mapped at {:#010x}", size / 1024, raw as usize);
+        kprintln!(
+            "psram: {} KiB mapped at {:#010x}",
+            size / 1024,
+            raw as usize
+        );
 
         let lcd_cam = LcdCam::new(lcd_cam);
         let config = dpi::Config::default()

@@ -14,6 +14,7 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 8,
     display: None,
+    spi_display: None,
     rgb_display: None,
     touch: None,
     notes: "N16R8 module; BOOT button on GPIO0, RGB LED on GPIO48",

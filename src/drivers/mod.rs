@@ -27,55 +27,57 @@ pub use bus::i2c_bus;
 #[cfg(feature = "chip-esp32p4")]
 pub use bus::sdio_host;
 
-#[cfg(feature = "drv-audio-es8311")]
-pub use audio::es8311 as audio_codec;
 #[cfg(feature = "drv-audio-es7210")]
 pub use audio::es7210;
+#[cfg(feature = "drv-audio-es8311")]
+pub use audio::es8311 as audio_codec;
 
+#[cfg(feature = "drv-gc9503")]
+pub use display::gc9503;
 #[cfg(feature = "chip-esp32p4")]
 pub use display::p4_dsi as display_p4;
 #[cfg(feature = "drv-s3-rgb")]
 pub use display::s3_rgb as display_s3_rgb;
 #[cfg(feature = "drv-st7789-i80")]
 pub use display::st7789_i80 as display_st7789_i80;
-#[cfg(feature = "drv-gc9503")]
-pub use display::gc9503;
+#[cfg(feature = "drv-st7789-spi")]
+pub use display::st7789_spi as display_st7789_spi;
 
-#[cfg(feature = "drv-touch-goodix")]
-pub use touch::gt911 as touch_gt911;
 #[cfg(feature = "drv-touch-cst816")]
 pub use touch::cst816 as touch_cst816;
 #[cfg(feature = "drv-touch-ft5x06")]
 pub use touch::ft5x06 as touch_ft5x06;
+#[cfg(feature = "drv-touch-goodix")]
+pub use touch::gt911 as touch_gt911;
 
-pub use camera::sc2336 as camera_sc2336;
 #[cfg(feature = "drv-camera-p4")]
 pub use camera::csi as cam_csi;
+pub use camera::sc2336 as camera_sc2336;
 
 #[cfg(feature = "chip-esp32p4")]
 pub use wireless::ble_c6 as ble;
-#[cfg(feature = "chip-esp32p4")]
-pub use wireless::c6_link;
-#[cfg(feature = "chip-esp32p4")]
-pub use wireless::wifi_c6 as wifi;
-#[cfg(feature = "drv-net-c6")]
-pub use wireless::net_c6;
 #[cfg(feature = "drv-ble-s3")]
 pub use wireless::ble_s3;
+#[cfg(feature = "chip-esp32p4")]
+pub use wireless::c6_link;
+#[cfg(feature = "drv-net-c6")]
+pub use wireless::net_c6;
 #[cfg(feature = "drv-wifi-s3")]
 pub use wireless::net_s3;
+#[cfg(feature = "chip-esp32p4")]
+pub use wireless::wifi_c6 as wifi;
 #[cfg(feature = "drv-wifi-s3")]
 pub use wireless::wifi_s3;
 
+#[cfg(feature = "drv-aw9523")]
+pub use io::aw9523;
 pub use io::button;
+#[cfg(feature = "drv-ch422g")]
+pub use io::ch422g;
 pub use io::console;
 pub use io::led;
 pub use io::power;
 pub use io::rtc_pcf85063;
-#[cfg(feature = "drv-aw9523")]
-pub use io::aw9523;
-#[cfg(feature = "drv-ch422g")]
-pub use io::ch422g;
 #[cfg(feature = "drv-tca9554")]
 pub use io::tca9554;
 #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]

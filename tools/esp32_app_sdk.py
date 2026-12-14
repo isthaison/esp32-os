@@ -31,11 +31,11 @@ MAX_TITLE_LEN = 24
 MAX_CODE_SIZE = 2048
 VALID_OPCODES = {
     "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
-    "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON",
+    "V", "VIEW", "G", "P", "BAR", "T", "TOG", "B", "ON",
     "COL", "ROW", "END", "SPACER", "STATE", "SLD", "INP", "ICON",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:", "sys:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -350,6 +350,7 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
         "NativeModules.Sys.openSettings()": "sys:settings",
         "NativeModules.Sys.spawnCounter()": "sys:spawn",
+        "NativeModules.Sys.clearRecent()": "sys:clear_recent",
     }
     if s in rn_map:
         return rn_map[s]
@@ -642,6 +643,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 text_buf.clear()
         elif tag == "NativeView":
             out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', st.get('flex', '1'))}")
+        elif tag == "AppGrid":
+            out_lines.append(f"G|apps|{p.get('flex', st.get('flex', '1'))}")
+        elif tag == "RecentList":
+            out_lines.append(f"G|recent|{p.get('flex', st.get('flex', '1'))}")
         elif tag == "Switch":
             out_lines.append(f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}")
         elif tag in ("Progress", "ProgressBar"):

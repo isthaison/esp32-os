@@ -48,6 +48,7 @@ drv-tca9554 = []
 drv-aw9523 = []
 drv-s3-rgb = []
 drv-st7789-i80 = []
+drv-st7789-spi = []
 drv-gc9503 = ["drv-tca9554"]
 drv-touch-goodix = []
 drv-touch-ft5x06 = []
@@ -167,6 +168,17 @@ board-crowpanel-s3-7 = [
     "has-display",
     "drv-s3-rgb",
     "drv-touch-goodix",
+    "drv-wifi-s3",
+    "drv-ble-s3",
+]
+
+board-esp32-s3-box-3 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-st7789-spi",
+    "drv-touch-goodix",
+    "drv-audio-es8311",
+    "drv-audio-es7210",
     "drv-wifi-s3",
     "drv-ble-s3",
 ]

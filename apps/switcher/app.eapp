@@ -1,0 +1,8 @@
+ICON|dashboard
+H|App Switcher|EspApp
+STAT|Recent Apps|{recent_count}|Heap|{heap_pct}
+G|recent|1
+ROW|8|0|36
+BTN|Home|sys:app:launcher|primary|1
+BTN|Clear All|sys:clear_recent|danger|1
+END

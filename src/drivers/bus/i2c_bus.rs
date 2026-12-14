@@ -10,7 +10,12 @@ use crate::kernel::sync::Mutex;
 static I2C0_BUS: Mutex<Option<I2c<'static, esp_hal::Blocking>>> = Mutex::new(None);
 
 /// Initialise the shared I2C0 master bus once.
-pub fn init(peripheral: I2C0<'static>, sda: u8, scl: u8, freq_khz: u32) -> Result<(), &'static str> {
+pub fn init(
+    peripheral: I2C0<'static>,
+    sda: u8,
+    scl: u8,
+    freq_khz: u32,
+) -> Result<(), &'static str> {
     let i2c = I2c::new(
         peripheral,
         Config::default().with_frequency(Rate::from_khz(freq_khz)),

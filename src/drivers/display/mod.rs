@@ -9,6 +9,9 @@ pub mod s3_rgb;
 #[cfg(feature = "drv-st7789-i80")]
 pub mod st7789_i80;
 
+#[cfg(feature = "drv-st7789-spi")]
+pub mod st7789_spi;
+
 #[cfg(feature = "drv-gc9503")]
 pub mod gc9503;
 

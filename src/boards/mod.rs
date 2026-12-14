@@ -71,6 +71,11 @@ mod crowpanel_s3_7;
 #[cfg(feature = "board-crowpanel-s3-7")]
 pub use crowpanel_s3_7::{BOARD, bring_up_board};
 
+#[cfg(feature = "board-esp32-s3-box-3")]
+mod esp32_s3_box_3;
+#[cfg(feature = "board-esp32-s3-box-3")]
+pub use esp32_s3_box_3::{BOARD, bring_up_board};
+
 /// Which serial peripheral carries the console.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
@@ -165,6 +170,45 @@ pub struct RgbDisplayProfile {
     pub backlight: Option<u8>,
 }
 
+/// Controller used by a SPI LCD panel profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SpiPanelKind {
+    /// Sitronix ST7789 (2.4" 320x240 modules).
+    St7789,
+    /// Ilitek ILI9342C (ESP32-S3-BOX-3 default 2.4" 320x240 panel).
+    Ili9342,
+}
+
+/// SPI-attached RGB565 LCD panel (ST7789 / ILI9342C).
+///
+/// The panel data path is a plain 4-wire SPI link (SCLK/MOSI/CS/DC); the
+/// backlight is driven with LEDC PWM on `backlight`.
+#[derive(Clone, Copy)]
+pub struct SpiDisplayProfile {
+    /// Active width in pixels (landscape orientation).
+    pub width: u16,
+    /// Active height in pixels (landscape orientation).
+    pub height: u16,
+    /// Controller family and its init sequence.
+    pub panel: SpiPanelKind,
+    /// SPI clock GPIO.
+    pub sclk: u8,
+    /// SPI MOSI GPIO.
+    pub mosi: u8,
+    /// Chip-select GPIO (driven manually, active low).
+    pub cs: u8,
+    /// Data/command select GPIO (low = command).
+    pub dc: u8,
+    /// Panel reset GPIO (active low).
+    pub reset: u8,
+    /// Set when the panel reset line is active-high (ESP32-S3-BOX-3).
+    pub reset_active_high: bool,
+    /// Backlight PWM GPIO (active high).
+    pub backlight: u8,
+    /// SPI bus clock in MHz.
+    pub spi_mhz: u32,
+}
+
 /// Capacitive touch controller connected over I2C.
 #[derive(Clone, Copy)]
 pub struct TouchProfile {
@@ -245,6 +289,8 @@ pub struct Board {
     #[cfg(feature = "chip-esp32s3")]
     /// Parallel 16-bit RGB565 panel (`LCD_CAM`), if the board has one.
     pub rgb_display: Option<RgbDisplayProfile>,
+    /// SPI RGB565 panel (ST7789 / ILI9342C), if the board has one.
+    pub spi_display: Option<SpiDisplayProfile>,
     /// Touch controller, if the board has one.
     pub touch: Option<TouchProfile>,
     #[cfg(feature = "drv-audio-es8311")]

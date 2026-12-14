@@ -19,7 +19,8 @@ param(
         "p4-function-ev",
         "waveshare-p4-7b",
         "guition-jc1060p470",
-        "sunton-s3-8048s043"
+        "sunton-s3-8048s043",
+        "s3-box-3"
     )]
     [string]$Board = "s3-lcd-ev-v1-5",
     [string]$PartitionTable = "",
@@ -56,6 +57,9 @@ $boardConfig = switch ($Board) {
     }
     "sunton-s3-8048s043" {
         @{ Chip = "esp32s3"; Target = "xtensa-esp32s3-none-elf"; Feature = "board-sunton-s3-8048s043" }
+    }
+    "s3-box-3" {
+        @{ Chip = "esp32s3"; Target = "xtensa-esp32s3-none-elf"; Feature = "board-esp32-s3-box-3" }
     }
 }
 

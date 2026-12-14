@@ -40,6 +40,7 @@ pub const BOARD: Board = Board {
         vbp: 23,
         vfp: 12,
     }),
+    spi_display: None,
     touch: Some(TouchProfile {
         sda: 7,
         scl: 8,

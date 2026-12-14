@@ -174,7 +174,9 @@ pub fn handle_command(line: &str) -> String {
         "KEY_BS" => {
             #[cfg(feature = "has-display")]
             {
-                let ok = crate::gui::handle_external_key(crate::gui::components::KeyboardEvent::Backspace);
+                let ok = crate::gui::handle_external_key(
+                    crate::gui::components::KeyboardEvent::Backspace,
+                );
                 alloc::format!("{{\"ok\":{}}}", ok)
             }
             #[cfg(not(feature = "has-display"))]
@@ -183,7 +185,8 @@ pub fn handle_command(line: &str) -> String {
         "KEY_ENTER" => {
             #[cfg(feature = "has-display")]
             {
-                let ok = crate::gui::handle_external_key(crate::gui::components::KeyboardEvent::Submit);
+                let ok =
+                    crate::gui::handle_external_key(crate::gui::components::KeyboardEvent::Submit);
                 alloc::format!("{{\"ok\":{}}}", ok)
             }
             #[cfg(not(feature = "has-display"))]

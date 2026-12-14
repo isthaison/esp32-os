@@ -1,0 +1,10 @@
+{
+  "id": "switcher",
+  "title": "Switcher",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "system",
+  "color": "0x0C3F",
+  "description": "React Native recent apps Switcher & task manager",
+  "entry": "app.eapp"
+}

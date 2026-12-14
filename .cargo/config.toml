@@ -38,6 +38,7 @@ build-jc1060p470 = "build --target riscv32imafc-unknown-none-elf --no-default-fe
 build-s3-8048s043 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-sunton-s3-8048s043"
 build-s3-lcd-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-7"
 build-crowpanel-s3-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-crowpanel-s3-7"
+build-s3-box-3 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-esp32-s3-box-3"
 # Build, flash and monitor.
 flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
 flash-s3-lcd-4-3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-4-3"
@@ -50,6 +51,7 @@ flash-jc1060p470 = "run --target riscv32imafc-unknown-none-elf --no-default-feat
 flash-s3-8048s043 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-sunton-s3-8048s043"
 flash-s3-lcd-7 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-7"
 flash-crowpanel-s3-7 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-crowpanel-s3-7"
+flash-s3-box-3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-esp32-s3-box-3"
 
 [env]
 ESP_LOG = "info"

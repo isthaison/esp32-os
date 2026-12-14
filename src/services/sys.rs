@@ -53,6 +53,11 @@ impl OsService for SysService {
                 let _ = write!(out, "{}%", pct);
                 true
             }
+            "recent_count" => {
+                let (_, n) = pkg::recent_list();
+                let _ = write!(out, "{}", n);
+                true
+            }
             _ => false,
         }
     }
@@ -69,6 +74,10 @@ impl OsService for SysService {
                 #[cfg(feature = "has-display")]
                 crate::gui::spawn_counter_app();
                 None
+            }
+            "clear_recent" => {
+                pkg::recent_clear();
+                Some("Cleared recent apps")
             }
             _ => None,
         }

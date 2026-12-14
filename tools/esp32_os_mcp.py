@@ -65,6 +65,7 @@ BOARD_PROFILES: Dict[str, Dict[str, Any]] = {
     "s3-8048s043": {"alias": "build-s3-8048s043", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
     "s3-lcd-7": {"alias": "build-s3-lcd-7", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
     "crowpanel-s3-7": {"alias": "build-crowpanel-s3-7", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "s3-box-3": {"alias": "build-s3-box-3", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
 }
 
 DEFAULT_MCP_HOST = "127.0.0.1"

@@ -22,6 +22,7 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 8,
     display: None,
+    spi_display: None,
     rgb_display: None,
     touch: Some(TouchProfile {
         sda: 18,
@@ -94,10 +95,9 @@ pub fn bring_up_board(flush_console: fn()) {
 
     #[cfg(feature = "drv-battery-adc")]
     {
-        let st = drivers::power::init_t_display_battery(
-            unsafe { ADC1::steal() },
-            unsafe { GPIO4::steal() },
-        );
+        let st = drivers::power::init_t_display_battery(unsafe { ADC1::steal() }, unsafe {
+            GPIO4::steal()
+        });
         kprintln!(
             "power: battery {}% ({}.{:02}V, {})",
             st.battery_pct,
@@ -131,7 +131,8 @@ pub fn bring_up_board(flush_console: fn()) {
                 }
                 if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && cfg.wifi_ssid_len > 0 {
                     kprintln!("wifi: auto-connecting to '{}'...", cfg.ssid_str());
-                    let _ = drivers::wifi_s3::request_connect_no_save(cfg.ssid_str(), cfg.pass_str());
+                    let _ =
+                        drivers::wifi_s3::request_connect_no_save(cfg.ssid_str(), cfg.pass_str());
                 }
             }
             Err(reason) => kprintln!("wifi: unavailable ({})", reason),

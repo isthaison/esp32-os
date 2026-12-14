@@ -341,8 +341,8 @@ static STATE: Mutex<BleState> = Mutex::new(BleState::new());
 
 /// Initialise the ESP32-S3 BLE controller (requires `esp_rtos` already started).
 pub fn init(bt: BT<'static>) -> Result<(), &'static str> {
-    let connector = BleConnector::new(bt, Config::default())
-        .map_err(|_| "esp-radio BLE init failed")?;
+    let connector =
+        BleConnector::new(bt, Config::default()).map_err(|_| "esp-radio BLE init failed")?;
 
     STATE.with(|s| {
         s.ready = true;
@@ -491,10 +491,7 @@ async fn send_hci_cmd(
     for _ in 0..80 {
         while let len @ 1.. = connector.next(out_buf).unwrap_or(0) {
             process_async_event(&out_buf[..len]);
-            if len >= 7
-                && out_buf[0] == HCI_PKT_EVT
-                && out_buf[1] == EVT_CMD_COMPLETE
-            {
+            if len >= 7 && out_buf[0] == HCI_PKT_EVT && out_buf[1] == EVT_CMD_COMPLETE {
                 let resp_op = u16::from_le_bytes([out_buf[4], out_buf[5]]);
                 if resp_op == opcode {
                     if out_buf[6] != 0 {
@@ -525,7 +522,9 @@ async fn send_hci_cmd_status(
     pkt[2] = op[1];
     pkt[3] = params.len() as u8;
     pkt[4..4 + params.len()].copy_from_slice(params);
-    connector.write(&pkt[..4 + params.len()]).map_err(|_| 0xFF)?;
+    connector
+        .write(&pkt[..4 + params.len()])
+        .map_err(|_| 0xFF)?;
 
     for _ in 0..100 {
         while let len @ 1.. = connector.next(out_buf).unwrap_or(0) {
@@ -595,19 +594,18 @@ async fn connect_device(
                         ) {
                             let handle_bytes = handle.to_le_bytes();
                             let params = [handle_bytes[0], handle_bytes[1], 0x13];
-                            let _ = send_hci_cmd_status(
-                                connector,
-                                OPCODE_DISCONNECT,
-                                &params,
-                                out_buf,
-                            )
-                            .await;
+                            let _ =
+                                send_hci_cmd_status(connector, OPCODE_DISCONNECT, &params, out_buf)
+                                    .await;
                         }
                     } else {
-                        let _ = set_connection_if_connecting(addr, BleConnectionState::Failed {
+                        let _ = set_connection_if_connecting(
                             addr,
-                            status: out_buf[4],
-                        });
+                            BleConnectionState::Failed {
+                                addr,
+                                status: out_buf[4],
+                            },
+                        );
                     }
                     return;
                 }
@@ -618,17 +616,10 @@ async fn connect_device(
     }
 
     let _ = send_hci_cmd(connector, OPCODE_LE_CREATE_CONN_CANCEL, &[], out_buf).await;
-    let _ = set_connection_if_connecting(
-        addr,
-        BleConnectionState::Failed { addr, status: 0xFF },
-    );
+    let _ = set_connection_if_connecting(addr, BleConnectionState::Failed { addr, status: 0xFF });
 }
 
-async fn disconnect_device(
-    connector: &mut BleConnector<'_>,
-    handle: u16,
-    out_buf: &mut [u8],
-) {
+async fn disconnect_device(connector: &mut BleConnector<'_>, handle: u16, out_buf: &mut [u8]) {
     let addr = STATE.with(|s| match s.connection {
         BleConnectionState::Disconnecting {
             addr,
@@ -642,9 +633,7 @@ async fn disconnect_device(
 
     let handle_bytes = handle.to_le_bytes();
     let params = [handle_bytes[0], handle_bytes[1], 0x13];
-    if let Err(status) =
-        send_hci_cmd_status(connector, OPCODE_DISCONNECT, &params, out_buf).await
-    {
+    if let Err(status) = send_hci_cmd_status(connector, OPCODE_DISCONNECT, &params, out_buf).await {
         set_connection_state(BleConnectionState::Connected { addr, handle });
         crate::kprintln!("ble: disconnect rejected (status {:#04x})", status);
     }
@@ -666,11 +655,7 @@ fn command_status(event: &[u8], opcode: u16) -> Option<Result<(), u8>> {
         return None;
     }
 
-    Some(if event[3] == 0 {
-        Ok(())
-    } else {
-        Err(event[3])
-    })
+    Some(if event[3] == 0 { Ok(()) } else { Err(event[3]) })
 }
 
 fn is_connecting(addr: [u8; 6]) -> bool {
@@ -680,8 +665,8 @@ fn is_connecting(addr: [u8; 6]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        att_payload, command_status, extract_adv_label, extract_manufacturer_id, hid_key_ascii,
-        upsert_device, BleDeviceEntry, MAX_BLE_DEVICES,
+        BleDeviceEntry, MAX_BLE_DEVICES, att_payload, command_status, extract_adv_label,
+        extract_manufacturer_id, hid_key_ascii, upsert_device,
     };
 
     #[test]
@@ -707,16 +692,16 @@ mod tests {
 
     #[test]
     fn att_payload_checks_hci_acl_handle_and_l2cap_cid() {
-        let packet = [0x02, 0x34, 0x12, 0x07, 0x00, 0x03, 0x00, 0x04, 0x00, 0x1B, 0x34, 0x12];
+        let packet = [
+            0x02, 0x34, 0x12, 0x07, 0x00, 0x03, 0x00, 0x04, 0x00, 0x1B, 0x34, 0x12,
+        ];
         assert_eq!(att_payload(&packet, 0x0234), Some(&packet[9..]));
         assert_eq!(att_payload(&packet, 0x0001), None);
     }
 
     #[test]
     fn complete_advertised_name_wins_over_short_name() {
-        let advertisement = [
-            4, 0x08, b'K', b'B', b'D', 5, 0x09, b'K', b'e', b'y', b's',
-        ];
+        let advertisement = [4, 0x08, b'K', b'B', b'D', 5, 0x09, b'K', b'e', b'y', b's'];
         let (name, len, real, complete) = extract_adv_label(&advertisement, [0; 6]);
         assert_eq!(&name[..len as usize], b"Keys");
         assert!(real);
@@ -1253,9 +1238,7 @@ async fn discover_gatt_database(
                 .map(|candidate| candidate.declaration)
                 .min()
                 .unwrap_or(service.end_handle.saturating_add(1));
-            let descriptor_end = next_declaration
-                .saturating_sub(1)
-                .min(service.end_handle);
+            let descriptor_end = next_declaration.saturating_sub(1).min(service.end_handle);
             if !append_gatt_descriptors(
                 connector,
                 connection_handle,
@@ -1541,9 +1524,7 @@ async fn configure_hid_keyboard(
     {
         if let Some(protocol) = characteristics[..count]
             .iter()
-            .find(|characteristic| {
-                characteristic.uuid.short() == Some(HID_PROTOCOL_MODE_UUID)
-            })
+            .find(|characteristic| characteristic.uuid.short() == Some(HID_PROTOCOL_MODE_UUID))
             .copied()
         {
             if protocol.properties & 0x08 != 0 {
@@ -1722,27 +1703,15 @@ async fn ble_task(mut connector: BleConnector<'static>) {
             s.adv_dirty = false;
             let connect = s.connect_requested.take();
             let disconnect = s.disconnect_requested.take();
-            (
-                sc,
-                ad,
-                s.discoverable && s.enabled,
-                connect,
-                disconnect,
-            )
+            (sc, ad, s.discoverable && s.enabled, connect, disconnect)
         });
 
         if let Some((addr, addr_type)) = connect_req {
             keyboard.reset();
             connect_device(&mut connector, addr, addr_type, &mut buf).await;
             if let BleConnectionState::Connected { addr, handle } = connection_state() {
-                if read_connected_device_name(
-                    &mut connector,
-                    addr,
-                    handle,
-                    &mut keyboard,
-                    &mut buf,
-                )
-                .await
+                if read_connected_device_name(&mut connector, addr, handle, &mut keyboard, &mut buf)
+                    .await
                 {
                     crate::kprintln!("ble: read connected device name from GAP");
                 }
@@ -1751,14 +1720,7 @@ async fn ble_task(mut connector: BleConnector<'static>) {
                 } else {
                     crate::kprintln!("ble: connected device has no supported HID keyboard input");
                 }
-                discover_gatt_database(
-                    &mut connector,
-                    addr,
-                    handle,
-                    &mut keyboard,
-                    &mut buf,
-                )
-                .await;
+                discover_gatt_database(&mut connector, addr, handle, &mut keyboard, &mut buf).await;
             }
         }
         if let Some(handle) = disconnect_req {
@@ -1792,8 +1754,10 @@ async fn ble_task(mut connector: BleConnector<'static>) {
                 adv_data[4] = (1 + name.len()) as u8;
                 adv_data[5] = 0x09;
                 adv_data[6..6 + name.len()].copy_from_slice(name);
-                let _ = send_hci_cmd(&mut connector, OPCODE_LE_SET_ADV_DATA, &adv_data, &mut buf).await;
-                let _ = send_hci_cmd(&mut connector, OPCODE_LE_SET_ADV_ENABLE, &[0x01], &mut buf).await;
+                let _ =
+                    send_hci_cmd(&mut connector, OPCODE_LE_SET_ADV_DATA, &adv_data, &mut buf).await;
+                let _ =
+                    send_hci_cmd(&mut connector, OPCODE_LE_SET_ADV_ENABLE, &[0x01], &mut buf).await;
             }
         }
 
@@ -2025,9 +1989,7 @@ fn same_ble_device(device: &BleDeviceEntry, addr: [u8; 6], addr_type: u8) -> boo
         return false;
     }
     device.addr_type == addr_type
-        || (device.addr_type <= 3
-            && addr_type <= 3
-            && (device.addr_type & 1) == (addr_type & 1))
+        || (device.addr_type <= 3 && addr_type <= 3 && (device.addr_type & 1) == (addr_type & 1))
 }
 
 fn copy_name(s: &[u8]) -> ([u8; 24], u8) {

@@ -32,7 +32,15 @@ const INT_CD: u32 = 1 << 2; // CMD_DONE
 const INT_DTO_DONE: u32 = 1 << 3; // DATA_OVER
 const INT_TXDR: u32 = 1 << 4;
 const INT_RXDR: u32 = 1 << 5;
-const INT_ERR_MASK: u32 = (1 << 1) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 15);
+const INT_ERR_MASK: u32 = (1 << 1)
+    | (1 << 6)
+    | (1 << 7)
+    | (1 << 8)
+    | (1 << 9)
+    | (1 << 11)
+    | (1 << 12)
+    | (1 << 13)
+    | (1 << 15);
 
 // CMD register bits
 const CMD_START: u32 = 1 << 31;
@@ -78,10 +86,11 @@ fn configure_bidir_pin(pin: u8, sig: u16) {
     // ESP32-P4's PAC `func_in_sel_cfg` array starts at signal 1 (offset = 1),
     // matching `esp-hal`'s `gpio.func_in_sel_offset = 1`.
     let gpio = GPIO::regs();
-    gpio.func_in_sel_cfg(sig as usize - 1).modify(|_, w| unsafe {
-        w.in_sel().bits(pin);
-        w.sel().set_bit()
-    });
+    gpio.func_in_sel_cfg(sig as usize - 1)
+        .modify(|_, w| unsafe {
+            w.in_sel().bits(pin);
+            w.sel().set_bit()
+        });
     gpio.func_out_sel_cfg(pin as usize).modify(|_, w| unsafe {
         w.out_sel().bits(sig);
         w.oen_sel().clear_bit()
@@ -154,9 +163,8 @@ fn wait_cmd_accepted() -> Result<(), &'static str> {
 fn update_clock() -> Result<(), &'static str> {
     let sd = SDHOST::regs();
     unsafe {
-        sd.cmd().write(|w| {
-            w.bits(CMD_START | CMD_UPDATE_CLK | CMD_WAIT_PRVDATA | (SLOT << 16))
-        });
+        sd.cmd()
+            .write(|w| w.bits(CMD_START | CMD_UPDATE_CLK | CMD_WAIT_PRVDATA | (SLOT << 16)));
     }
     wait_cmd_accepted()
 }
@@ -303,7 +311,10 @@ fn prepare_idmac(len: usize, is_write: bool) {
     unsafe {
         let buf_ptr = core::ptr::addr_of_mut!(DMA_BUF.0) as u32;
         let desc_ptr = core::ptr::addr_of_mut!(DMA_DESC);
-        core::ptr::write_volatile(&mut (*desc_ptr).des0, DES0_OWN | DES0_CH | DES0_FS | DES0_LD);
+        core::ptr::write_volatile(
+            &mut (*desc_ptr).des0,
+            DES0_OWN | DES0_CH | DES0_FS | DES0_LD,
+        );
         core::ptr::write_volatile(&mut (*desc_ptr).des1, (aligned as u32) & 0x1FFF);
         core::ptr::write_volatile(&mut (*desc_ptr).des2, buf_ptr);
         core::ptr::write_volatile(&mut (*desc_ptr).des3, 0);
@@ -359,16 +370,15 @@ pub fn cmd53_read(
     wait_data_not_busy();
     reset_fifo();
 
-    let (block_mode, count, total_bytes, blk_size) = if buf.len() >= SDIO_BLOCK_SIZE
-        && buf.len().is_multiple_of(SDIO_BLOCK_SIZE)
-    {
-        let blocks = (buf.len() / SDIO_BLOCK_SIZE) as u32;
-        (true, blocks, buf.len() as u32, SDIO_BLOCK_SIZE as u32)
-    } else {
-        let len = buf.len().min(512) as u32;
-        let cnt = if len == 512 { 0 } else { len };
-        (false, cnt, len, len)
-    };
+    let (block_mode, count, total_bytes, blk_size) =
+        if buf.len() >= SDIO_BLOCK_SIZE && buf.len().is_multiple_of(SDIO_BLOCK_SIZE) {
+            let blocks = (buf.len() / SDIO_BLOCK_SIZE) as u32;
+            (true, blocks, buf.len() as u32, SDIO_BLOCK_SIZE as u32)
+        } else {
+            let len = buf.len().min(512) as u32;
+            let cnt = if len == 512 { 0 } else { len };
+            (false, cnt, len, len)
+        };
 
     unsafe {
         sd.blksiz().write(|w| w.bits(blk_size));
@@ -466,12 +476,7 @@ pub fn cmd53_read(
 }
 
 /// CMD53: IO_RW_EXTENDED write via PIO FIFO.
-pub fn cmd53_write(
-    func: u8,
-    addr: u32,
-    increment: bool,
-    buf: &[u8],
-) -> Result<(), &'static str> {
+pub fn cmd53_write(func: u8, addr: u32, increment: bool, buf: &[u8]) -> Result<(), &'static str> {
     if buf.is_empty() {
         return Ok(());
     }
@@ -479,16 +484,15 @@ pub fn cmd53_write(
     wait_data_not_busy();
     reset_fifo();
 
-    let (block_mode, count, total_bytes, blk_size) = if buf.len() >= SDIO_BLOCK_SIZE
-        && buf.len().is_multiple_of(SDIO_BLOCK_SIZE)
-    {
-        let blocks = (buf.len() / SDIO_BLOCK_SIZE) as u32;
-        (true, blocks, buf.len() as u32, SDIO_BLOCK_SIZE as u32)
-    } else {
-        let len = buf.len().min(512) as u32;
-        let cnt = if len == 512 { 0 } else { len };
-        (false, cnt, len, len)
-    };
+    let (block_mode, count, total_bytes, blk_size) =
+        if buf.len() >= SDIO_BLOCK_SIZE && buf.len().is_multiple_of(SDIO_BLOCK_SIZE) {
+            let blocks = (buf.len() / SDIO_BLOCK_SIZE) as u32;
+            (true, blocks, buf.len() as u32, SDIO_BLOCK_SIZE as u32)
+        } else {
+            let len = buf.len().min(512) as u32;
+            let cnt = if len == 512 { 0 } else { len };
+            (false, cnt, len, len)
+        };
 
     unsafe {
         sd.ctrl().write(|w| w.bits(0));
@@ -691,8 +695,7 @@ fn enumerate_sdio() -> Result<SdioCardInfo, &'static str> {
     }
 
     // CMD3: SEND_RELATIVE_ADDR
-    let r6 = send_cmd_raw(3, 0, CMD_RESP_EXP | CMD_CHECK_CRC)
-        .map_err(|_| "SDIO CMD3 failed")?;
+    let r6 = send_cmd_raw(3, 0, CMD_RESP_EXP | CMD_CHECK_CRC).map_err(|_| "SDIO CMD3 failed")?;
     let rca = ((r6 >> 16) & 0xFFFF) as u16;
 
     // CMD7: SELECT_CARD
@@ -778,14 +781,16 @@ pub fn init(profile: C6Profile) -> Result<SdioCardInfo, &'static str> {
     // card_detect_n = 0 (card present), card_int_n = 1, write_protect = 0.
     // Note: `func_in_sel_cfg` is 1-based on ESP32-P4 (`signal - 1`).
     let gpio = GPIO::regs();
-    gpio.func_in_sel_cfg(SIG_SD_CD_N_2 - 1).modify(|_, w| unsafe {
-        w.in_sel().bits(GPIO_MATRIX_CONST_ZERO);
-        w.sel().set_bit()
-    });
-    gpio.func_in_sel_cfg(SIG_SD_INT_N_2 - 1).modify(|_, w| unsafe {
-        w.in_sel().bits(GPIO_MATRIX_CONST_ONE);
-        w.sel().set_bit()
-    });
+    gpio.func_in_sel_cfg(SIG_SD_CD_N_2 - 1)
+        .modify(|_, w| unsafe {
+            w.in_sel().bits(GPIO_MATRIX_CONST_ZERO);
+            w.sel().set_bit()
+        });
+    gpio.func_in_sel_cfg(SIG_SD_INT_N_2 - 1)
+        .modify(|_, w| unsafe {
+            w.in_sel().bits(GPIO_MATRIX_CONST_ONE);
+            w.sel().set_bit()
+        });
     gpio.func_in_sel_cfg(SIG_SD_WP_2 - 1).modify(|_, w| unsafe {
         w.in_sel().bits(GPIO_MATRIX_CONST_ZERO);
         w.sel().set_bit()

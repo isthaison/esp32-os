@@ -212,6 +212,9 @@ struct PkgState {
     active_entry: Option<PkgEntry>,
     active_code: [u8; MAX_CODE_SIZE],
     active_code_len: usize,
+    recent_ids: [[u8; MAX_ID_LEN]; 8],
+    recent_lens: [u8; 8],
+    recent_count: usize,
     vars: [i32; 4],
     repo: RepoConfig,
     remote: [Option<RemoteApp>; MAX_REMOTE_CATALOG],
@@ -219,11 +222,13 @@ struct PkgState {
     sync_msg: &'static str,
 }
 
-/// Built-in React Native bootstrap system apps (1.07 KiB total `.eapp` bytecode).
+/// Built-in React Native bootstrap system apps (1.46 KiB total `.eapp` bytecode).
 /// Rendered 100% by React Native Fabric (`Screen::AppHost`), and automatically
 /// overridden if the user installs a newer version into Flash `/apps`.
 fn builtin_system_app(id: &str) -> Option<(&'static str, u16, &'static [u8])> {
     match id {
+        "launcher" => Some(("ESP32-OS", 0x0C3F, include_bytes!("../../apps/launcher/app.eapp"))),
+        "switcher" => Some(("Switcher", 0x0C3F, include_bytes!("../../apps/switcher/app.eapp"))),
         "wifi" => Some(("Wi-Fi", 0x0C3F, include_bytes!("../../apps/wifi/app.eapp"))),
         "bluetooth" => Some(("Bluetooth", 0x03DF, include_bytes!("../../apps/bluetooth/app.eapp"))),
         "store" => Some(("App Store", 0x0C3F, include_bytes!("../../apps/store/app.eapp"))),
@@ -257,6 +262,9 @@ impl PkgState {
             active_entry: None,
             active_code: [0; MAX_CODE_SIZE],
             active_code_len: 0,
+            recent_ids: [[0; MAX_ID_LEN]; 8],
+            recent_lens: [0; 8],
+            recent_count: 0,
             vars: [0; 4],
             repo: RepoConfig::default_repo(),
             remote: [None; MAX_REMOTE_CATALOG],
@@ -556,11 +564,82 @@ pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
         st.active_code[..len].copy_from_slice(&tmp[..len]);
         st.active_code_len = len;
         st.vars = [0; 4];
+        if id != "launcher" && id != "switcher" {
+            let mut pos = None;
+            for i in 0..st.recent_count {
+                let rlen = st.recent_lens[i] as usize;
+                if core::str::from_utf8(&st.recent_ids[i][..rlen]).ok() == Some(id) {
+                    pos = Some(i);
+                    break;
+                }
+            }
+            let id_b = id.as_bytes();
+            let clen = id_b.len().min(MAX_ID_LEN);
+            if let Some(idx) = pos {
+                for i in (1..=idx).rev() {
+                    st.recent_ids[i] = st.recent_ids[i - 1];
+                    st.recent_lens[i] = st.recent_lens[i - 1];
+                }
+            } else {
+                let new_len = (st.recent_count + 1).min(8);
+                for i in (1..new_len).rev() {
+                    st.recent_ids[i] = st.recent_ids[i - 1];
+                    st.recent_lens[i] = st.recent_lens[i - 1];
+                }
+                st.recent_count = new_len;
+            }
+            st.recent_ids[0] = [0; MAX_ID_LEN];
+            st.recent_ids[0][..clen].copy_from_slice(&id_b[..clen]);
+            st.recent_lens[0] = clen as u8;
+        }
     });
     let script = core::str::from_utf8(&tmp[..len]).unwrap_or("");
     crate::kernel::app_vm::reset();
     crate::kernel::app_vm::ensure_initialized(id, script);
     Ok(entry)
+}
+
+/// Active React Native app ID (or empty if none launched yet).
+pub fn active_id() -> ([u8; MAX_ID_LEN], usize) {
+    PKG.with(|st| match st.active_entry {
+        Some(e) => (e.id, e.id_len as usize),
+        None => ([0; MAX_ID_LEN], 0),
+    })
+}
+
+/// Snapshot MRU list of recently opened React Native app IDs.
+pub fn recent_list() -> ([([u8; MAX_ID_LEN], usize); 8], usize) {
+    PKG.with(|st| {
+        let mut out = [([0u8; MAX_ID_LEN], 0usize); 8];
+        for i in 0..st.recent_count {
+            out[i] = (st.recent_ids[i], st.recent_lens[i] as usize);
+        }
+        (out, st.recent_count)
+    })
+}
+
+/// Remove one app from the recent MRU list.
+pub fn recent_remove(id: &str) {
+    PKG.with(|st| {
+        for i in 0..st.recent_count {
+            let rlen = st.recent_lens[i] as usize;
+            if core::str::from_utf8(&st.recent_ids[i][..rlen]).ok() == Some(id) {
+                for j in i..st.recent_count.saturating_sub(1) {
+                    st.recent_ids[j] = st.recent_ids[j + 1];
+                    st.recent_lens[j] = st.recent_lens[j + 1];
+                }
+                st.recent_count = st.recent_count.saturating_sub(1);
+                return;
+            }
+        }
+    });
+}
+
+/// Clear all recent React Native apps from the switcher.
+pub fn recent_clear() {
+    PKG.with(|st| {
+        st.recent_count = 0;
+    });
 }
 
 /// Return an optional `ICON|<name>` hint declared inside an installed `.eapp`.

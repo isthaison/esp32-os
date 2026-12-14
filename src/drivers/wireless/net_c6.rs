@@ -9,7 +9,9 @@ use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address};
+use smoltcp::wire::{
+    DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address,
+};
 
 use crate::drivers::{c6_link, wifi};
 use crate::kernel::executor;
@@ -57,8 +59,14 @@ impl TxToken for C6TxToken {
 }
 
 impl Device for C6StaPhy {
-    type RxToken<'a> = C6RxToken where Self: 'a;
-    type TxToken<'a> = C6TxToken where Self: 'a;
+    type RxToken<'a>
+        = C6RxToken
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = C6TxToken
+    where
+        Self: 'a;
 
     fn receive(&mut self, _timestamp: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
         if !c6_link::is_ready() {
@@ -309,7 +317,11 @@ fn step_http(
                 let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
                 sock.abort();
                 let local_port = 49152 + ((now_ms & 0x3FFF) as u16);
-                let _ = sock.connect(iface.context(), (IpAddress::Ipv4(ipv4), req.port), local_port);
+                let _ = sock.connect(
+                    iface.context(),
+                    (IpAddress::Ipv4(ipv4), req.port),
+                    local_port,
+                );
                 return ClientPhase::Connecting {
                     req,
                     ip: IpAddress::Ipv4(ipv4),
@@ -491,9 +503,18 @@ fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
                 }
             } else if month.is_none() {
                 month = match tok {
-                    "Jan" => Some(1), "Feb" => Some(2), "Mar" => Some(3), "Apr" => Some(4),
-                    "May" => Some(5), "Jun" => Some(6), "Jul" => Some(7), "Aug" => Some(8),
-                    "Sep" => Some(9), "Oct" => Some(10), "Nov" => Some(11), "Dec" => Some(12),
+                    "Jan" => Some(1),
+                    "Feb" => Some(2),
+                    "Mar" => Some(3),
+                    "Apr" => Some(4),
+                    "May" => Some(5),
+                    "Jun" => Some(6),
+                    "Jul" => Some(7),
+                    "Aug" => Some(8),
+                    "Sep" => Some(9),
+                    "Oct" => Some(10),
+                    "Nov" => Some(11),
+                    "Dec" => Some(12),
                     _ => None,
                 };
             }

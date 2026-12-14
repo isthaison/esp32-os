@@ -299,7 +299,10 @@ impl SerialBridge {
 
     pub fn send_remote(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
         let port_name = {
-            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| "Serial bridge lock poisoned")?;
             g.active.clone().ok_or("No active board connected")?
         };
         self.send_remote_to(&port_name, cmd, wait_ms)
@@ -312,7 +315,10 @@ impl SerialBridge {
         wait_ms: u64,
     ) -> Result<String, String> {
         let conn = {
-            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| "Serial bridge lock poisoned")?;
             g.conns
                 .get(port_name)
                 .cloned()
@@ -336,7 +342,10 @@ impl SerialBridge {
 
     pub fn send_shell(&self, cmd: &str, wait_ms: u64) -> Result<String, String> {
         let port_name = {
-            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| "Serial bridge lock poisoned")?;
             g.active.clone().ok_or("No active board connected")?
         };
         self.send_shell_to(&port_name, cmd, wait_ms)
@@ -349,7 +358,10 @@ impl SerialBridge {
         wait_ms: u64,
     ) -> Result<String, String> {
         let conn = {
-            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| "Serial bridge lock poisoned")?;
             g.conns
                 .get(port_name)
                 .cloned()
@@ -369,7 +381,10 @@ impl SerialBridge {
 
     pub fn capture_frame(&self) -> Result<DecodedFrame, String> {
         let port_name = {
-            let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| "Serial bridge lock poisoned")?;
             g.active.clone().ok_or("Not connected")?
         };
         self.capture_frame_from(&port_name)
@@ -378,7 +393,10 @@ impl SerialBridge {
     pub fn capture_frame_from(&self, port_name: &str) -> Result<DecodedFrame, String> {
         let line = {
             let conn = {
-                let g = self.inner.lock().map_err(|_| "Serial bridge lock poisoned")?;
+                let g = self
+                    .inner
+                    .lock()
+                    .map_err(|_| "Serial bridge lock poisoned")?;
                 g.conns
                     .get(port_name)
                     .cloned()
@@ -417,9 +435,17 @@ impl SerialBridge {
                                     .and_then(|w| w.parse::<usize>().ok())
                                     .zip(fields.next().and_then(|h| h.parse::<usize>().ok()));
                                 if let Some((w, h)) = dimensions {
-                                    let pixels = w.checked_mul(h).ok_or("Frame dimensions overflow")?;
-                                    if w == 0 || h == 0 || w > 2048 || h > 2048 || pixels > 4_194_304 {
-                                        return Err(format!("Unsupported frame dimensions: {w}x{h}"));
+                                    let pixels =
+                                        w.checked_mul(h).ok_or("Frame dimensions overflow")?;
+                                    if w == 0
+                                        || h == 0
+                                        || w > 2048
+                                        || h > 2048
+                                        || pixels > 4_194_304
+                                    {
+                                        return Err(format!(
+                                            "Unsupported frame dimensions: {w}x{h}"
+                                        ));
                                     }
                                     max_line_bytes = pixels.saturating_mul(4).saturating_add(128);
                                     let transfer_secs = if active.uart_mode {

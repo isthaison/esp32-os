@@ -14,7 +14,9 @@ use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address};
+use smoltcp::wire::{
+    DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address,
+};
 
 use crate::drivers::wifi_s3::{self, ConnectStatus};
 use crate::kernel::executor;
@@ -47,8 +49,14 @@ impl TxToken for TxTok {
 }
 
 impl Device for WifiPhy {
-    type RxToken<'a> = RxTok where Self: 'a;
-    type TxToken<'a> = TxTok where Self: 'a;
+    type RxToken<'a>
+        = RxTok
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = TxTok
+    where
+        Self: 'a;
 
     fn receive(&mut self, _timestamp: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
         self.iface.receive().map(|(rx, tx)| (RxTok(rx), TxTok(tx)))
@@ -219,7 +227,10 @@ async fn net_task(mut phy: WifiPhy) {
 
     let mut sockets = SocketSet::new(vec![]);
     let dhcp_handle = sockets.add(dhcpv4::Socket::new());
-    let dns_handle = sockets.add(dns::Socket::new(&[IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8))], vec![]));
+    let dns_handle = sockets.add(dns::Socket::new(
+        &[IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8))],
+        vec![],
+    ));
 
     let tcp_rx = tcp::SocketBuffer::new(vec![0u8; 8192]);
     let tcp_tx = tcp::SocketBuffer::new(vec![0u8; 4096]);
@@ -335,7 +346,10 @@ async fn net_task(mut phy: WifiPhy) {
                             let tcp_sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
                             tcp_sock.abort();
                             let local_port = 49152 + (time::millis() % 10000) as u16;
-                            if tcp_sock.connect(iface.context(), (ip, req.port), local_port).is_ok() {
+                            if tcp_sock
+                                .connect(iface.context(), (ip, req.port), local_port)
+                                .is_ok()
+                            {
                                 if req.use_tls {
                                     match run_https_request(
                                         &mut phy,

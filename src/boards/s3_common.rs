@@ -16,12 +16,8 @@ pub fn bring_up_rgb(board: &Board, flush_console: fn()) {
     let mut touch: Option<Box<dyn drivers::TouchDevice>> = None;
 
     if let Some(touch_cfg) = board.touch {
-        let i2c_res = drivers::i2c_bus::init(
-            unsafe { I2C0::steal() },
-            touch_cfg.sda,
-            touch_cfg.scl,
-            400,
-        );
+        let i2c_res =
+            drivers::i2c_bus::init(unsafe { I2C0::steal() }, touch_cfg.sda, touch_cfg.scl, 400);
         report_service("i2c0", "bus", "I2C0 400kHz", &i2c_res);
         if let Err(reason) = i2c_res {
             kprintln!("i2c0: init failed ({})", reason);

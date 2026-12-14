@@ -87,12 +87,13 @@ pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
 }
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
-use super::super::canvas::{Canvas, FmtBuf};
+use super::super::canvas::{Canvas, FmtBuf, truncate};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
-use crate::services;
+use super::super::icons::{self, Icon};
 use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
 use super::super::theme;
-use super::super::{Screen, mark_dirty, set_screen, show_toast};
+use super::super::{mark_dirty, show_toast};
+use crate::services;
 
 #[derive(Clone, Copy)]
 enum NodeKind<'a> {
@@ -102,6 +103,8 @@ enum NodeKind<'a> {
     Stat { l1: &'a str, v1: &'a str, l2: &'a str, v2: &'a str },
     Text { body: &'a str, scale: i32 },
     View { provider: &'a str },
+    AppGrid,
+    RecentList,
     Button { label: &'a str, action: &'a str, style: ButtonStyle },
     Chip { label: &'a str, action: &'a str, active: bool },
     Toggle { label: &'a str, state_key: &'a str },
@@ -367,6 +370,19 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                             tree.layout.add_child(row_id, bid);
                         }
                     }
+                }
+            }
+            Some("G") => {
+                // G|apps|[flex] or G|recent|[flex]
+                let kind_tok = parts.next().unwrap_or("apps");
+                let flex = parse_i32_prop(parts.next(), 1).max(1);
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
+                    tree.kinds[id] = if kind_tok == "recent" {
+                        NodeKind::RecentList
+                    } else {
+                        NodeKind::AppGrid
+                    };
+                    tree.layout.add_child(parent, id);
                 }
             }
             Some("T" | "TOG") => {
@@ -655,6 +671,12 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             NodeKind::View { provider } => {
                 let _ = services::draw_view(provider, canvas, rect, frame.now_ms);
             }
+            NodeKind::AppGrid => {
+                draw_app_grid(canvas, rect, frame.press_pos);
+            }
+            NodeKind::RecentList => {
+                draw_recent_list(canvas, rect, frame.press_pos);
+            }
             NodeKind::Button { label, style, .. } => {
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
                 components::button(canvas, rect, label, style, pressed);
@@ -731,7 +753,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 fn run_vm_statement(stmt: &str) {
     match app_vm::exec_stmt(stmt) {
         VmEffect::Handled => {}
-        VmEffect::GoHome => set_screen(Screen::Apps),
+        VmEffect::GoHome => {
+            let _ = services::sys::open_rn_app("launcher");
+        }
         VmEffect::Toast(msg) => show_toast(msg),
         VmEffect::CallNative(target) => {
             if let Some(toast) = services::dispatch(target) {
@@ -822,7 +846,175 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 mark_dirty();
                 return;
             }
+            NodeKind::AppGrid => {
+                touch_app_grid(x, y, rect);
+                return;
+            }
+            NodeKind::RecentList => {
+                touch_recent_list(x, y, rect);
+                return;
+            }
             _ => {}
+        }
+    }
+}
+
+fn icon_from_hint(hint: Option<&str>) -> Icon {
+    match hint {
+        Some("camera") => Icon::Camera,
+        Some("volume") => Icon::Volume,
+        Some("bell") => Icon::Bell,
+        Some("brightness") => Icon::Brightness,
+        Some("globe") => Icon::Globe,
+        Some("power") => Icon::Power,
+        Some("control") => Icon::Control,
+        Some("map") => Icon::Map,
+        Some("search") => Icon::Search,
+        Some("oslogo") => Icon::OsLogo,
+        Some("dashboard") => Icon::Dashboard,
+        Some("wifi") => Icon::Wifi,
+        Some("bluetooth") => Icon::Bluetooth,
+        _ => Icon::Tasks,
+    }
+}
+
+fn app_grid_metrics(rect: (i32, i32, i32, i32)) -> (usize, i32, i32, i32) {
+    let (_, _, w, h) = rect;
+    let compact = h < 180;
+    let cols = if w < 300 { 3 } else if w < 520 { 4 } else if w < 760 { 5 } else { 6 };
+    let icon_s = if compact { 30 } else if h >= 300 { 52 } else { 42 };
+    let cell_w = (w / cols as i32).max(icon_s + 8);
+    let cell_h = icon_s + if compact { 16 } else { 24 };
+    (cols, icon_s, cell_w, cell_h)
+}
+
+fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
+    let (vx, vy, vw, vh) = rect;
+    let pkgs = pkg::list();
+    let total = pkgs.iter().flatten().count();
+    if total == 0 {
+        canvas.round_rect(vx, vy, vw, vh, 12, theme::surface_hi());
+        canvas.text_center(
+            vx + vw / 2,
+            vy + vh / 2 - 4,
+            "No /apps installed — tap Store below",
+            1,
+            theme::text_dim(),
+        );
+        return;
+    }
+    let (cols, icon_s, cell_w, cell_h) = app_grid_metrics(rect);
+    let mut idx = 0usize;
+    for entry in pkgs.iter().flatten() {
+        let col = (idx % cols) as i32;
+        let row = (idx / cols) as i32;
+        let cx = vx + col * cell_w + cell_w / 2;
+        let cy = vy + row * cell_h + 4;
+        if cy + cell_h > vy + vh {
+            break;
+        }
+        let ix = cx - icon_s / 2;
+        let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 4);
+        let fill = if pressed { theme::accent() } else { theme::Color(entry.color) };
+        canvas.round_rect(ix, cy, icon_s, icon_s, 12, fill);
+        let icon = icon_from_hint(pkg::icon_hint(entry.id_str()));
+        let iscale = if icon_s >= 48 { 2 } else { 1 };
+        let g = 16 * iscale;
+        icons::draw(canvas, cx - g / 2, cy + (icon_s - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
+        let max_ch = (cell_w / 6).max(6) as usize;
+        canvas.text_center(
+            cx,
+            cy + icon_s + 4,
+            truncate(entry.title_str(), max_ch),
+            1,
+            theme::text(),
+        );
+        idx += 1;
+    }
+}
+
+fn touch_app_grid(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
+    let (vx, vy, _, _) = rect;
+    let (cols, _, cell_w, cell_h) = app_grid_metrics(rect);
+    let col = ((x - vx) / cell_w).max(0) as usize;
+    let row = ((y - vy) / cell_h).max(0) as usize;
+    if col >= cols {
+        return;
+    }
+    let idx = row * cols + col;
+    let pkgs = pkg::list();
+    if let Some(entry) = pkgs.iter().flatten().nth(idx) {
+        if let Some(msg) = services::sys::open_rn_app(entry.id_str()) {
+            show_toast(msg);
+        }
+    }
+}
+
+fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
+    let (vx, vy, vw, vh) = rect;
+    let (recent, count) = pkg::recent_list();
+    if count == 0 {
+        canvas.round_rect(vx, vy, vw, vh, 12, theme::surface_hi());
+        canvas.text_center(
+            vx + vw / 2,
+            vy + vh / 2 - 4,
+            "No recent React Native apps",
+            1,
+            theme::text_dim(),
+        );
+        return;
+    }
+    let row_h = if vh < 180 { 30 } else { 42 };
+    let gap = 8;
+    for i in 0..count {
+        let ry = vy + (i as i32) * (row_h + gap);
+        if ry + row_h > vy + vh {
+            break;
+        }
+        let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("app");
+        let row_rect = (vx, ry, vw, row_h);
+        let pressed = components::is_pressed(press, row_rect, 2);
+        canvas.round_rect(
+            vx,
+            ry,
+            vw,
+            row_h,
+            10,
+            if pressed { theme::accent() } else { theme::surface_hi() },
+        );
+        canvas.text(vx + 14, ry + (row_h - 8) / 2, id, 1, theme::text());
+        let close_r = (vx + vw - 36, ry + (row_h - 24) / 2, 26, 24);
+        components::button(
+            canvas,
+            close_r,
+            "X",
+            ButtonStyle::Danger,
+            components::is_pressed(press, close_r, 2),
+        );
+    }
+}
+
+fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
+    let (vx, vy, vw, vh) = rect;
+    let (recent, count) = pkg::recent_list();
+    let row_h = if vh < 180 { 30 } else { 42 };
+    let gap = 8;
+    for i in 0..count {
+        let ry = vy + (i as i32) * (row_h + gap);
+        if ry + row_h > vy + vh {
+            break;
+        }
+        if y >= ry && y < ry + row_h {
+            let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("");
+            if !id.is_empty() {
+                if x >= vx + vw - 40 {
+                    pkg::recent_remove(id);
+                    mark_dirty();
+                } else if let Some(msg) = services::sys::open_rn_app(id) {
+                    show_toast(msg);
+                }
+            }
+            return;
         }
     }
 }

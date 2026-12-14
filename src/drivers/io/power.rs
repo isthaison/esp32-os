@@ -76,7 +76,11 @@ pub fn sample() -> PowerStatus {
                     ok += 1;
                 }
             }
-            if ok > 0 { Some((sum / ok) as u16) } else { None }
+            if ok > 0 {
+                Some((sum / ok) as u16)
+            } else {
+                None
+            }
         });
 
         if let Some(raw) = raw_opt {

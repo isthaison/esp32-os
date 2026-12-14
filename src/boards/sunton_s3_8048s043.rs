@@ -24,6 +24,7 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 8,
     display: None,
+    spi_display: None,
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,

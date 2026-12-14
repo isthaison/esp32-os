@@ -7,9 +7,9 @@
 
 #[cfg(feature = "has-display")]
 use alloc::boxed::Box;
+use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0};
 #[cfg(feature = "has-display")]
 use esp_hal::peripherals::{MIPI_DSI, PSRAM, VDMA_CH0};
-use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0};
 
 use crate::boards::{Board, report_service};
 use crate::drivers;

@@ -21,6 +21,7 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 32,
     display: None,
+    spi_display: None,
     touch: None,
     audio: Some(AudioProfile {
         codec_addr: 0x18,

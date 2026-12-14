@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::serial_bridge::{self, SerialBridge};
 use crate::firmware_profile;
+use crate::serial_bridge::{self, SerialBridge};
 
 pub const DEFAULT_MCP_PORT: u16 = 8765;
 
@@ -63,7 +63,7 @@ impl McpServerState {
                         "mode": { "type": "string", "enum": ["usb", "uart", "auto"] },
                         "board": {
                             "type": "string",
-                            "enum": ["s3-devkitc-1", "waveshare-s3-lcd-4-3", "s3-lcd-ev-v1-5", "t-display-s3-touch", "p4-function-ev"]
+                            "enum": ["s3-devkitc-1", "waveshare-s3-lcd-4-3", "s3-lcd-ev-v1-5", "t-display-s3-touch", "p4-function-ev", "waveshare-p4-7b", "guition-jc1060p470", "sunton-s3-8048s043", "s3-box-3"]
                         },
                         "port": { "type": "string" },
                         "release": { "type": "boolean" },
@@ -168,7 +168,10 @@ impl McpServerState {
             }
             "tools/call" => {
                 let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
                 self.log(format!("[MCP] tools/call {name}"));
                 let (content, is_err) = self.call_tool(name, &args);
                 Some(json!({
@@ -210,7 +213,10 @@ impl McpServerState {
         {
             return Ok(port.to_string());
         }
-        if !serial_bridge::list_ports().iter().any(|entry| entry.port == port) {
+        if !serial_bridge::list_ports()
+            .iter()
+            .any(|entry| entry.port == port)
+        {
             return Err(format!("Serial port {port} is not available"));
         }
         let msg = self.bridge.connect(port)?;
@@ -274,9 +280,15 @@ impl McpServerState {
                             String::from_utf8_lossy(&out.stdout),
                             String::from_utf8_lossy(&out.stderr)
                         );
-                        (json!([{ "type": "text", "text": combined.trim() }]), code != 0)
+                        (
+                            json!([{ "type": "text", "text": combined.trim() }]),
+                            code != 0,
+                        )
                     }
-                    Err(e) => (json!([{ "type": "text", "text": format!("Spawn failed: {e}") }]), true),
+                    Err(e) => (
+                        json!([{ "type": "text", "text": format!("Spawn failed: {e}") }]),
+                        true,
+                    ),
                 }
             }
             "flash_firmware" => {
@@ -308,7 +320,11 @@ impl McpServerState {
                     "-ExecutionPolicy",
                     "Bypass",
                     "-File",
-                    &self.repo_root.join("tools").join("flash.ps1").to_string_lossy(),
+                    &self
+                        .repo_root
+                        .join("tools")
+                        .join("flash.ps1")
+                        .to_string_lossy(),
                     "-Mode",
                     mode,
                     "-Board",
@@ -318,10 +334,18 @@ impl McpServerState {
                 if let Some(p) = flash_port.as_deref() {
                     cmd.args(["-Port", p]);
                 }
-                if args.get("release").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if args
+                    .get("release")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
                     cmd.arg("-Release");
                 }
-                if args.get("skip_build").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if args
+                    .get("skip_build")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
                     cmd.arg("-SkipBuild");
                 }
 
@@ -343,9 +367,15 @@ impl McpServerState {
                             String::from_utf8_lossy(&out.stdout),
                             String::from_utf8_lossy(&out.stderr)
                         );
-                        (json!([{ "type": "text", "text": combined.trim() }]), code != 0)
+                        (
+                            json!([{ "type": "text", "text": combined.trim() }]),
+                            code != 0,
+                        )
                     }
-                    Err(e) => (json!([{ "type": "text", "text": format!("Flash failed: {e}") }]), true),
+                    Err(e) => (
+                        json!([{ "type": "text", "text": format!("Flash failed: {e}") }]),
+                        true,
+                    ),
                 }
             }
             "serial_command" => {
@@ -391,7 +421,9 @@ impl McpServerState {
                     ),
                     "screen" => format!(
                         "SCREEN {}",
-                        args.get("screen").and_then(|v| v.as_str()).unwrap_or("dashboard")
+                        args.get("screen")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("dashboard")
                     ),
                     "key" => format!(
                         "KEY {}",
@@ -400,7 +432,12 @@ impl McpServerState {
                     "key_enter" => "KEY_ENTER".into(),
                     "key_bs" => "KEY_BS".into(),
                     "key_esc" => "KEY_ESC".into(),
-                    other => return (json!([{ "type": "text", "text": format!("Unknown action: {other}") }]), true),
+                    other => {
+                        return (
+                            json!([{ "type": "text", "text": format!("Unknown action: {other}") }]),
+                            true,
+                        );
+                    }
                 };
                 match self.bridge.send_remote_to(&port, &wire, 220) {
                     Ok(out) => (json!([{ "type": "text", "text": out }]), false),
@@ -433,7 +470,10 @@ impl McpServerState {
                     Err(e) => (json!([{ "type": "text", "text": e }]), true),
                 }
             }
-            _ => (json!([{ "type": "text", "text": format!("Unknown tool: {name}") }]), true),
+            _ => (
+                json!([{ "type": "text", "text": format!("Unknown tool: {name}") }]),
+                true,
+            ),
         }
     }
 }
@@ -448,7 +488,9 @@ pub fn spawn_http_server(state: McpServerState, port: u16) {
             return;
         };
         let _ = listener.set_nonblocking(true);
-        state.log(format!("[MCP] Rust HTTP MCP server listening on http://{addr}/mcp"));
+        state.log(format!(
+            "[MCP] Rust HTTP MCP server listening on http://{addr}/mcp"
+        ));
 
         while state.running.load(Ordering::SeqCst) {
             match listener.accept() {
@@ -533,7 +575,12 @@ fn handle_http_client(mut stream: TcpStream, state: &McpServerState) {
         return;
     }
 
-    write_json_resp(&mut stream, 404, "Not Found", "{\"error\":\"Use POST /mcp or GET /health\"}");
+    write_json_resp(
+        &mut stream,
+        404,
+        "Not Found",
+        "{\"error\":\"Use POST /mcp or GET /health\"}",
+    );
 }
 
 fn write_json_resp(stream: &mut TcpStream, code: u16, reason: &str, body: &str) {

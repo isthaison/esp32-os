@@ -25,6 +25,7 @@ pub const BOARD: Board = Board {
     flash_mb: 16,
     psram_mb: 16,
     display: None,
+    spi_display: None,
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
@@ -237,16 +238,16 @@ pub fn bring_up_board(flush_console: fn()) {
         let res = drivers::ble_s3::init(unsafe { BT::steal() });
         crate::boards::report_service("ble", "net", "S3 BLE HCI", &res);
         match res {
-        Ok(()) => {
-            drivers::ble_s3::set_enabled(cfg.ble_enabled != 0);
-            drivers::ble_s3::set_discoverable(cfg.ble_discoverable != 0);
-            kprintln!(
-                "ble: ESP32-S3 BLE HCI ready (on={}, disc={})",
-                cfg.ble_enabled != 0,
-                cfg.ble_discoverable != 0
-            );
-        }
-        Err(reason) => kprintln!("ble: unavailable ({})", reason),
+            Ok(()) => {
+                drivers::ble_s3::set_enabled(cfg.ble_enabled != 0);
+                drivers::ble_s3::set_discoverable(cfg.ble_discoverable != 0);
+                kprintln!(
+                    "ble: ESP32-S3 BLE HCI ready (on={}, disc={})",
+                    cfg.ble_enabled != 0,
+                    cfg.ble_discoverable != 0
+                );
+            }
+            Err(reason) => kprintln!("ble: unavailable ({})", reason),
         }
     }
 

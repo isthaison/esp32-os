@@ -30,26 +30,22 @@ use crate::kernel::{executor, heap, sync::Mutex, time};
 
 pub(super) const MAX_APP_COUNTERS: usize = 8;
 
-/// The 3 pure OS Shell / React Native Runtime screens.
-/// Every application (including Wi-Fi, Bluetooth, Store, Settings, Camera, ...)
-/// runs inside [`Screen::AppHost`] via React Native Fabric.
+/// The single React Native Fabric Runtime host screen.
+/// 100% of screens (`launcher`, `switcher`, `wifi`, `bluetooth`, `store`,
+/// `settings`, `camera`, ...) render through [`Screen::AppHost`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Apps,
-    Switcher,
     AppHost,
 }
 
 impl Screen {
-    /// All built-in OS Shell screens, in cycle order.
-    pub const ALL: [Screen; 3] = [Screen::Apps, Screen::Switcher, Screen::AppHost];
+    /// All built-in runtime screens.
+    pub const ALL: [Screen; 1] = [Screen::AppHost];
 
     /// Zero-based position in [`Screen::ALL`].
     pub const fn index(self) -> usize {
         match self {
-            Screen::Apps => 0,
-            Screen::Switcher => 1,
-            Screen::AppHost => 2,
+            Screen::AppHost => 0,
         }
     }
 
@@ -133,7 +129,7 @@ struct UiState {
 impl UiState {
     const fn new() -> Self {
         Self {
-            screen: Screen::Apps,
+            screen: Screen::AppHost,
             enabled: true,
             dirty: true,
             width: 480,
@@ -168,7 +164,7 @@ impl UiState {
             apps_scroll: 0,
             settings_scroll: 0,
             switcher_scroll: 0,
-            recent_apps: [Screen::Apps; 8],
+            recent_apps: [Screen::AppHost; 8],
             recent_len: 0,
             ble_enabled: false,
             ble_discoverable: false,
@@ -284,6 +280,7 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         state.ble_discoverable = cfg.ble_discoverable != 0;
         state.brightness = cfg.brightness.clamp(10, 100);
     });
+    let _ = crate::kernel::pkg::launch("launcher");
     if let Some(driver) = touch {
         let _ = executor::spawn("touch", touch_task(driver, width, height));
     }
@@ -316,32 +313,6 @@ pub fn prev_screen() {
 pub fn set_screen(screen: Screen) {
     STATE.with(|state| {
         state.screen = screen;
-        if screen != Screen::Apps && screen != Screen::Switcher {
-            // Move `screen` to the front of `recent_apps` (Most Recently Used).
-            let mut pos = None;
-            for i in 0..state.recent_len {
-                if state.recent_apps[i] == screen {
-                    pos = Some(i);
-                    break;
-                }
-            }
-            if let Some(idx) = pos {
-                for i in (1..=idx).rev() {
-                    state.recent_apps[i] = state.recent_apps[i - 1];
-                }
-                state.recent_apps[0] = screen;
-            } else {
-                let new_len = (state.recent_len + 1).min(state.recent_apps.len());
-                for i in (1..new_len).rev() {
-                    state.recent_apps[i] = state.recent_apps[i - 1];
-                }
-                state.recent_apps[0] = screen;
-                state.recent_len = new_len;
-            }
-        }
-        if screen == Screen::Switcher {
-            state.switcher_scroll = 0;
-        }
         if screen == Screen::AppHost {
             runtime::fabric::reset_scroll();
         }
@@ -349,32 +320,23 @@ pub fn set_screen(screen: Screen) {
     });
 }
 
+fn is_active_app(name: &str) -> bool {
+    let (buf, len) = crate::kernel::pkg::active_id();
+    core::str::from_utf8(&buf[..len]).ok() == Some(name)
+}
+
+fn open_home() {
+    let _ = crate::services::sys::open_rn_app("launcher");
+}
+
+fn open_switcher() {
+    let _ = crate::services::sys::open_rn_app("switcher");
+}
+
 /// Close an app from background, freeing its cached resources.
-pub fn close_app(screen: Screen) {
-    let (width, height, rem) = STATE.with(|s| {
-        let mut idx = None;
-        for i in 0..s.recent_len {
-            if s.recent_apps[i] == screen {
-                idx = Some(i);
-                break;
-            }
-        }
-        if let Some(pos) = idx {
-            for i in pos..s.recent_len.saturating_sub(1) {
-                s.recent_apps[i] = s.recent_apps[i + 1];
-            }
-            s.recent_len = s.recent_len.saturating_sub(1);
-        }
-        let max_s = apps::switcher::max_scroll(s.width as i32, s.height as i32, s.recent_len);
-        s.switcher_scroll = s.switcher_scroll.clamp(0, max_s);
-        s.dirty = true;
-        (s.width, s.height, s.recent_len)
-    });
-    let _ = (width, height);
-    crate::kprintln!("os: closed background app '{}' (remaining={})", screen.name(), rem);
-    let mut msg = canvas::FmtBuf::<32>::new();
-    let _ = core::fmt::Write::write_fmt(&mut msg, format_args!("Closed {}", screen.name()));
-    show_toast(msg.as_str());
+#[allow(dead_code)]
+pub fn close_app(_screen: Screen) {
+    open_home();
 }
 
 /// Close all background apps and free cached resources.
@@ -485,7 +447,7 @@ fn drain_input_events() {
                 let _ = cancel_external_input();
             }
             InputEvent::ButtonPress(_pin) => {
-                set_screen(Screen::Apps);
+                open_home();
             }
         }
     }
@@ -674,67 +636,27 @@ impl GestureTracker {
         }
 
         // Priority 1: Bottom-edge iOS Home Indicator swipe up:
-        // - From SpringBoard Home -> opens iPhone App Switcher (recent background apps)
+        // - From Launcher Home -> opens React Native App Switcher
         // - Long swipe up (dy <= -120) from any app -> opens App Switcher
-        // - Short/medium swipe up from any app -> returns to SpringBoard Home
+        // - Short/medium swipe up from any app -> returns to React Native Launcher Home
         if home_bar_zone && dy <= -28 && dy.abs() * 3 >= dx.abs() * 2 {
-            let current = STATE.with(|state| state.screen);
-            if current == Screen::Apps || (current != Screen::Switcher && dy <= -120) {
-                set_screen(Screen::Switcher);
+            if is_active_app("launcher") || (!is_active_app("switcher") && dy <= -120) {
+                open_switcher();
             } else {
-                set_screen(Screen::Apps);
+                open_home();
             }
             self.triggered = true;
             return true;
         }
 
-        // Priority 1a: In App Switcher, swipe UP on a card closes that app from background,
-        // and horizontal swipe scrolls between open app cards.
-        if STATE.with(|s| s.screen == Screen::Switcher) {
-            if !home_bar_zone && dy <= -40 && dy.abs() > dx.abs() {
-                let (recent, len, scroll) = STATE.with(|s| (s.recent_apps, s.recent_len, s.switcher_scroll));
-                if apps::switcher::try_swipe_close(
-                    self.start_x,
-                    self.start_y,
-                    width as i32,
-                    height as i32,
-                    &recent[..len],
-                    scroll,
-                ) {
-                    self.triggered = true;
-                    return true;
-                }
-            }
-            if dx.abs() >= 24 && dx.abs() > dy.abs() {
-                let (len, cur_scroll) = STATE.with(|s| (s.recent_len, s.switcher_scroll));
-                let max_s = apps::switcher::max_scroll(width as i32, height as i32, len);
-                if max_s > 0 {
-                    let l = apps::switcher::geometry(width as i32, height as i32);
-                    let step = l.card_w + l.gap;
-                    let next = if dx < 0 {
-                        (cur_scroll + step).min(max_s)
-                    } else {
-                        (cur_scroll - step).max(0)
-                    };
-                    STATE.with(|s| s.switcher_scroll = next);
-                    self.triggered = true;
-                    return true;
-                }
-            }
+        // Priority 1b: Left-edge iOS Back Swipe returns to Launcher Home.
+        if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 && !is_active_app("launcher") {
+            open_home();
+            self.triggered = true;
+            return true;
         }
 
-        // Priority 1b: Left-edge iOS Back Swipe pops hierarchically (Sub-settings -> Settings -> Home).
-        if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 {
-            let current = STATE.with(|state| state.screen);
-            let parent = current.parent_screen();
-            if parent != current {
-                set_screen(parent);
-                self.triggered = true;
-                return true;
-            }
-        }
-
-        // Priority 2: Drag-scroll inside a scrollable list (above Home Bar).
+        // Priority 2: Drag-scroll inside React Native Fabric ScrollView.
         if !home_bar_zone
             && dy.abs() >= 14
             && dy.abs() > dx.abs()
@@ -744,22 +666,11 @@ impl GestureTracker {
             return true;
         }
 
-        // Priority 3: Swipe up from lower half on non-scrolling screens returns to SpringBoard Home.
-        let is_scrollable = STATE.with(|s| s.screen.is_scrollable());
-        if !is_scrollable && self.start_y >= height as i32 / 2 && dy <= -72 && dy.abs() > dx.abs() * 2 {
-            set_screen(Screen::Apps);
+        // Priority 4: Swipe down on Launcher opens Control Center.
+        if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() && is_active_app("launcher") {
+            STATE.with(|s| s.control_shade = true);
             self.triggered = true;
             return true;
-        }
-
-        // Priority 4: Swipe down on SpringBoard opens Control Center.
-        if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() {
-            let current = STATE.with(|state| state.screen);
-            if current == Screen::Apps {
-                STATE.with(|s| s.control_shade = true);
-                self.triggered = true;
-                return true;
-            }
         }
 
         false
@@ -1065,21 +976,21 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
                 return;
             }
         }
-        // Tapping the iPhone Home Indicator returns cleanly to SpringBoard Home.
-        set_screen(Screen::Apps);
+        // Tapping the iPhone Home Indicator returns cleanly to React Native Launcher Home.
+        open_home();
         return;
     }
 
-    // Tapping the top Dynamic Island toggles iPhone App Switcher from any screen.
+    // Tapping the top Dynamic Island toggles React Native App Switcher from any screen.
     if y < screens::top_bar_h(height as i32) + 4
         && x >= (width as i32 / 2 - 70)
         && x <= (width as i32 / 2 + 70)
     {
-        set_screen(if current == Screen::Switcher {
-            Screen::Apps
+        if is_active_app("switcher") {
+            open_home();
         } else {
-            Screen::Switcher
-        });
+            open_switcher();
+        }
         return;
     }
 
@@ -1126,26 +1037,8 @@ pub fn spawn_counter_app() {
     }
 }
 
-fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
-    let screen = STATE.with(|s| s.screen);
-    match screen {
-        Screen::Apps => {
-            let list_rect = apps::launcher::list_rect(width, height);
-            if !in_rect(start_x, start_y, list_rect) {
-                return false;
-            }
-            let max_s = apps::launcher::max_scroll(width, height);
-            if max_s == 0 {
-                return false;
-            }
-            STATE.with(|s| {
-                s.apps_scroll = (s.apps_scroll - delta_y).clamp(0, max_s);
-            });
-            true
-        }
-        Screen::AppHost => runtime::fabric::scroll_by(delta_y, width, height),
-        _ => false,
-    }
+fn try_scroll_list(_start_x: i32, _start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
+    runtime::fabric::scroll_by(delta_y, width, height)
 }
 
 fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {

@@ -91,6 +91,7 @@ export declare const NativeModules: {
     openDashboard(): void;
     openSettings(): void;
     spawnCounter(): void;
+    clearRecent(): void;
   };
   App: {
     open(appId: string): void;
@@ -185,6 +186,10 @@ export declare function TextInput(props: {
   state: string;
   placeholder?: string;
 }): any;
+
+export declare function AppGrid(props?: { flex?: number }): any;
+
+export declare function RecentList(props?: { flex?: number }): any;
 
 declare global {
   namespace JSX {

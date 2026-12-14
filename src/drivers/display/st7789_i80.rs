@@ -17,7 +17,7 @@ use esp_hal::delay::Delay;
 use esp_hal::gpio::{DriveMode, Level, Output, OutputConfig};
 use esp_hal::ledc::channel::{self, Channel, ChannelIFace};
 use esp_hal::ledc::timer::{self, TimerIFace};
-use esp_hal::ledc::{Ledc, LSGlobalClkSource, LowSpeed};
+use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
 use esp_hal::peripherals::{
     GPIO5, GPIO6, GPIO7, GPIO8, GPIO9, GPIO15, GPIO38, GPIO39, GPIO40, GPIO41, GPIO42, GPIO45,
     GPIO46, GPIO47, GPIO48, LEDC, PSRAM,
@@ -86,19 +86,19 @@ impl St7789I80Display {
         let cfg = OutputConfig::default();
         unsafe {
             core::mem::forget(Output::new(GPIO15::steal(), Level::High, cfg)); // PWR_ON = HIGH
-            core::mem::forget(Output::new(GPIO6::steal(), Level::High, cfg));  // CS
-            core::mem::forget(Output::new(GPIO7::steal(), Level::High, cfg));  // DC
-            core::mem::forget(Output::new(GPIO8::steal(), Level::High, cfg));  // WR
-            core::mem::forget(Output::new(GPIO9::steal(), Level::High, cfg));  // RD = HIGH
-            core::mem::forget(Output::new(GPIO5::steal(), Level::High, cfg));  // RST
-            core::mem::forget(Output::new(GPIO39::steal(), Level::Low, cfg));  // D0
-            core::mem::forget(Output::new(GPIO40::steal(), Level::Low, cfg));  // D1
-            core::mem::forget(Output::new(GPIO41::steal(), Level::Low, cfg));  // D2
-            core::mem::forget(Output::new(GPIO42::steal(), Level::Low, cfg));  // D3
-            core::mem::forget(Output::new(GPIO45::steal(), Level::Low, cfg));  // D4
-            core::mem::forget(Output::new(GPIO46::steal(), Level::Low, cfg));  // D5
-            core::mem::forget(Output::new(GPIO47::steal(), Level::Low, cfg));  // D6
-            core::mem::forget(Output::new(GPIO48::steal(), Level::Low, cfg));  // D7
+            core::mem::forget(Output::new(GPIO6::steal(), Level::High, cfg)); // CS
+            core::mem::forget(Output::new(GPIO7::steal(), Level::High, cfg)); // DC
+            core::mem::forget(Output::new(GPIO8::steal(), Level::High, cfg)); // WR
+            core::mem::forget(Output::new(GPIO9::steal(), Level::High, cfg)); // RD = HIGH
+            core::mem::forget(Output::new(GPIO5::steal(), Level::High, cfg)); // RST
+            core::mem::forget(Output::new(GPIO39::steal(), Level::Low, cfg)); // D0
+            core::mem::forget(Output::new(GPIO40::steal(), Level::Low, cfg)); // D1
+            core::mem::forget(Output::new(GPIO41::steal(), Level::Low, cfg)); // D2
+            core::mem::forget(Output::new(GPIO42::steal(), Level::Low, cfg)); // D3
+            core::mem::forget(Output::new(GPIO45::steal(), Level::Low, cfg)); // D4
+            core::mem::forget(Output::new(GPIO46::steal(), Level::Low, cfg)); // D5
+            core::mem::forget(Output::new(GPIO47::steal(), Level::Low, cfg)); // D6
+            core::mem::forget(Output::new(GPIO48::steal(), Level::Low, cfg)); // D7
         }
 
         let delay = Delay::new();
@@ -229,14 +229,30 @@ fn gpio_set(pin: u8, high: bool) {
 #[inline]
 fn write_bus_u8(val: u8) {
     let mut set_mask = 0u32;
-    if val & 0x01 != 0 { set_mask |= 1 << (39 - 32); }
-    if val & 0x02 != 0 { set_mask |= 1 << (40 - 32); }
-    if val & 0x04 != 0 { set_mask |= 1 << (41 - 32); }
-    if val & 0x08 != 0 { set_mask |= 1 << (42 - 32); }
-    if val & 0x10 != 0 { set_mask |= 1 << (45 - 32); }
-    if val & 0x20 != 0 { set_mask |= 1 << (46 - 32); }
-    if val & 0x40 != 0 { set_mask |= 1 << (47 - 32); }
-    if val & 0x80 != 0 { set_mask |= 1 << (48 - 32); }
+    if val & 0x01 != 0 {
+        set_mask |= 1 << (39 - 32);
+    }
+    if val & 0x02 != 0 {
+        set_mask |= 1 << (40 - 32);
+    }
+    if val & 0x04 != 0 {
+        set_mask |= 1 << (41 - 32);
+    }
+    if val & 0x08 != 0 {
+        set_mask |= 1 << (42 - 32);
+    }
+    if val & 0x10 != 0 {
+        set_mask |= 1 << (45 - 32);
+    }
+    if val & 0x20 != 0 {
+        set_mask |= 1 << (46 - 32);
+    }
+    if val & 0x40 != 0 {
+        set_mask |= 1 << (47 - 32);
+    }
+    if val & 0x80 != 0 {
+        set_mask |= 1 << (48 - 32);
+    }
     let clr_mask = DATA_MASK_HI & !set_mask;
     unsafe {
         core::ptr::write_volatile(GPIO_OUT1_W1TS, set_mask);

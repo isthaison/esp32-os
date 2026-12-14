@@ -14,6 +14,7 @@ những điểm còn cần kiểm chứng trên phần cứng thật.
 | `board-waveshare-s3-lcd-4-3` | ESP32-S3 | 4.3" 800x480 RGB565 | GT911 | - | Wi-Fi/BLE nội bộ |
 | `board-s3-lcd-ev-v1-5` | ESP32-S3 | 4.3" 480x480 RGB565 | GT911/FT5x06 | ES8311 | Wi-Fi/BLE nội bộ |
 | `board-lilygo-t-display-s3-touch` | ESP32-S3 | 1.9" 320x170 ST7789V i80 | CST816S | - | Wi-Fi/BLE nội bộ |
+| `board-esp32-s3-box-3` | ESP32-S3 | 2.4" 320x240 ILI9342C/ST7789 SPI | GT911 | ES8311 + ES7210 | Wi-Fi/BLE nội bộ |
 | `board-s3-devkitc-1` | ESP32-S3 | - | - | - | Wi-Fi/BLE nội bộ |
 
 ## Build và flash
@@ -34,18 +35,24 @@ cargo flash-jc1060p470
 # Sunton ESP32-8048S043C
 cargo build-s3-8048s043
 cargo flash-s3-8048s043
+
+# Espressif ESP32-S3-BOX-3
+cargo build-s3-box-3
+cargo flash-s3-box-3
 ```
 
 Trên Windows, dùng `tools\flash.ps1 -Board <tên-board>` với các tên:
 `p4-function-ev`, `waveshare-p4-7b`, `guition-jc1060p470`,
-`sunton-s3-8048s043`, ...
+`sunton-s3-8048s043`, `s3-box-3`, ...
 
 Partition table tương ứng nằm trong `partitions/<tên-board>.csv`.
 
 > **Lưu ý toolchain Xtensa:** các profile ESP32-S3 cần toolchain Xtensa chính
-> thức của Espressif (`espup install`). Nếu `rustup toolchain list` cho thấy
-> `esp` đang trỏ nhầm sang nightly thường, build S3 sẽ lỗi assembler
-> (`rotw`, `wsr`). Các profile ESP32-P4 chỉ cần target RISC-V có sẵn.
+> thức của Espressif (`espup install`). Trên máy Linux hiện tại, chạy
+> `source ~/export-esp.sh` trước khi build để `xtensa-esp32s3-elf-gcc` có
+> trong `PATH`; nếu thiếu bước này, bước compile vẫn qua nhưng linker báo
+> `xtensa-esp32s3-elf-gcc not found`. Các profile ESP32-P4 chỉ cần target
+> RISC-V có sẵn.
 
 ## Pinout các board mới
 
@@ -84,6 +91,21 @@ Nguồn: board definition PlatformIO `esp32-8048S043C.json`.
 - Backlight GPIO2; GT911 SDA19 / SCL20, reset GPIO38, địa chỉ 0x5D
 - 16 MB flash, 8 MB octal PSRAM
 
+### Espressif ESP32-S3-BOX-3
+
+Nguồn: BSP header công khai `esp-box-3` (`bsp/esp-box-3.h`).
+
+- LCD SPI 4 dây: SCLK GPIO7 / MOSI GPIO6 / CS GPIO5 / DC GPIO4,
+  reset GPIO48 (tích cực mức cao), backlight GPIO47 (LEDC PWM 20 kHz)
+- Panel 2.4" 320x240 RGB565, ILI9342C (một số lô dùng ST7789 — đổi
+  `SpiPanelKind` trong `src/boards/esp32_s3_box_3.rs` nếu màn hình trắng)
+- GT911: I2C SDA GPIO8 / SCL GPIO18, INT GPIO3, địa chỉ 0x5D. Một số lô
+  BOX-3 cũ dùng TT21100 trên cùng bus — profile hiện chỉ hỗ trợ GT911.
+  Chân reset màn hình dùng chung với touch nên display được khởi tạo trước.
+- ES8311 loa + ES7210 mic: I2S MCLK2 / BCLK17 / WS45 / DOUT15 / DIN16,
+  PA enable GPIO46
+- Nút BOOT GPIO0; 16 MB flash, 8 MB octal PSRAM; Wi-Fi/BLE nội bộ
+
 ## Giới hạn đã biết
 
 - **Elecrow CrowPanel 7" (ESP32-P4, RGB 800x480)**: esp-hal 1.2.3 không có
@@ -93,9 +115,10 @@ Nguồn: board definition PlatformIO `esp32-8048S043C.json`.
   driver DSI hiện tại, nhưng tài liệu công khai chưa đủ pin MCLK/codec để cấu
   hình audio, và cần xác nhận panel có phải EK79007 hay không. Chưa thêm
   profile cho tới khi có schematic.
-- **ESP32-S3-BOX-3**: màn hình ST7789/ILI9342 dùng SPI, trong khi driver hiện
-  có chỉ là ST7789 8-bit i80 (LilyGO). Cần viết driver SPI mới trước khi thêm
-  profile.
+- **ESP32-S3-BOX-3**: driver SPI mới (`drv-st7789-spi`) đã build được cho
+  target Xtensa nhưng chưa chạy trên phần cứng thật. Nếu panel trắng, kiểm
+  tra lại biến thể ILI9342C/ST7789 và thử đổi `SpiPanelKind`; nếu touch không
+  nhận, kiểm tra board có dùng TT21100 thay vì GT911 hay không.
 - **Guition JC1060P470C**: chưa có schematic chính thức cho phần ESP32-C6;
   pin SDIO đang dùng theo thiết kế tham chiếu. Nếu Wi-Fi không lên, kiểm tra
   lại CLK/CMD/D0-D3/reset.

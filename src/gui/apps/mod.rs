@@ -1,14 +1,11 @@
-//! Minimal Core OS Shell & React Native Runtime screens driven by [`APP_TABLE`].
+//! Pure React Native UI Runtime host (`APP_TABLE` has only `Screen::AppHost`).
 //!
-//! Only 3 pure OS Shell/Runtime screens remain in firmware:
-//! `Apps` (SpringBoard), `Switcher`, and `AppHost` (the React Native Fabric
-//! renderer). Every single application — including `wifi`, `bluetooth`, `store`,
-//! `settings`, `sysmon`, `tasks`, `camera`, etc. — is rendered 100% through
-//! React Native (`apps/*/App.tsx` -> `.eapp`) backed by [`crate::services`].
+//! 100% of screens — including `launcher`, `switcher`, `wifi`, `bluetooth`,
+//! `store`, `settings`, `sysmon`, `tasks`, `camera`, and every user app — are
+//! rendered through React Native Fabric (`apps/*/App.tsx` -> `.eapp`) backed
+//! by [`crate::services`].
 
 pub mod app_host;
-pub mod launcher;
-pub mod switcher;
 
 use core::fmt::Write;
 
@@ -60,48 +57,20 @@ pub struct AppDescriptor {
     pub on_touch: fn(&TouchCtx<'_>),
 }
 
-fn touch_launcher(c: &TouchCtx<'_>) { launcher::on_touch(c.x, c.y, c.width, c.height, c.apps_scroll); }
-fn touch_switcher(c: &TouchCtx<'_>) { switcher::on_touch(c.x, c.y, c.width, c.height, c.recent_apps, c.switcher_scroll); }
 fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.height); }
 
-/// Central data-driven registry of the 3 OS Shell/Runtime screens (ordered by `Screen::index()`).
-pub const APP_TABLE: [AppDescriptor; 3] = [
-    AppDescriptor {
-        screen: Screen::Apps,
-        id: "apps",
-        title: "Home",
-        icon: Icon::Dashboard,
-        color: theme::rgb(10, 132, 255),
-        category: AppCategory::Shell,
-        is_scrollable: true,
-        show_on_home: false,
-        parent: Screen::Apps,
-        draw: launcher::draw,
-        on_touch: touch_launcher,
-    },
-    AppDescriptor {
-        screen: Screen::Switcher,
-        id: "switcher",
-        title: "Switcher",
-        icon: Icon::Dashboard,
-        color: theme::rgb(10, 132, 255),
-        category: AppCategory::Shell,
-        is_scrollable: true,
-        show_on_home: false,
-        parent: Screen::Apps,
-        draw: switcher::draw,
-        on_touch: touch_switcher,
-    },
+/// Single-entry runtime descriptor: 100% of UI renders through React Native Fabric.
+pub const APP_TABLE: [AppDescriptor; 1] = [
     AppDescriptor {
         screen: Screen::AppHost,
         id: "apphost",
-        title: "App",
-        icon: Icon::Tasks,
-        color: theme::rgb(48, 176, 199),
-        category: AppCategory::Store,
+        title: "React Native",
+        icon: Icon::OsLogo,
+        color: theme::rgb(10, 132, 255),
+        category: AppCategory::Shell,
         is_scrollable: true,
         show_on_home: false,
-        parent: Screen::Apps,
+        parent: Screen::AppHost,
         draw: app_host::draw,
         on_touch: touch_app_host,
     },
@@ -124,10 +93,16 @@ pub fn find_by_arg(text: &str) -> Option<Screen> {
             return Some(entry.screen);
         }
     }
-    match text {
-        "home" | "launcher" => Some(Screen::Apps),
-        _ => None,
+    let target = match text {
+        "home" | "apps" | "launcher" => "launcher",
+        "bt" | "ble" => "bluetooth",
+        "pkg" | "appstore" => "store",
+        other => other,
+    };
+    if crate::kernel::pkg::launch(target).is_ok() {
+        return Some(Screen::AppHost);
     }
+    None
 }
 
 /// Dispatch rendering for the active screen via [`APP_TABLE`] (zero manual match).

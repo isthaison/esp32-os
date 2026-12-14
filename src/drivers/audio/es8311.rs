@@ -139,8 +139,10 @@ pub fn init(
 
     let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
         esp_hal::dma_buffers_impl!(CHUNK_BYTES, CHUNK_BYTES, esp_hal::dma::CHUNK_SIZE);
-    let tx_buf = DmaTxBuf::new(tx_descriptors, tx_buffer).map_err(|_| "I2S TX DMA buffer failed")?;
-    let rx_buf = DmaRxBuf::new(rx_descriptors, rx_buffer).map_err(|_| "I2S RX DMA buffer failed")?;
+    let tx_buf =
+        DmaTxBuf::new(tx_descriptors, tx_buffer).map_err(|_| "I2S TX DMA buffer failed")?;
+    let rx_buf =
+        DmaRxBuf::new(rx_descriptors, rx_buffer).map_err(|_| "I2S RX DMA buffer failed")?;
 
     // Configure ES8311 registers (slave mode, 16-bit I2S, MCLK = 256 * Fs = 4.096 MHz).
     let a = profile.codec_addr;
@@ -239,14 +241,11 @@ pub fn set_volume(percent: u8) -> Result<u8, &'static str> {
 
 /// 64-entry sine table (16-bit signed, amplitude ~14000).
 const SINE64: [i16; 64] = [
-    0, 1372, 2731, 4064, 5358, 6600, 7778, 8881,
-    9899, 10821, 11640, 12346, 12934, 13397, 13731, 13932,
-    14000, 13932, 13731, 13397, 12934, 12346, 11640, 10821,
-    9899, 8881, 7778, 6600, 5358, 4064, 2731, 1372,
-    0, -1372, -2731, -4064, -5358, -6600, -7778, -8881,
-    -9899, -10821, -11640, -12346, -12934, -13397, -13731, -13932,
-    -14000, -13932, -13731, -13397, -12934, -12346, -11640, -10821,
-    -9899, -8881, -7778, -6600, -5358, -4064, -2731, -1372,
+    0, 1372, 2731, 4064, 5358, 6600, 7778, 8881, 9899, 10821, 11640, 12346, 12934, 13397, 13731,
+    13932, 14000, 13932, 13731, 13397, 12934, 12346, 11640, 10821, 9899, 8881, 7778, 6600, 5358,
+    4064, 2731, 1372, 0, -1372, -2731, -4064, -5358, -6600, -7778, -8881, -9899, -10821, -11640,
+    -12346, -12934, -13397, -13731, -13932, -14000, -13932, -13731, -13397, -12934, -12346, -11640,
+    -10821, -9899, -8881, -7778, -6600, -5358, -4064, -2731, -1372,
 ];
 
 fn take_tx() -> Result<(AudioProfile, I2sTx<'static, esp_hal::Blocking>, DmaTxBuf), &'static str> {
@@ -412,7 +411,11 @@ pub fn record_stats(duration_ms: u32) -> Result<MicStats, &'static str> {
     return_rx(rx, rx_buf);
     result?;
 
-    let dc = if count > 0 { (sum as i32) / (count as i32) } else { 0 };
+    let dc = if count > 0 {
+        (sum as i32) / (count as i32)
+    } else {
+        0
+    };
     let mean_sq = if chunk_count > 0 {
         (chunk_mean_sum / chunk_count) as u64
     } else {
@@ -524,7 +527,11 @@ pub fn echo(duration_ms: u32) -> Result<MicStats, &'static str> {
     return_tx(tx, tx_buf);
     result?;
 
-    let dc = if pos > 0 { (sum / pos as i64) as i32 } else { 0 };
+    let dc = if pos > 0 {
+        (sum / pos as i64) as i32
+    } else {
+        0
+    };
     let mean_sq = if pos > 0 { sum_sq / pos as u64 } else { 0 };
     Ok(MicStats {
         samples: pos,

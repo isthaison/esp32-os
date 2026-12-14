@@ -24,7 +24,12 @@ pub struct Cst816Touch {
 
 impl Cst816Touch {
     /// Probe the CST816 controller on `i2c_bus` after pulsing its hardware reset GPIO.
-    pub fn init(address: u8, rst_gpio: u8, panel_w: u16, panel_h: u16) -> Result<Self, &'static str> {
+    pub fn init(
+        address: u8,
+        rst_gpio: u8,
+        panel_w: u16,
+        panel_h: u16,
+    ) -> Result<Self, &'static str> {
         pulse_reset_gpio(rst_gpio);
 
         let mut id = [0u8; 1];
@@ -56,7 +61,10 @@ impl Cst816Touch {
         let (x, y) = if self.landscape {
             // Portrait sensor (170x320) rotated 90° CW into 320x170 landscape.
             let lx = raw_y.min(self.panel_w.saturating_sub(1));
-            let ly = self.panel_h.saturating_sub(1).saturating_sub(raw_x.min(self.panel_h.saturating_sub(1)));
+            let ly = self
+                .panel_h
+                .saturating_sub(1)
+                .saturating_sub(raw_x.min(self.panel_h.saturating_sub(1)));
             (lx, ly)
         } else {
             (

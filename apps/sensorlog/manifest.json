@@ -1,0 +1,9 @@
+{
+  "id": "sensorlog",
+  "title": "Sensor Log",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "iot",
+  "color": "0x2E8B",
+  "description": "Board ADC1/Digital pin sampler with Flash log & voice alert"
+}

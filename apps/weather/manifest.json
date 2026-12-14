@@ -1,0 +1,9 @@
+{
+  "id": "weather",
+  "title": "Weather",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "utility",
+  "color": "0x359F",
+  "description": "Live HTTP weather fetcher (wttr.in) with ES8311 voice readout"
+}

@@ -489,6 +489,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         return f"nav:{m.group(1)}"
     if s == "navigation.goBack()":
         return "nav:back"
+    m = re.match(r'^NativeModules\.Pkg\.setRepo\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"pkg:repo:{m.group(1)}:{m.group(2)}"
     m = re.match(r'^NativeModules\.Pkg\.(install|remove|open)\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"pkg:{m.group(1)}:{m.group(2)}"
@@ -941,6 +944,7 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => NativeModules.System.goHome()}><Text>Home</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Ble.scan()}><Text>BLE</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Pkg.sync()}><Text>Sync</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Pkg.setRepo("msg", "8088")}><Text>Repo</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}><Text>Mute</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}><Text>Reap</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
@@ -985,6 +989,7 @@ const styles = StyleSheet.create({
         "BTN|Home|home|secondary|1",
         "BTN|BLE|ble:scan|secondary|1",
         "BTN|Sync|pkg:sync|secondary|1",
+        "BTN|Repo|pkg:repo:msg:8088|secondary|1",
         "BTN|Mute|beep:mute|secondary|1",
         "BTN|Reap|sys:reap|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",

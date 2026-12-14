@@ -9,11 +9,9 @@ use super::OsService;
 pub struct PkgService;
 
 fn resolve_arg<'a>(key_or_lit: &'a str, buf: &'a mut [u8; app_vm::MAX_STR_LEN]) -> &'a str {
-    let n = app_vm::read_str(key_or_lit, buf).unwrap_or(0);
-    if n > 0 {
-        core::str::from_utf8(&buf[..n]).unwrap_or("").trim()
-    } else {
-        key_or_lit.trim()
+    match app_vm::read_str(key_or_lit, buf) {
+        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        None => key_or_lit.trim(),
     }
 }
 
@@ -85,6 +83,26 @@ impl OsService for PkgService {
                 Ok(()) => Some("Syncing remote repo..."),
                 Err(e) => Some(e),
             };
+        }
+        if let Some(rest) = cmd.strip_prefix("repo:") {
+            let (host_arg, port_arg) = rest.split_once(':').unwrap_or((rest, "8088"));
+            let mut hbuf = [0u8; app_vm::MAX_STR_LEN];
+            let mut pbuf = [0u8; app_vm::MAX_STR_LEN];
+            let host = resolve_arg(host_arg, &mut hbuf);
+            let port_s = resolve_arg(port_arg, &mut pbuf);
+            if host.is_empty() {
+                return Some("Enter repo host IP first");
+            }
+            let port = if port_s.is_empty() {
+                8088
+            } else {
+                match port_s.parse::<u16>() {
+                    Ok(p) if p > 0 => p,
+                    _ => return Some("Invalid port (1..65535)"),
+                }
+            };
+            pkg::set_repo(host, port, "/");
+            return Some("Repo server saved");
         }
         if let Some(arg) = cmd.strip_prefix("install:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];

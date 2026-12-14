@@ -37,7 +37,7 @@ ESP32-OS keeps its firmware size $O(1)$ regardless of how many apps exist in the
 | `fs` | `{fs_files}`, `{fs_free}`, `{int_storage}`, `{ext_storage}`, `{apps_count}` | `fs:save:<f>:<k>`, `fs:load:<f>:<k>`, `fs:rm:<f>`, `fs:mount_sd` |
 | `locale` | `{lang}`, `{clock}`, `{tz}`, `{24h}` | `locale:en`, `locale:vi`, `locale:zh`, `locale:tz+`, `locale:tz-`, `locale:24h` |
 | `net` | `{wifi}`, `{wifi_state}`, `{wifi_ssid}`, `{wifi_aps}` | `net:scan`, `net:connect:<ssid>:<pass>`, `net:disconnect`, `net:wifi`, `net:ble`, `net:store` |
-| `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
+| `pkg` | `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}` | `pkg:sync`, `pkg:repo:<host>:<port>`, `pkg:install:<id>`, `pkg:remove:<id>`, `pkg:open:<id>` |
 | `power` | `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}` | `power:reboot` |
 | `sys` | `{tasks}`, `{services}`, `{heap_pct}`, `{recent_count}`, `{ram_free}`, `{os_ver}` | `sys:app:<id>`, `sys:tasks`, `sys:dashboard`, `sys:settings`, `sys:spawn`, `sys:reap`, `sys:clear_recent` |
 

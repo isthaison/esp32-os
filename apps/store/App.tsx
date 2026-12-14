@@ -2,6 +2,7 @@ import {
   useState,
   Navigator,
   Screen,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
@@ -14,14 +15,22 @@ import {
 
 export default function StoreApp() {
   const [appid, setAppid] = useState("");
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("8088");
+
+  const handleSaveRepo = () => {
+    NativeModules.Pkg.setRepo("host", "port");
+    NativeModules.Pkg.sync();
+    navigation.goBack();
+  };
 
   return (
     <Navigator initial="discover" icon="oslogo">
       <Screen name="discover" title="App Store">
         <View style={styles.col}>
-          <TouchableOpacity style={styles.banner} onPress={() => navigation.navigate("installed")}>
-            <Text style={styles.title}>Installed Apps ({apps_count})</Text>
-            <Text style={styles.val}>{wifi}</Text>
+          <TouchableOpacity style={styles.banner} onPress={() => navigation.navigate("repo")}>
+            <Text style={styles.title}>Repo Server</Text>
+            <Text style={styles.val}>{pkg_repo}</Text>
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
           <List source="pkg_remote" onSelect="appid" flex={1} />
@@ -30,7 +39,10 @@ export default function StoreApp() {
               <Text>Sync Repo</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("installed")}>
-              <Text>Manage Installed</Text>
+              <Text>Installed ({apps_count})</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.navigate("repo")}>
+              <Text>Server</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -50,6 +62,29 @@ export default function StoreApp() {
           </View>
         </View>
       </Screen>
+
+      <Screen name="repo" title="Repo Server">
+        <ScrollView style={styles.col}>
+          <View style={styles.banner}>
+            <Text style={styles.title}>Active Repo</Text>
+            <Text style={styles.valWide}>{pkg_repo}</Text>
+          </View>
+          <View style={styles.banner}>
+            <Text style={styles.title}>Wi-Fi IP</Text>
+            <Text style={styles.valWide}>{wifi}</Text>
+          </View>
+          <TextInput label="Server Host / IP" state="host" placeholder="e.g. 192.168.1.100" />
+          <TextInput label="Port" state="port" placeholder="8088" />
+          <View style={styles.actions}>
+            <TouchableOpacity variant="primary" onPress={handleSaveRepo}>
+              <Text>Save &amp; Sync</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
+              <Text>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </Screen>
     </Navigator>
   );
 }
@@ -58,7 +93,8 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   banner: { flexDirection: "row", height: 42, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   title: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 130 },
+  val: { color: "muted", textAlign: "right", width: 150 },
+  valWide: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   actions: { flexDirection: "row", gap: 8, height: 40 },
 });

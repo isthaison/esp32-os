@@ -85,6 +85,7 @@ export declare const NativeModules: {
   };
   Pkg: {
     sync(): void;
+    setRepo(hostKey: string, portKey: string): void;
     install(appIdOrKey: string): void;
     remove(appIdOrKey: string): void;
     open(appIdOrKey: string): void;

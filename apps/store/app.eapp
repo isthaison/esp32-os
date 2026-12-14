@@ -1,16 +1,19 @@
 STATE|appid=""
+STATE|host=""
+STATE|port="8088"
 ICON|oslogo
 SCR|discover|App Store|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14|nav:installed
-TEXT|Installed Apps ({apps_count})|1|||1
-TEXT|{wifi}|1|muted|right|0|130
+ROW|8|0|42|0|10|card|14|nav:repo
+TEXT|Repo Server|1|||1
+TEXT|{pkg_repo}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
 L|pkg_remote|appid|1
 ROW|8|0|40
 BTN|Sync Repo|pkg:sync|primary|1
-BTN|Manage Installed|nav:installed|secondary|1
+BTN|Installed ({apps_count})|nav:installed|secondary|1
+BTN|Server|nav:repo|secondary|1
 END
 END
 ENDSCR
@@ -24,3 +27,22 @@ BTN|Remove|pkg:remove:appid|danger|1
 END
 END
 ENDSCR
+SCR|repo|Repo Server|
+COL|8|1|0
+ROW|8|0|42|0|10|card|14
+TEXT|Active Repo|1|||1
+TEXT|{pkg_repo}|1|muted|right|1
+END
+ROW|8|0|42|0|10|card|14
+TEXT|Wi-Fi IP|1|||1
+TEXT|{wifi}|1|muted|right|1
+END
+INP|Server Host / IP|host|e.g. 192.168.1.100
+INP|Port|port|8088
+ROW|8|0|40
+BTN|Save &amp; Sync|ev1|primary|1
+BTN|Cancel|nav:back|secondary|1
+END
+END
+ENDSCR
+ON|ev1|pkg:repo:host:port;pkg:sync;nav:back

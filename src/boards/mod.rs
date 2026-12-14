@@ -35,6 +35,36 @@ mod espressif_p4_function_ev;
 #[cfg(feature = "board-p4-function-ev")]
 pub use espressif_p4_function_ev::{BOARD, bring_up_board};
 
+#[cfg(feature = "board-waveshare-p4-7b")]
+mod waveshare_p4_7b;
+#[cfg(feature = "board-waveshare-p4-7b")]
+pub use waveshare_p4_7b::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-guition-jc1060p470")]
+mod guition_jc1060p470;
+#[cfg(feature = "board-guition-jc1060p470")]
+pub use guition_jc1060p470::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-sunton-s3-8048s043")]
+mod sunton_s3_8048s043;
+#[cfg(feature = "board-sunton-s3-8048s043")]
+pub use sunton_s3_8048s043::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-waveshare-p4-nano")]
+mod waveshare_p4_nano;
+#[cfg(feature = "board-waveshare-p4-nano")]
+pub use waveshare_p4_nano::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-waveshare-s3-lcd-7")]
+mod waveshare_s3_lcd_7;
+#[cfg(feature = "board-waveshare-s3-lcd-7")]
+pub use waveshare_s3_lcd_7::{BOARD, bring_up_board};
+
+#[cfg(feature = "board-crowpanel-s3-7")]
+mod crowpanel_s3_7;
+#[cfg(feature = "board-crowpanel-s3-7")]
+pub use crowpanel_s3_7::{BOARD, bring_up_board};
+
 /// Which serial peripheral carries the console.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
@@ -61,6 +91,18 @@ pub struct UartPins {
     pub rx: u8,
 }
 
+/// Panel controller used by a MIPI-DSI board profile.
+///
+/// Both supported panels are 1024x600 RGB565, but they need different vendor
+/// register sequences before the DSI video stream starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PanelKind {
+    /// EK79007 (Espressif ESP32-P4-Function-EV, Waveshare P4 7B).
+    Ek79007,
+    /// JD9165BA (Guition JC1060P470C, 7" 1024x600 IPS).
+    Jd9165,
+}
+
 /// MIPI-DSI display wired to the board, if any.
 #[derive(Clone, Copy)]
 pub struct DisplayProfile {
@@ -68,10 +110,28 @@ pub struct DisplayProfile {
     pub width: u16,
     /// Active height in pixels.
     pub height: u16,
-    /// Backlight-enable GPIO (driven high to light the panel).
+    /// Backlight PWM GPIO.
     pub backlight: u8,
+    /// Panel controller and its vendor init sequence.
+    pub panel: PanelKind,
+    /// Set when the backlight driver is active-low (duty is inverted).
+    pub backlight_inverted: bool,
     /// Panel reset GPIO (active-low).
     pub reset: u8,
+    /// DPI pixel clock in MHz.
+    pub pixel_clock_mhz: u16,
+    /// Horizontal sync pulse width, in pixels.
+    pub hsw: u16,
+    /// Horizontal back porch, in pixels.
+    pub hbp: u16,
+    /// Horizontal front porch, in pixels.
+    pub hfp: u16,
+    /// Vertical sync pulse width, in lines.
+    pub vsw: u16,
+    /// Vertical back porch, in lines.
+    pub vbp: u16,
+    /// Vertical front porch, in lines.
+    pub vfp: u16,
 }
 
 /// 16-bit RGB565 parallel LCD wired to `LCD_CAM` (ESP32-S3).
@@ -93,6 +153,10 @@ pub struct RgbDisplayProfile {
     pub vsw: u16,
     pub vbp: u16,
     pub vfp: u16,
+    /// Optional plain GPIO backlight-enable pin (driven high after the first
+    /// frame). Boards that gate the backlight through an I/O expander leave
+    /// this as `None` and handle it during expander init.
+    pub backlight: Option<u8>,
 }
 
 /// Capacitive touch controller connected over I2C.
@@ -104,6 +168,9 @@ pub struct TouchProfile {
     pub scl: u8,
     /// 7-bit I2C address.
     pub address: u8,
+    /// Optional active-low reset GPIO. When present the driver pulses it
+    /// before probing so panels whose reset is wired to the SoC come up.
+    pub reset: Option<u8>,
 }
 
 /// Onboard ES8311 I2S audio codec + speaker PA.

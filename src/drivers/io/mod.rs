@@ -2,7 +2,12 @@
 
 pub mod button;
 pub mod console;
+pub mod led;
 pub mod power;
+pub mod rtc_pcf85063;
+
+#[cfg(feature = "drv-aw9523")]
+pub mod aw9523;
 
 #[cfg(feature = "drv-ch422g")]
 pub mod ch422g;

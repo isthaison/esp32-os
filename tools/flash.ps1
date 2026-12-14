@@ -16,7 +16,10 @@ param(
         "waveshare-s3-lcd-4-3",
         "s3-lcd-ev-v1-5",
         "t-display-s3-touch",
-        "p4-function-ev"
+        "p4-function-ev",
+        "waveshare-p4-7b",
+        "guition-jc1060p470",
+        "sunton-s3-8048s043"
     )]
     [string]$Board = "s3-lcd-ev-v1-5",
     [string]$PartitionTable = "",
@@ -44,6 +47,15 @@ $boardConfig = switch ($Board) {
     }
     "p4-function-ev" {
         @{ Chip = "esp32p4"; Target = "riscv32imafc-unknown-none-elf"; Feature = "board-p4-function-ev" }
+    }
+    "waveshare-p4-7b" {
+        @{ Chip = "esp32p4"; Target = "riscv32imafc-unknown-none-elf"; Feature = "board-waveshare-p4-7b" }
+    }
+    "guition-jc1060p470" {
+        @{ Chip = "esp32p4"; Target = "riscv32imafc-unknown-none-elf"; Feature = "board-guition-jc1060p470" }
+    }
+    "sunton-s3-8048s043" {
+        @{ Chip = "esp32s3"; Target = "xtensa-esp32s3-none-elf"; Feature = "board-sunton-s3-8048s043" }
     }
 }
 

@@ -35,9 +35,45 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+IS_WINDOWS = os.name == "nt"
 LOCAL_APPDATA = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
-TARGET_DIR = os.path.join(LOCAL_APPDATA, "esp32-os-target")
+TARGET_DIR = (
+    os.path.join(LOCAL_APPDATA, "esp32-os-target")
+    if IS_WINDOWS
+    else os.path.expanduser("~/.cache/esp32-os-target")
+)
 USER_PROFILE = os.environ.get("USERPROFILE", os.path.expanduser("~"))
+CARGO_BIN_DIR = os.path.expanduser("~/.cargo/bin")
+
+# Board profile -> (cargo alias, target triple, chip, extra flash args)
+BOARD_PROFILES: Dict[str, Dict[str, Any]] = {
+    "p4-function-ev": {
+        "alias": "build-p4",
+        "target": "riscv32imafc-unknown-none-elf",
+        "chip": "esp32p4",
+        "bootloader": "bootloader-p4-v01.bin",
+        "partition_table": "partitions/p4-function-ev.csv",
+        "min_chip_rev": "0.0",
+    },
+    "p4-ota": {
+        "alias": "build-p4-ota",
+        "target": "riscv32imafc-unknown-none-elf",
+        "chip": "esp32p4",
+        "bootloader": "bootloader-p4-v01.bin",
+        "partition_table": "partitions/p4-function-ev.csv",
+        "min_chip_rev": "0.0",
+    },
+    "p4-7b": {"alias": "build-p4-7b", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
+    "p4-nano": {"alias": "build-p4-nano", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
+    "jc1060p470": {"alias": "build-jc1060p470", "target": "riscv32imafc-unknown-none-elf", "chip": "esp32p4"},
+    "s3-lcd-ev-v1-5": {"alias": "build-s3-lcd-ev-v1-5", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "waveshare-s3-lcd-4-3": {"alias": "build-s3-lcd-4-3", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "s3-devkitc-1": {"alias": "build-s3", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "t-display-s3-touch": {"alias": "build-t-display-s3-touch", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "s3-8048s043": {"alias": "build-s3-8048s043", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "s3-lcd-7": {"alias": "build-s3-lcd-7", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+    "crowpanel-s3-7": {"alias": "build-crowpanel-s3-7", "target": "xtensa-esp32s3-none-elf", "chip": "esp32s3"},
+}
 
 DEFAULT_MCP_HOST = "127.0.0.1"
 DEFAULT_MCP_PORT = 8765
@@ -52,12 +88,19 @@ def detect_serial_ports() -> List[Dict[str, str]]:
 
         for p in list_ports.comports():
             hwid = (p.hwid or "").upper()
+            desc = p.description or p.device
+            if not IS_WINDOWS and p.device.startswith("/dev/ttyS") and (desc == "n/a" or hwid == "N/A"):
+                continue
             kind = (
                 "USB"
                 if "303A" in hwid
-                else ("UART" if any(v in hwid for v in ("10C4", "1A86", "0403")) else "COM")
+                else (
+                    "UART"
+                    if any(v in hwid for v in ("10C4", "1A86", "0403")) or "TTYUSB" in p.device.upper()
+                    else ("USB" if "TTYACM" in p.device.upper() else "COM")
+                )
             )
-            ports.append({"port": p.device, "desc": p.description or p.device, "kind": kind})
+            ports.append({"port": p.device, "desc": desc, "kind": kind})
         return ports
     except Exception:
         pass
@@ -106,7 +149,7 @@ def decode_frame332_to_png(frame_line: str, upscale: int = 480) -> bytes:
         rgb[idx + 2] = (px & 0x03) * 255 // 3
         idx += 3
     img = Image.frombytes("RGB", (w, h), bytes(rgb))
-    if upscale and (upscale != w or upscale != h):
+    if upscale and w < upscale and h < upscale:
         img = img.resize((upscale, upscale), Image.NEAREST)
     out = io.BytesIO()
     img.save(out, format="PNG")
@@ -132,8 +175,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "properties": {
                 "board": {
                     "type": "string",
-                    "description": "Board profile (default: s3-lcd-ev-v1-5)",
-                    "enum": ["s3-lcd-ev-v1-5", "waveshare-s3-lcd-4-3", "s3-devkitc-1", "p4-function-ev"],
+                    "description": "Board profile (default: p4-function-ev on Linux, s3-lcd-ev-v1-5 on Windows)",
+                    "enum": list(BOARD_PROFILES.keys()),
                 },
                 "release": {"type": "boolean", "description": "Build in release mode (default: false)"},
             },
@@ -142,16 +185,22 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     },
     {
         "name": "flash_firmware",
-        "description": "Build (optional) and flash esp32-os firmware onto the connected board via tools/flash.ps1. Safely releases Studio's COM port during flashing.",
+        "description": "Build (optional) and flash esp32-os firmware onto the connected board. Uses espflash directly on Linux or tools/flash.ps1 on Windows.",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "board": {
+                    "type": "string",
+                    "description": "Board profile (default: p4-function-ev on Linux, s3-lcd-ev-v1-5 on Windows)",
+                    "enum": list(BOARD_PROFILES.keys()),
+                },
                 "mode": {
                     "type": "string",
-                    "description": "Port selection mode: usb (fastest), uart, or auto (default: usb)",
+                    "description": "Port selection mode: usb (fastest), uart, or auto (default: auto on Linux, usb on Windows)",
                     "enum": ["auto", "usb", "uart"],
                 },
-                "port": {"type": "string", "description": "Optional explicit COM port (e.g. COM4 or COM3)"},
+                "port": {"type": "string", "description": "Optional explicit serial port (e.g. /dev/ttyUSB0 or COM4)"},
+                "baud": {"type": "integer", "description": "Flash baud rate (default: 921600)"},
                 "release": {"type": "boolean", "description": "Use release build (default: false)"},
                 "skip_build": {"type": "boolean", "description": "Flash existing binary without rebuilding (default: false)"},
             },
@@ -171,14 +220,27 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "serial_command",
-        "description": "Send a shell command to esp32-os (e.g. 'mem', 'ui status', 'ui maps', 'wifi scan', 'ble list', 'config') and return the serial output.",
+        "name": "reset_board",
+        "description": "Hard-reset the ESP32 board via DTR/RTS pulse and capture its boot log until the shell prompt is ready.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "Shell command to execute on the ESP32-S3"},
-                "port": {"type": "string", "description": "Optional COM port (uses active Studio port or auto-detects UART/USB)"},
-                "wait_ms": {"type": "integer", "description": "Milliseconds to wait for response (default: 450, max: 15000)"},
+                "port": {"type": "string", "description": "Optional serial port (e.g. /dev/ttyUSB0)"},
+                "wait_ms": {"type": "integer", "description": "Max milliseconds to wait for boot log (default: 5500, max: 15000)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "serial_command",
+        "description": "Send a shell command to esp32-os (e.g. 'camera capture', 'c6 status', 'wifi scan', 'wifi connect SSID PASS', 'net status', 'mem', 'ui camera') and return the serial output.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to execute on the board"},
+                "port": {"type": "string", "description": "Optional serial port (uses active Studio port or auto-detects UART/USB)"},
+                "wait_ms": {"type": "integer", "description": "Milliseconds to wait for response (default: 600, max: 30000)"},
+                "expect_prefix": {"type": "string", "description": "Optional substring/prefix to wait for early completion (e.g. 'esp32-os>' or 'net: DHCP IP')"},
             },
             "required": ["command"],
             "additionalProperties": False,
@@ -248,6 +310,18 @@ class Esp32McpCore:
         self.on_log = on_log
         self.request_count = 0
         self._standalone_lock = threading.Lock()
+        self._serial_cache: Dict[str, Any] = {}
+
+    def _close_cached_serial(self, port: Optional[str] = None):
+        with self._standalone_lock:
+            keys = [port] if port else list(self._serial_cache.keys())
+            for k in keys:
+                s = self._serial_cache.pop(k, None)
+                if s is not None:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
 
     def _log(self, msg: str):
         if self.on_log:
@@ -357,34 +431,45 @@ class Esp32McpCore:
                     if ser is not None:
                         return self._raw_serial_io(ser, wire, wait_s, expect_prefix, timeout_s)
 
-        # 2. Standalone transient open.
+        # 2. Standalone persistent handle (avoids Linux DTR/RTS reset on open/close).
         import serial
 
         target_port = self._pick_port(port, prefer_kind="UART" if not is_remote else "USB")
         with self._standalone_lock:
-            s = serial.Serial()
-            s.port = target_port
-            s.baudrate = 115200
-            s.timeout = 0.05
-            s.dtr = False
-            s.rts = False
-            s.open()
-            try:
-                s.reset_input_buffer()
-                uart_mode = True
-                if is_remote:
-                    s.write(b"PING\r\n")
-                    time.sleep(0.18)
-                    probe = s.read_all().decode("utf-8", errors="replace")
-                    uart_mode = '"os":"esp32-os"' not in probe
-                wire = (
-                    (f"remote {cmd}\r" if uart_mode else f"{cmd}\r\n")
-                    if is_remote
-                    else f"{cmd}\r"
-                )
-                return self._raw_serial_io(s, wire, wait_s, expect_prefix, timeout_s)
-            finally:
-                s.close()
+            s = self._serial_cache.get(target_port)
+            if s is None or not getattr(s, "is_open", False):
+                s = serial.Serial()
+                s.port = target_port
+                s.baudrate = 115200
+                s.timeout = 0.05
+                s.dtr = False
+                s.rts = False
+                s.open()
+                if not IS_WINDOWS:
+                    try:
+                        import termios
+                        attrs = termios.tcgetattr(s.fileno())
+                        attrs[2] &= ~termios.HUPCL
+                        termios.tcsetattr(s.fileno(), termios.TCSANOW, attrs)
+                    except Exception:
+                        pass
+                # If opening the port triggered a boot, wait briefly for prompt if needed.
+                time.sleep(0.15)
+                self._serial_cache[target_port] = s
+
+            s.reset_input_buffer()
+            uart_mode = True
+            if is_remote:
+                s.write(b"PING\r\n")
+                time.sleep(0.18)
+                probe = s.read_all().decode("utf-8", errors="replace")
+                uart_mode = '"os":"esp32-os"' not in probe
+            wire = (
+                (f"remote {cmd}\r" if uart_mode else f"{cmd}\r\n")
+                if is_remote
+                else f"{cmd}\r\n"
+            )
+            return self._raw_serial_io(s, wire, wait_s, expect_prefix, timeout_s)
 
     @staticmethod
     def _raw_serial_io(
@@ -407,16 +492,55 @@ class Esp32McpCore:
                     if idx != -1:
                         nl = buf.find("\n", idx)
                         if nl != -1:
-                            return buf[idx:nl].strip()
+                            return buf.strip() if expect_prefix == "esp32-os>" else buf[idx:nl].strip()
                 else:
                     time.sleep(0.02)
             idx = buf.find(expect_prefix)
             if idx != -1:
-                return buf[idx:].splitlines()[0].strip()
+                return buf.strip() if expect_prefix == "esp32-os>" else buf[idx:].splitlines()[0].strip()
             return buf.strip()
 
-        time.sleep(max(0.05, min(wait_s, 15.0)))
+        time.sleep(max(0.05, min(wait_s, 30.0)))
         return ser.read_all().decode("utf-8", errors="replace").strip()
+
+    @staticmethod
+    def _build_linux_env() -> Dict[str, str]:
+        env = os.environ.copy()
+        cargo_bin = CARGO_BIN_DIR
+        if cargo_bin not in env.get("PATH", ""):
+            env["PATH"] = f"{cargo_bin}:{env.get('PATH', '')}"
+        return env
+
+    def _run_build(self, board: str, release: bool) -> Tuple[int, str]:
+        prof = BOARD_PROFILES.get(board)
+        if not prof:
+            return 1, f"Unknown board profile: {board}"
+        rel_flag = " --release" if release else ""
+        if IS_WINDOWS:
+            ps_cmd = (
+                f"$env:PATH = \"$env:USERPROFILE\\.cargo\\bin;$env:PATH\"; "
+                f"if (Test-Path \"$env:USERPROFILE\\export-esp.ps1\") {{ . \"$env:USERPROFILE\\export-esp.ps1\" | Out-Null }}; "
+                f"cargo {prof['alias']}{rel_flag} --target-dir \"{TARGET_DIR}\""
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+        else:
+            cmd = f"cargo {prof['alias']}{rel_flag}"
+            res = subprocess.run(
+                ["bash", "-lc", cmd],
+                cwd=REPO_ROOT,
+                env=self._build_linux_env(),
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+        combined = (res.stdout + "\n" + res.stderr).strip()
+        return res.returncode, combined
 
     # ── Tool Implementations ─────────────────────────────────────────────────
 
@@ -428,16 +552,24 @@ class Esp32McpCore:
             return [{"type": "text", "text": json.dumps(payload, indent=2)}], False
 
         if name == "check_environment":
-            rustup_ok = shutil.which("rustup") is not None
-            espflash_ok = shutil.which("espflash") is not None or os.path.exists(
+            rustup_ok = shutil.which("rustup") is not None or os.path.exists(os.path.join(CARGO_BIN_DIR, "rustup"))
+            espflash_bin = shutil.which("espflash") or (
                 os.path.join(USER_PROFILE, ".cargo", "bin", "espflash.exe")
+                if IS_WINDOWS
+                else os.path.join(CARGO_BIN_DIR, "espflash")
             )
-            export_ok = os.path.exists(os.path.join(USER_PROFILE, "export-esp.ps1"))
+            espflash_ok = os.path.exists(espflash_bin) or shutil.which("espflash") is not None
+            export_ok = os.path.exists(os.path.join(USER_PROFILE, "export-esp.ps1")) if IS_WINDOWS else True
             esp_tc = False
             if rustup_ok:
                 try:
-                    out = subprocess.check_output(["rustup", "toolchain", "list"], text=True, stderr=subprocess.DEVNULL)
-                    esp_tc = "esp" in out
+                    out = subprocess.check_output(
+                        ["rustup", "toolchain", "list"],
+                        env=self._build_linux_env() if not IS_WINDOWS else None,
+                        text=True,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    esp_tc = ("esp" in out) or ("nightly" in out)
                 except Exception:
                     pass
             try:
@@ -451,6 +583,7 @@ class Esp32McpCore:
             except Exception:
                 pillow_ok = False
             info = {
+                "os": "windows" if IS_WINDOWS else "linux",
                 "repo_root": REPO_ROOT,
                 "target_dir": TARGET_DIR,
                 "rustup": rustup_ok,
@@ -464,27 +597,18 @@ class Esp32McpCore:
             return [{"type": "text", "text": json.dumps(info, indent=2)}], False
 
         if name == "build_firmware":
-            board = args.get("board", "s3-lcd-ev-v1-5")
+            default_board = "s3-lcd-ev-v1-5" if IS_WINDOWS else "p4-function-ev"
+            board = args.get("board", default_board)
             release = bool(args.get("release", False))
-            rel_flag = " --release" if release else ""
-            ps_cmd = (
-                f"$env:PATH = \"$env:USERPROFILE\\.cargo\\bin;$env:PATH\"; "
-                f"if (Test-Path \"$env:USERPROFILE\\export-esp.ps1\") {{ . \"$env:USERPROFILE\\export-esp.ps1\" | Out-Null }}; "
-                f"cargo build-{board}{rel_flag} --target-dir \"{TARGET_DIR}\""
-            )
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps_cmd],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                timeout=240,
-            )
-            combined = (res.stdout + "\n" + res.stderr).strip()
-            return [{"type": "text", "text": f"exit_code={res.returncode}\n{combined}"}], (res.returncode != 0)
+            rc, combined = self._run_build(board, release)
+            return [{"type": "text", "text": f"exit_code={rc}\n{combined}"}], (rc != 0)
 
         if name == "flash_firmware":
-            mode = args.get("mode", "usb")
+            default_board = "s3-lcd-ev-v1-5" if IS_WINDOWS else "p4-function-ev"
+            board = args.get("board", default_board)
+            mode = args.get("mode", "usb" if IS_WINDOWS else "auto")
             port = args.get("port")
+            baud = int(args.get("baud", 921600))
             release = bool(args.get("release", False))
             skip_build = bool(args.get("skip_build", False))
 
@@ -498,35 +622,80 @@ class Esp32McpCore:
                     pass
                 time.sleep(0.25)
 
-            ps_args = [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                os.path.join(REPO_ROOT, "tools", "flash.ps1"),
-                "-Mode",
-                mode,
-            ]
-            if port:
-                ps_args += ["-Port", str(port)]
-            if release:
-                ps_args.append("-Release")
-            if skip_build:
-                ps_args.append("-SkipBuild")
+            if IS_WINDOWS:
+                ps_args = [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    os.path.join(REPO_ROOT, "tools", "flash.ps1"),
+                    "-Mode",
+                    mode,
+                ]
+                if port:
+                    ps_args += ["-Port", str(port)]
+                if release:
+                    ps_args.append("-Release")
+                if skip_build:
+                    ps_args.append("-SkipBuild")
+                res = subprocess.run(ps_args, cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
+                rc = res.returncode
+                combined = (res.stdout + "\n" + res.stderr).strip()
+            else:
+                prof = BOARD_PROFILES.get(board)
+                if not prof:
+                    return [{"type": "text", "text": f"Unknown board profile: {board}"}], True
+                logs: List[str] = []
+                if not skip_build:
+                    b_rc, b_out = self._run_build(board, release)
+                    logs.append(b_out)
+                    if b_rc != 0:
+                        return [{"type": "text", "text": f"exit_code={b_rc}\n{b_out}"}], True
+                target_port = self._pick_port(port, prefer_kind="UART" if mode == "uart" else ("USB" if mode == "usb" else "UART"))
+                self._close_cached_serial(target_port)
+                profile_dir = "release" if release else "debug"
+                elf_path = os.path.join(TARGET_DIR, prof["target"], profile_dir, "esp32-os")
+                espflash_cmd = [
+                    "espflash",
+                    "flash",
+                    "--chip",
+                    prof["chip"],
+                    "--port",
+                    target_port,
+                    "--baud",
+                    str(baud),
+                    "--non-interactive",
+                ]
+                if prof.get("min_chip_rev"):
+                    espflash_cmd += ["--min-chip-rev", str(prof["min_chip_rev"])]
+                if prof.get("bootloader"):
+                    espflash_cmd += ["--bootloader", os.path.join(TARGET_DIR, prof["bootloader"])]
+                if prof.get("partition_table"):
+                    espflash_cmd += ["--partition-table", os.path.join(REPO_ROOT, prof["partition_table"])]
+                espflash_cmd.append(elf_path)
+                res = subprocess.run(
+                    espflash_cmd,
+                    cwd=REPO_ROOT,
+                    env=self._build_linux_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                rc = res.returncode
+                logs.append((res.stdout + "\n" + res.stderr).strip())
+                combined = "\n".join(x for x in logs if x)
 
-            res = subprocess.run(ps_args, cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
-            combined = (res.stdout + "\n" + res.stderr).strip()
-
-            if was_connected and self.studio and res.returncode == 0:
+            if was_connected and self.studio and rc == 0:
                 try:
                     self.studio.root.after(1200, self.studio._auto_connect_on_start)
                 except Exception:
                     pass
 
-            return [{"type": "text", "text": f"exit_code={res.returncode}\n{combined}"}], (res.returncode != 0)
+            return [{"type": "text", "text": f"exit_code={rc}\n{combined}"}], (rc != 0)
 
         if name == "flash_c6":
+            self._close_cached_serial(args.get("port"))
             was_connected = False
             if self.studio and getattr(self.studio, "ser", None):
                 was_connected = True
@@ -561,13 +730,64 @@ class Esp32McpCore:
             combined = (res.stdout + "\n" + res.stderr).strip()
             return [{"type": "text", "text": f"exit_code={res.returncode}\n{combined}"}], (res.returncode != 0)
 
+        if name == "reset_board":
+            import serial
+
+            port = args.get("port")
+            wait_ms = max(500, min(int(args.get("wait_ms", 5500)), 15000))
+            target_port = self._pick_port(port, prefer_kind="UART")
+            with self._standalone_lock:
+                s = self._serial_cache.get(target_port)
+                if s is None or not getattr(s, "is_open", False):
+                    s = serial.Serial()
+                    s.port = target_port
+                    s.baudrate = 115200
+                    s.timeout = 0.1
+                    s.dtr = False
+                    s.rts = False
+                    s.open()
+                    if not IS_WINDOWS:
+                        try:
+                            import termios
+                            attrs = termios.tcgetattr(s.fileno())
+                            attrs[2] &= ~termios.HUPCL
+                            termios.tcsetattr(s.fileno(), termios.TCSANOW, attrs)
+                        except Exception:
+                            pass
+                    self._serial_cache[target_port] = s
+                s.reset_input_buffer()
+                s.dtr = False
+                s.rts = True
+                time.sleep(0.15)
+                s.rts = False
+                deadline = time.time() + (wait_ms / 1000.0)
+                buf = ""
+                while time.time() < deadline:
+                    n = s.in_waiting
+                    if n:
+                        buf += s.read(n).decode("utf-8", errors="replace")
+                        if "esp32-os>" in buf and time.time() + 0.5 < deadline:
+                            time.sleep(0.3)
+                            buf += s.read(s.in_waiting or 0).decode("utf-8", errors="replace")
+                            break
+                    time.sleep(0.05)
+                return [{"type": "text", "text": buf.strip() or "(no boot output)"}], False
+
         if name == "serial_command":
             cmd = str(args.get("command", "")).strip()
             if not cmd:
                 return [{"type": "text", "text": "Error: 'command' is required."}], True
-            wait_ms = int(args.get("wait_ms", 450))
+            wait_ms = max(50, min(int(args.get("wait_ms", 600)), 30000))
+            expect_prefix = args.get("expect_prefix")
             port = args.get("port")
-            out = self._exec_serial_exchange(cmd, is_remote=False, port=port, wait_s=wait_ms / 1000.0)
+            out = self._exec_serial_exchange(
+                cmd,
+                is_remote=False,
+                port=port,
+                wait_s=wait_ms / 1000.0,
+                expect_prefix=expect_prefix,
+                timeout_s=wait_ms / 1000.0,
+            )
             return [{"type": "text", "text": out or "(no output)"}], False
 
         if name == "device_state":
@@ -791,11 +1011,12 @@ def run_stdio_server(proxy_url: Optional[str] = None):
 
 def build_mcp_config_stdio() -> Dict[str, Any]:
     script_path = os.path.abspath(__file__)
+    py_cmd = "python" if IS_WINDOWS else "python3"
     return {
         "mcpServers": {
             "esp32-os": {
-                "command": "python",
-                "args": [script_path],
+                "command": py_cmd,
+                "args": [script_path, "--no-proxy"],
             }
         }
     }

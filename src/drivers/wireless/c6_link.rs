@@ -4,6 +4,7 @@
 //! ESP32-C6 SDIO slave, and wraps/unwraps 12-byte ESP-Hosted-MCU payload headers
 //! for Wi-Fi RPC (`ESP_SERIAL_IF`) and Bluetooth H4 HCI (`ESP_HCI_IF`).
 
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
@@ -61,6 +62,9 @@ static LINK: Mutex<LinkState> = Mutex::new(LinkState {
 
 static SEQ_NUM: AtomicU16 = AtomicU16::new(1);
 static LAST_INIT_EVT: AtomicU32 = AtomicU32::new(0);
+static STA_RX_QUEUE: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
+static SERIAL_RX_QUEUE: Mutex<VecDeque<RxFrame>> = Mutex::new(VecDeque::new());
+static HCI_RX_QUEUE: Mutex<VecDeque<RxFrame>> = Mutex::new(VecDeque::new());
 
 fn read_u32_reg(addr: u32) -> Result<u32, &'static str> {
     let mut b = [0u8; 4];
@@ -101,6 +105,9 @@ fn sync_counters() -> Result<(), &'static str> {
         s.rx_packets = 0;
         s.ready = true;
     });
+    STA_RX_QUEUE.with(|q| q.clear());
+    SERIAL_RX_QUEUE.with(|q| q.clear());
+    HCI_RX_QUEUE.with(|q| q.clear());
     // Clear any stale host interrupts on slave, then signal ESP_OPEN_DATA_PATH
     // via SLCHOST_CONF_W7 (0x008C) so the C6 activates its ESP-Hosted data path.
     clear_slave_int();
@@ -125,14 +132,10 @@ fn wait_priv_init_event() -> Result<bool, &'static str> {
 
 /// Initialise the SDIO host + ESP32-C6 link.
 pub fn init(profile: C6Profile) -> Result<SdioCardInfo, &'static str> {
-    let mut card = sdio_host::init(profile)?;
-    let synced = sync_counters().and_then(|_| wait_priv_init_event());
-    if synced.is_err() {
-        // Stale C6 SDIO state from a warm P4 reboot — reset C6 once and re-sync.
-        card = sdio_host::reset_and_reinit()?;
-        sync_counters()?;
-        let _ = wait_priv_init_event()?;
-    }
+    let _ = sdio_host::init(profile)?;
+    let card = sdio_host::reset_and_reinit()?;
+    sync_counters()?;
+    let _ = wait_priv_init_event()?;
     Ok(card)
 }
 
@@ -144,6 +147,10 @@ pub fn reset() -> Result<SdioCardInfo, &'static str> {
     sync_counters()?;
     let _ = poll_rx_once();
     Ok(card)
+}
+
+pub fn open_data_path() {
+    let _ = sdio_host::cmd52_write(1, SLCHOST_CONF_W7, HOST_INTR_OPEN_DATA_PATH);
 }
 
 pub fn is_ready() -> bool {
@@ -232,7 +239,7 @@ pub fn send_frame(if_type: u8, pkt_type: u8, payload: &[u8]) -> Result<(), &'sta
     buf[..PAYLOAD_HEADER_LEN].copy_from_slice(&hdr);
     buf[PAYLOAD_HEADER_LEN..total_len].copy_from_slice(payload);
 
-    let addr = ESP_SLAVE_CMD53_END_ADDR - (total_len as u32);
+    let addr = ESP_SLAVE_CMD53_END_ADDR - (wire_len as u32);
     sdio_host::cmd53_write(1, addr, true, &buf)?;
 
     LINK.with(|s| {
@@ -249,8 +256,78 @@ pub struct RxFrame {
     pub payload: Vec<u8>,
 }
 
+/// Drain pending SDIO RX frames and route them to per-interface queues.
+pub fn pump_rx() -> Result<usize, &'static str> {
+    if !is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
+    let mut count = 0usize;
+    for _ in 0..16 {
+        let Some(frame) = poll_rx_raw()? else {
+            break;
+        };
+        count += 1;
+        match frame.if_type {
+            IF_STA => {
+                STA_RX_QUEUE.with(|q| {
+                    if q.len() >= 16 {
+                        let _ = q.pop_front();
+                    }
+                    q.push_back(frame.payload);
+                });
+            }
+            IF_SERIAL => {
+                SERIAL_RX_QUEUE.with(|q| {
+                    if q.len() >= 16 {
+                        let _ = q.pop_front();
+                    }
+                    q.push_back(frame);
+                });
+            }
+            IF_HCI => {
+                HCI_RX_QUEUE.with(|q| {
+                    if q.len() >= 24 {
+                        let _ = q.pop_front();
+                    }
+                    q.push_back(frame);
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(count)
+}
+
+/// Pop an Ethernet frame received on the Wi-Fi STA data interface (`IF_STA`).
+pub fn pop_sta_rx() -> Option<Vec<u8>> {
+    let _ = pump_rx();
+    STA_RX_QUEUE.with(|q| q.pop_front())
+}
+
+/// Pop an RPC/serial frame (`IF_SERIAL`).
+pub fn pop_serial_rx() -> Result<Option<RxFrame>, &'static str> {
+    if let Some(f) = SERIAL_RX_QUEUE.with(|q| q.pop_front()) {
+        return Ok(Some(f));
+    }
+    pump_rx()?;
+    Ok(SERIAL_RX_QUEUE.with(|q| q.pop_front()))
+}
+
+/// Pop a BLE HCI frame (`IF_HCI`).
+pub fn pop_hci_rx() -> Result<Option<RxFrame>, &'static str> {
+    if let Some(f) = HCI_RX_QUEUE.with(|q| q.pop_front()) {
+        return Ok(Some(f));
+    }
+    pump_rx()?;
+    Ok(HCI_RX_QUEUE.with(|q| q.pop_front()))
+}
+
 /// Poll once for an incoming packet from ESP32-C6 over SDIO Function 1.
 pub fn poll_rx_once() -> Result<Option<RxFrame>, &'static str> {
+    poll_rx_raw()
+}
+
+fn poll_rx_raw() -> Result<Option<RxFrame>, &'static str> {
     if !is_ready() {
         return Err("C6 SDIO link not ready");
     }
@@ -259,13 +336,21 @@ pub fn poll_rx_once() -> Result<Option<RxFrame>, &'static str> {
     if avail == 0 {
         return Ok(None);
     }
+    if avail > 16384 {
+        let tok = read_tx_token().unwrap_or(0xFFFF);
+        let iraw = read_u32_reg(SLCHOST_INT_RAW).unwrap_or(0xFFFF_FFFF);
+        crate::kprintln!(
+            "c6: rx wrap? rx_cnt={} got={} tok={} int_raw={:#010x}",
+            rx_cnt,
+            LINK.with(|s| s.rx_got_bytes),
+            tok,
+            iraw
+        );
+        return Err("C6 SDIO counter reset");
+    }
 
     let req_len = avail.min(2048);
-    let wire_len = if req_len <= SDIO_BLOCK_SIZE {
-        (req_len + 3) & !3
-    } else {
-        (req_len + SDIO_BLOCK_SIZE - 1) & !(SDIO_BLOCK_SIZE - 1)
-    };
+    let wire_len = (req_len + SDIO_BLOCK_SIZE - 1) & !(SDIO_BLOCK_SIZE - 1);
     let mut raw = alloc::vec![0u8; wire_len];
     let addr = ESP_SLAVE_CMD53_END_ADDR - (req_len as u32);
     sdio_host::cmd53_read(1, addr, true, &mut raw)?;

@@ -48,13 +48,14 @@ pub enum Screen {
     Settings,
     TimeSettings,
     About,
+    TouchTest,
     Apps,
     Switcher,
 }
 
 impl Screen {
     /// All screens, in cycle order.
-    pub const ALL: [Screen; 16] = [
+    pub const ALL: [Screen; 17] = [
         Screen::Dashboard,
         Screen::Tasks,
         Screen::Control,
@@ -69,6 +70,7 @@ impl Screen {
         Screen::Settings,
         Screen::TimeSettings,
         Screen::About,
+        Screen::TouchTest,
         Screen::Apps,
         Screen::Switcher,
     ];
@@ -90,8 +92,9 @@ impl Screen {
             Screen::Settings => 11,
             Screen::TimeSettings => 12,
             Screen::About => 13,
-            Screen::Apps => 14,
-            Screen::Switcher => 15,
+            Screen::TouchTest => 14,
+            Screen::Apps => 15,
+            Screen::Switcher => 16,
         }
     }
 
@@ -112,6 +115,7 @@ impl Screen {
             Screen::Settings => "settings",
             Screen::TimeSettings => "time",
             Screen::About => "about",
+            Screen::TouchTest => "touch",
             Screen::Apps => "apps",
             Screen::Switcher => "switcher",
         }
@@ -145,8 +149,9 @@ impl Screen {
             "12" | "settings" | "prefs" => Some(Screen::Settings),
             "13" | "time" | "datetime" | "tz" => Some(Screen::TimeSettings),
             "14" | "about" | "info" => Some(Screen::About),
-            "15" | "apps" | "launcher" => Some(Screen::Apps),
-            "16" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
+            "15" | "touch" | "touchtest" => Some(Screen::TouchTest),
+            "16" | "apps" | "launcher" => Some(Screen::Apps),
+            "17" | "switcher" | "recent" | "recents" => Some(Screen::Switcher),
             _ => None,
         }
     }
@@ -660,6 +665,9 @@ impl GestureTracker {
             if self.release_count < 2 {
                 return false;
             }
+            if STATE.with(|s| s.screen == Screen::TouchTest) {
+                apps::touch_test::release();
+            }
             if !self.triggered {
                 let dx = self.last_x - self.start_x;
                 let dy = self.last_y - self.start_y;
@@ -711,6 +719,14 @@ impl GestureTracker {
                 self.triggered = true;
                 return changed || true;
             }
+            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
+            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
+                && y < height as i32 - if height < 240 { 34 } else { 64 }
+                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
+            {
+                apps::touch_test::record(x, y);
+                return true;
+            }
             return false;
         }
 
@@ -734,6 +750,14 @@ impl GestureTracker {
             }
             if step_dy != 0 {
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
+                return true;
+            }
+            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
+            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
+                && y < height as i32 - if height < 240 { 34 } else { 64 }
+                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
+            {
+                apps::touch_test::record(x, y);
                 return true;
             }
             return false;
@@ -771,11 +795,25 @@ impl GestureTracker {
                 self.triggered = true;
                 return true;
             }
+            // Touch Test draws live samples unless touching the bottom Home Bar or CLEAR button.
+            if STATE.with(|s| !s.control_shade && s.screen == Screen::TouchTest)
+                && y < height as i32 - if height < 240 { 34 } else { 64 }
+                && !apps::touch_test::is_control(x, y, width as i32, height as i32)
+            {
+                apps::touch_test::record(x, y);
+                return true;
+            }
             return false;
         }
 
-        let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let home_bar_zone = self.start_y >= height as i32 - if height < 240 { 34 } else { 64 };
+        let on_touch_test = !shade_open && STATE.with(|s| s.screen == Screen::TouchTest);
+        if on_touch_test && !home_bar_zone && !apps::touch_test::is_control(self.start_x, self.start_y, width as i32, height as i32) {
+            apps::touch_test::record(x, y);
+            return true;
+        }
+
+        let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;
 
         // Priority 0: Swipe down from top Status Bar / Dynamic Island opens iOS Control Center.
@@ -884,9 +922,9 @@ impl GestureTracker {
             }
         }
 
-        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar or Control sliders).
-        let on_control = STATE.with(|s| s.screen == Screen::Control);
-        if !home_bar_zone && !top_bar_zone && !on_control && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
+        // Priority 5: Clearly horizontal swipe left/right between screens (never from Home/Status Bar, Control sliders, or Touch Test).
+        let block_horiz = STATE.with(|s| matches!(s.screen, Screen::Control | Screen::TouchTest));
+        if !home_bar_zone && !top_bar_zone && !block_horiz && dx.abs() >= 64 && dx.abs() > dy.abs() * 2 {
             if dx < 0 {
                 next_screen();
             } else {
@@ -953,7 +991,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
 
     loop {
         let (screen, enabled, should_draw, bright) = STATE.with(|state| {
-            let draw = first_frame || state.dirty || tick == 0;
+            let live_cam = state.screen == Screen::Camera && (tick % 50 == 0);
+            let draw = first_frame || state.dirty || tick == 0 || live_cam;
             if draw && state.enabled {
                 state.dirty = false;
             }
@@ -1234,6 +1273,7 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
             switcher_scroll,
         ),
         Screen::About => {}
+        Screen::TouchTest => apps::touch_test::on_touch(x, y, width as i32, height as i32),
     }
 }
 

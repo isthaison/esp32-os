@@ -60,6 +60,8 @@ pub use wireless::c6_link;
 pub use wireless::c6_ota;
 #[cfg(feature = "chip-esp32p4")]
 pub use wireless::wifi_c6 as wifi;
+#[cfg(feature = "drv-net-c6")]
+pub use wireless::net_c6;
 #[cfg(feature = "drv-ble-s3")]
 pub use wireless::ble_s3;
 #[cfg(feature = "drv-wifi-s3")]
@@ -69,7 +71,11 @@ pub use wireless::wifi_s3;
 
 pub use io::button;
 pub use io::console;
+pub use io::led;
 pub use io::power;
+pub use io::rtc_pcf85063;
+#[cfg(feature = "drv-aw9523")]
+pub use io::aw9523;
 #[cfg(feature = "drv-ch422g")]
 pub use io::ch422g;
 #[cfg(feature = "drv-tca9554")]

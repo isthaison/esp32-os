@@ -9,6 +9,9 @@ pub mod c6_ota;
 #[cfg(feature = "chip-esp32p4")]
 pub mod wifi_c6;
 
+#[cfg(feature = "drv-net-c6")]
+pub mod net_c6;
+
 #[cfg(feature = "chip-esp32p4")]
 pub mod ble_c6;
 

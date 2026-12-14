@@ -131,8 +131,6 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             let mut summary = FmtBuf::<16>::new();
             if scanning {
                 let _ = write!(summary, "SCANNING");
-            } else if !crate::drivers::c6_link::is_ready() {
-                let _ = write!(summary, "LINK DOWN");
             } else if count > 0 {
                 let _ = write!(summary, "{} FOUND", count);
             } else {
@@ -286,14 +284,19 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         ("SCANNING", theme::BLUE)
     } else if ble_ready {
         ("BLE READY", theme::GREEN)
-    } else if cfg!(feature = "chip-esp32p4") {
-        if crate::drivers::c6_link::is_ready() {
-            ("C6 HCI DOWN", theme::AMBER)
-        } else {
-            ("C6 LINK DOWN", theme::AMBER)
-        }
     } else {
-        ("ON (NO DRIVER)", theme::AMBER)
+        #[cfg(feature = "chip-esp32p4")]
+        {
+            if crate::drivers::c6_link::is_ready() {
+                ("C6 HCI DOWN", theme::AMBER)
+            } else {
+                ("C6 LINK DOWN", theme::AMBER)
+            }
+        }
+        #[cfg(not(feature = "chip-esp32p4"))]
+        {
+            ("ON (NO DRIVER)", theme::AMBER)
+        }
     };
     canvas.text_right(MARGIN + avail_w - 16, y0 + 14, badge, 1, badge_col);
     icons::badge(

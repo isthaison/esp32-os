@@ -44,6 +44,7 @@ chip-esp32p4 = [
 has-display = []
 drv-ch422g = []
 drv-tca9554 = []
+drv-aw9523 = []
 drv-s3-rgb = []
 drv-st7789-i80 = []
 drv-gc9503 = ["drv-tca9554"]
@@ -54,6 +55,9 @@ drv-camera-p4 = []
 drv-battery-adc = []
 drv-audio-es8311 = []
 drv-audio-es7210 = []
+drv-net-c6 = [
+    "dep:smoltcp",
+]
 drv-wifi-s3 = [
     "dep:esp-radio",
     "dep:esp-rtos",
@@ -116,6 +120,54 @@ board-p4-function-ev = [
     "drv-touch-goodix",
     "drv-audio-es8311",
     "drv-camera-p4",
+    "drv-net-c6",
+]
+
+board-waveshare-p4-7b = [
+    "chip-esp32p4",
+    "has-display",
+    "drv-touch-goodix",
+    "drv-audio-es8311",
+    "drv-net-c6",
+]
+
+board-guition-jc1060p470 = [
+    "chip-esp32p4",
+    "has-display",
+    "drv-touch-goodix",
+    "drv-audio-es8311",
+    "drv-net-c6",
+]
+
+board-sunton-s3-8048s043 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-s3-rgb",
+    "drv-touch-goodix",
+]
+
+board-waveshare-p4-nano = [
+    "chip-esp32p4",
+    "drv-audio-es8311",
+    "drv-camera-p4",
+    "drv-net-c6",
+]
+
+board-waveshare-s3-lcd-7 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-ch422g",
+    "drv-s3-rgb",
+    "drv-touch-goodix",
+]
+
+board-crowpanel-s3-7 = [
+    "chip-esp32s3",
+    "has-display",
+    "drv-s3-rgb",
+    "drv-touch-goodix",
+    "drv-wifi-s3",
+    "drv-ble-s3",
 ]
 
 # The board currently attached to the development machine.

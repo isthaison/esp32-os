@@ -74,6 +74,7 @@ fn app_meta(screen: Screen) -> (&'static str, Icon, Color) {
         Screen::Settings => ("Settings", Icon::Control, theme::rgb(99, 99, 102)),
         Screen::TimeSettings => ("Date & Time", Icon::Bell, theme::rgb(255, 69, 58)),
         Screen::About => ("About", Icon::OsLogo, theme::rgb(44, 44, 46)),
+        Screen::TouchTest => ("Touch Test", Icon::Search, theme::rgb(255, 149, 0)),
         Screen::Apps | Screen::Switcher => ("Home", Icon::Dashboard, theme::accent()),
     }
 }

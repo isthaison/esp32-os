@@ -1,0 +1,131 @@
+# Bo mạch được hỗ trợ
+
+Tài liệu này liệt kê các profile bo mạch trong `src/boards/`, cách build/flash và
+những điểm còn cần kiểm chứng trên phần cứng thật.
+
+## Ma trận hỗ trợ
+
+| Board feature | Chip | Màn hình | Touch | Audio | Wi-Fi/BLE |
+| --- | --- | --- | --- | --- | --- |
+| `board-p4-function-ev` | ESP32-P4 | 7" 1024x600 MIPI-DSI (EK79007) | GT911 | ES8311 | ESP32-C6 SDIO |
+| `board-waveshare-p4-7b` | ESP32-P4 | 7" 1024x600 MIPI-DSI (EK79007) | GT911 | ES8311 | ESP32-C6 SDIO |
+| `board-guition-jc1060p470` | ESP32-P4 | 7" 1024x600 MIPI-DSI (JD9165BA) | GT911 | ES8311 | ESP32-C6 SDIO |
+| `board-sunton-s3-8048s043` | ESP32-S3 | 4.3" 800x480 RGB565 (ST7262) | GT911 | - | Wi-Fi/BLE nội bộ |
+| `board-waveshare-s3-lcd-4-3` | ESP32-S3 | 4.3" 800x480 RGB565 | GT911 | - | Wi-Fi/BLE nội bộ |
+| `board-s3-lcd-ev-v1-5` | ESP32-S3 | 4.3" 480x480 RGB565 | GT911/FT5x06 | ES8311 | Wi-Fi/BLE nội bộ |
+| `board-lilygo-t-display-s3-touch` | ESP32-S3 | 1.9" 320x170 ST7789V i80 | CST816S | - | Wi-Fi/BLE nội bộ |
+| `board-s3-devkitc-1` | ESP32-S3 | - | - | - | Wi-Fi/BLE nội bộ |
+
+## Build và flash
+
+```bash
+# ESP32-P4 Function-EV
+cargo build-p4
+cargo flash-p4
+
+# Waveshare ESP32-P4-WIFI6-Touch-LCD-7B
+cargo build-p4-7b
+cargo flash-p4-7b
+
+# Guition JC1060P470C_I_W
+cargo build-jc1060p470
+cargo flash-jc1060p470
+
+# Sunton ESP32-8048S043C
+cargo build-s3-8048s043
+cargo flash-s3-8048s043
+```
+
+Trên Windows, dùng `tools\flash.ps1 -Board <tên-board>` với các tên:
+`p4-function-ev`, `waveshare-p4-7b`, `guition-jc1060p470`,
+`sunton-s3-8048s043`, ...
+
+Partition table tương ứng nằm trong `partitions/<tên-board>.csv`.
+
+> **Lưu ý toolchain Xtensa:** các profile ESP32-S3 cần toolchain Xtensa chính
+> thức của Espressif (`espup install`). Nếu `rustup toolchain list` cho thấy
+> `esp` đang trỏ nhầm sang nightly thường, build S3 sẽ lỗi assembler
+> (`rotw`, `wsr`). Các profile ESP32-P4 chỉ cần target RISC-V có sẵn.
+
+## Pinout các board mới
+
+### Waveshare ESP32-P4-WIFI6-Touch-LCD-7B
+
+Nguồn: component `waveshare_boards` (Espressif `esp_board_manager`) phiên bản
+0.3.9, thư mục `boards/esp32_p4_wifi6_touch_lcd_7b`.
+
+- MIPI-DSI EK79007 1024x600, 2 lane, DPI 52 MHz
+- Reset màn hình GPIO33; backlight GPIO32 (PWM, tích cực mức thấp)
+- GT911: I2C0 SDA GPIO7 / SCL GPIO8, reset GPIO23, địa chỉ 0x5D hoặc 0x14
+- ES8311: I2C0 0x18; I2S MCLK13 / BCLK12 / WS10 / DOUT9 / DIN11; PA GPIO53
+- ESP32-C6 qua SDIO: CLK18 / CMD19 / D0-D3 = 14-17, reset GPIO54
+
+### Guition JC1060P470C_I_W
+
+Nguồn: repository demo công khai
+`JC1060P470C_I_W-GUITION-ESP32-P4_ESP32-C6` (Arduino và ESP-IDF examples).
+
+- MIPI-DSI JD9165BA 1024x600, 2 lane, DPI 56 MHz
+- Timing: HSW 40 / HBP 160 / HFP 160, VSW 10 / VBP 23 / VFP 12
+- Reset màn hình GPIO27; backlight GPIO23 (tích cực mức cao)
+- GT911: I2C0 SDA GPIO7 / SCL GPIO8 (không có chân reset riêng)
+- ES8311: I2C0 0x18; I2S MCLK13 / BCLK12 / WS10 / DOUT9 / DIN11; PA GPIO20
+- Nút BOOT GPIO35, LED đơn GPIO26
+- ESP32-C6 qua SDIO: dùng pin tham chiếu của Espressif P4 (18/19/14-17,
+  reset 54) — **cần xác nhận lại bằng schematic của board**
+
+### Sunton ESP32-8048S043C
+
+Nguồn: board definition PlatformIO `esp32-8048S043C.json`.
+
+- RGB565 800x480, PCLK 42 / HSYNC 39 / VSYNC 41 / DE 40, 12 MHz
+- Data: B0..B4 = 45,48,47,21,14; G0..G5 = 5,6,7,15,16,4;
+  R0..R4 = 8,3,46,9,1
+- Backlight GPIO2; GT911 SDA19 / SCL20, reset GPIO38, địa chỉ 0x5D
+- 16 MB flash, 8 MB octal PSRAM
+
+## Giới hạn đã biết
+
+- **Elecrow CrowPanel 7" (ESP32-P4, RGB 800x480)**: esp-hal 1.2.3 không có
+  driver `LCD_CAM` cho ESP32-P4 (chỉ ESP32-S3), nên profile này chưa thể thêm.
+  Cần một driver RGB riêng ở mức register hoặc chờ esp-hal hỗ trợ.
+- **Elecrow CrowPanel 9"/10" (ESP32-P4, MIPI-DSI 1024x600)**: có thể dùng lại
+  driver DSI hiện tại, nhưng tài liệu công khai chưa đủ pin MCLK/codec để cấu
+  hình audio, và cần xác nhận panel có phải EK79007 hay không. Chưa thêm
+  profile cho tới khi có schematic.
+- **ESP32-S3-BOX-3**: màn hình ST7789/ILI9342 dùng SPI, trong khi driver hiện
+  có chỉ là ST7789 8-bit i80 (LilyGO). Cần viết driver SPI mới trước khi thêm
+  profile.
+- **Guition JC1060P470C**: chưa có schematic chính thức cho phần ESP32-C6;
+  pin SDIO đang dùng theo thiết kế tham chiếu. Nếu Wi-Fi không lên, kiểm tra
+  lại CLK/CMD/D0-D3/reset.
+- Các board mới chưa được kiểm chứng trên phần cứng thật. Phần display/touch/
+  audio dùng lại driver đã chạy trên Function-EV và Waveshare S3-LCD-4.3,
+  nhưng thứ tự khởi tạo panel và địa chỉ GT911 vẫn có thể cần chỉnh.
+
+## Trạng thái kiểm chứng trên phần cứng
+
+Board **ESP32-P4-Function-EV** đã được nạp và kiểm tra với firmware hiện tại:
+
+- Màn hình 1024x600 MIPI-DSI: khởi tạo OK, backlight PWM GPIO26 hoạt động
+- GT911 touch: nhận trên I2C GPIO7/8
+- ES8311 audio: 16 kHz, volume 70%
+- Camera SC2336 MIPI-CSI: id `0xcb3a`, 1024x600
+- ESP32-C6 SDIO: 4-bit 20 MHz, Wi-Fi scan thấy 12 AP, BLE scan thấy 4 thiết bị
+- `c6 status`, `wifi status`, `ble status` đều trả về dữ liệu hợp lệ
+
+## Nạp firmware ESP32-C6
+
+Board P4 dùng ESP32-C6 làm coprocessor Wi-Fi/BLE. Xem
+`tools/c6-firmware/README.md` để biết hai cách nạp:
+
+- **SDIO** (mặc định, cần thêm dây `J2 pin 6 → J1 pin 33` trên Function-EV
+  khi C6 chưa có firmware hoặc cần nạp lại bootloader):
+  `bash tools/flash-all.sh`
+- **UART qua giắc J2** (dự phòng, cần USB-TTL 3.3 V):
+  `bash tools/flash-all.sh --c6-mode uart --c6-port /dev/ttyUSB1`
+
+Sau khi C6 đã có firmware, các lần cập nhật sau có thể dùng OTA qua SDIO:
+`c6 ota` trong shell. Trên board Function-EV đang dùng, C6 đã được nạp sẵn và
+SDIO hoạt động (Wi-Fi scan và BLE scan đã kiểm tra thành công); không cần dây
+thêm cho tới khi phải nạp lại C6.

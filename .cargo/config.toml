@@ -32,6 +32,12 @@ build-s3-lcd-4-3 = "build --target xtensa-esp32s3-none-elf --no-default-features
 build-s3-lcd-ev-v1-5 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-lcd-ev-v1-5"
 build-t-display-s3-touch = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-lilygo-t-display-s3-touch"
 build-p4 = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
+build-p4-7b = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-waveshare-p4-7b"
+build-p4-nano = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-waveshare-p4-nano"
+build-jc1060p470 = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-guition-jc1060p470"
+build-s3-8048s043 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-sunton-s3-8048s043"
+build-s3-lcd-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-7"
+build-crowpanel-s3-7 = "build --target xtensa-esp32s3-none-elf --no-default-features --features board-crowpanel-s3-7"
 build-p4-ota = "build --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev,c6-ota"
 # Build, flash and monitor.
 flash-s3 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-devkitc-1"
@@ -39,6 +45,12 @@ flash-s3-lcd-4-3 = "run --target xtensa-esp32s3-none-elf --no-default-features -
 flash-s3-lcd-ev-v1-5 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-s3-lcd-ev-v1-5"
 flash-t-display-s3-touch = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-lilygo-t-display-s3-touch"
 flash-p4 = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-p4-function-ev"
+flash-p4-7b = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-waveshare-p4-7b"
+flash-p4-nano = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-waveshare-p4-nano"
+flash-jc1060p470 = "run --target riscv32imafc-unknown-none-elf --no-default-features --features board-guition-jc1060p470"
+flash-s3-8048s043 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-sunton-s3-8048s043"
+flash-s3-lcd-7 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-waveshare-s3-lcd-7"
+flash-crowpanel-s3-7 = "run --target xtensa-esp32s3-none-elf --no-default-features --features board-crowpanel-s3-7"
 
 [env]
 ESP_LOG = "info"

@@ -184,6 +184,21 @@ fn pb_write_bytes(out: &mut Vec<u8>, field: u32, data: &[u8]) {
     out.extend_from_slice(data);
 }
 
+/// Read the `resp` (field 1, varint) result code from an ESP-Hosted response body.
+fn resp_code(body: &[u8]) -> Option<i32> {
+    let mut pos = 0usize;
+    while pos < body.len() {
+        let tag = pb_read_varint(body, &mut pos)?;
+        let field = (tag >> 3) as u32;
+        let wire = (tag & 7) as u32;
+        if field == 1 && wire == 0 {
+            return pb_read_varint(body, &mut pos).map(|v| v as u32 as i32);
+        }
+        pb_skip(body, &mut pos, wire)?;
+    }
+    None
+}
+
 fn pb_read_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     let mut val = 0u64;
     let mut shift = 0u32;
@@ -334,6 +349,7 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                             let sf = (stag >> 3) as u32;
                             let sw = (stag & 7) as u32;
                             match (sf, sw) {
+                                // wifi_event_sta_connected: ssid=1, ssid_len=2, bssid=3, channel=4
                                 (1, 2) => {
                                     if let Some(b) = pb_read_bytes(sub, &mut sp) {
                                         let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
@@ -342,14 +358,20 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                                         ssid_len = n as u8;
                                     }
                                 }
-                                (2, 2) => {
+                                (2, 0) => {
+                                    let len = pb_read_varint(sub, &mut sp).unwrap_or(0) as u8;
+                                    if len > 0 && len <= 32 {
+                                        ssid_len = len;
+                                    }
+                                }
+                                (3, 2) => {
                                     if let Some(b) = pb_read_bytes(sub, &mut sp) {
                                         if let Some(m) = parse_mac_bytes(b) {
                                             bssid = m;
                                         }
                                     }
                                 }
-                                (3, 0) => channel = pb_read_varint(sub, &mut sp).unwrap_or(0) as u8,
+                                (4, 0) => channel = pb_read_varint(sub, &mut sp).unwrap_or(0) as u8,
                                 _ => {
                                     if pb_skip(sub, &mut sp, sw).is_none() {
                                         break;
@@ -418,7 +440,7 @@ fn rpc_call_locked(
     let delay = esp_hal::delay::Delay::new();
     let iters = (timeout_ms / 5).max(1);
     for _ in 0..iters {
-        if let Some(rx) = c6_link::poll_rx_once()? {
+        if let Some(rx) = c6_link::pop_serial_rx()? {
             if rx.if_type != c6_link::IF_SERIAL {
                 continue;
             }
@@ -581,6 +603,39 @@ pub(crate) fn ota_in_progress() -> bool {
     OTA_BUSY.load(Ordering::Acquire)
 }
 
+/// Enable the ESP32-C6 Bluetooth/BLE controller via ESP-Hosted `Req_FeatureControl` (387).
+pub fn enable_bluetooth() -> Result<(), &'static str> {
+    const RPC_REQ_FEATURE_CONTROL: u32 = 387;
+    const FEATURE_BLUETOOTH: u32 = 1;
+    const CMD_BT_INIT: u32 = 1;
+    const CMD_BT_ENABLE: u32 = 3;
+
+    for cmd in [CMD_BT_INIT, CMD_BT_ENABLE] {
+        let mut req = Vec::with_capacity(8);
+        pb_write_u32(&mut req, 1, FEATURE_BLUETOOTH);
+        pb_write_u32(&mut req, 2, cmd);
+        let (_id, body) = rpc_call(RPC_REQ_FEATURE_CONTROL, Some((RPC_REQ_FEATURE_CONTROL, &req)), 2000)?;
+        let mut pos = 0usize;
+        let mut resp_code = 0i32;
+        while pos < body.len() {
+            let Some(tag) = pb_read_varint(&body, &mut pos) else {
+                break;
+            };
+            let field = (tag >> 3) as u32;
+            let wire = (tag & 7) as u32;
+            if field == 1 && wire == 0 {
+                resp_code = pb_read_varint(&body, &mut pos).unwrap_or(0) as i32;
+            } else if pb_skip(&body, &mut pos, wire).is_none() {
+                break;
+            }
+        }
+        if resp_code != 0 {
+            return Err("C6 BT FeatureControl rejected");
+        }
+    }
+    Ok(())
+}
+
 /// Query ESP-Hosted-MCU coprocessor firmware version.
 pub fn get_fw_version() -> Result<FwVersion, &'static str> {
     let (_id, body) = match rpc_call(RPC_REQ_GET_FW_VERSION, None, 400) {
@@ -614,7 +669,7 @@ pub fn get_fw_version() -> Result<FwVersion, &'static str> {
 /// Read the Wi-Fi station MAC address from ESP32-C6.
 pub fn get_mac() -> Result<[u8; 6], &'static str> {
     let mut req = Vec::new();
-    pb_write_u32(&mut req, 1, 1); // mode = WIFI_MODE_STA (1)
+    pb_write_u32(&mut req, 1, 0); // WIFI_IF_STA = 0
     let (_id, body) = rpc_call(RPC_REQ_GET_MAC, Some((RPC_REQ_GET_MAC, &req)), 1000)?;
     let mut pos = 0usize;
     while pos < body.len() {
@@ -656,7 +711,7 @@ pub fn start_sta() -> Result<(), &'static str> {
     pb_write_u32(&mut init_cfg, 5, 32); // dynamic_tx_buf_num
     pb_write_u32(&mut init_cfg, 8, 1); // ampdu_rx_enable
     pb_write_u32(&mut init_cfg, 9, 1); // ampdu_tx_enable
-    pb_write_u32(&mut init_cfg, 11, 1); // nvs_enable
+    pb_write_u32(&mut init_cfg, 11, 0); // nvs_enable = 0 (keep config in RAM)
     pb_write_u32(&mut init_cfg, 13, 6); // rx_ba_win
     pb_write_u32(&mut init_cfg, 15, 752); // beacon_max_len
     pb_write_u32(&mut init_cfg, 16, 32); // mgmt_sbuf_num
@@ -687,11 +742,20 @@ pub fn start_sta() -> Result<(), &'static str> {
         STATE.with(|s| s.ready = false);
         return Err(reason);
     }
-    // Cap C6 TX power to 2 dBm (8 * 0.25 dBm) so Wi-Fi scan/connect bursts
-    // stay within single-USB power budgets while the 7" MIPI-DSI panel is on.
-    if let Err(e) = set_max_tx_power(8) {
-        crate::kprintln!("wifi: set_max_tx_power(8) failed ({})", e);
+    // Disable 802.11ax (HE) to avoid router interop drops; use 11b|11g|11n (0x07).
+    let mut proto_req = Vec::with_capacity(6);
+    pb_write_u32(&mut proto_req, 1, 0); // WIFI_IF_STA
+    pb_write_u32(&mut proto_req, 2, 7); // 11B | 11G | 11N
+    let _ = rpc_call(297, Some((297, &proto_req)), 1000);
+    // Disable Wi-Fi power save (WIFI_PS_NONE = 0).
+    let mut ps_req = Vec::with_capacity(4);
+    pb_write_u32(&mut ps_req, 1, 0);
+    let _ = rpc_call(270, Some((270, &ps_req)), 1000);
+    // Cap C6 TX power to 12 dBm (48 * 0.25 dBm) to prevent USB brownout.
+    if let Err(e) = set_max_tx_power(48) {
+        crate::kprintln!("wifi: set_max_tx_power(48) failed ({})", e);
     }
+    c6_link::open_data_path();
     STATE.with(|s| {
         s.ready = true;
         s.started = true;
@@ -720,7 +784,7 @@ pub fn poll_events() {
         return;
     };
     for _ in 0..8 {
-        let Ok(Some(rx)) = c6_link::poll_rx_once() else {
+        let Ok(Some(rx)) = c6_link::pop_serial_rx() else {
             break;
         };
         if rx.if_type != c6_link::IF_SERIAL {
@@ -858,24 +922,42 @@ pub fn scan(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
         start_sta()?;
     }
     STATE.with(|s| s.scanning = true);
-    // Use passive scan (scan_type = WIFI_SCAN_TYPE_PASSIVE = 1) to avoid
-    // active probe-request TX bursts that can brown out single-USB setups
-    // while the 7" MIPI-DSI backlight is enabled.
-    let mut scan_cfg = Vec::with_capacity(8);
-    pb_write_u32(&mut scan_cfg, 5, 1); // scan_type = PASSIVE (1)
-
-    let mut scan_req = Vec::with_capacity(16);
-    pb_write_bytes(&mut scan_req, 1, &scan_cfg); // config
-    pb_write_u32(&mut scan_req, 2, 1); // block = true
-    pb_write_u32(&mut scan_req, 3, 1); // config_set = 1
+    // Non-blocking scan with the slave's default config (config_set = 0).
+    // A blocking scan with a hand-built wifi_scan_config made the C6 slave
+    // reboot (SDIO RTO followed by a brown-out from its RF re-calibration).
+    let mut scan_req = Vec::with_capacity(8);
+    pb_write_u32(&mut scan_req, 2, 0); // block = false
+    pb_write_u32(&mut scan_req, 3, 0); // config_set = 0 -> esp_wifi_scan_start(NULL, false)
     let result = rpc_call(
         RPC_REQ_WIFI_SCAN_START,
         Some((RPC_REQ_WIFI_SCAN_START, &scan_req)),
-        8000,
+        2000,
     );
-    if result.is_err() {
-        STATE.with(|s| s.scanning = false);
-        return result.map(|_| Vec::new());
+    match &result {
+        Err(e) => {
+            STATE.with(|s| s.scanning = false);
+            crate::kprintln!("wifi: scan start failed ({})", e);
+            return Err(*e);
+        }
+        Ok((_id, body)) => {
+            if let Some(code) = resp_code(body) {
+                if code != 0 {
+                    STATE.with(|s| s.scanning = false);
+                    crate::kprintln!("wifi: scan start rejected by C6 (err {:#x})", code);
+                    return Err("C6 rejected scan start");
+                }
+            }
+        }
+    }
+
+    // Wait for Event_StaScanDone (up to ~6 s); keep the SDIO link drained meanwhile.
+    let delay = esp_hal::delay::Delay::new();
+    for _ in 0..120 {
+        poll_events();
+        if !STATE.with(|s| s.scanning) {
+            break;
+        }
+        delay.delay_millis(50);
     }
 
     let mut rec_req = Vec::new();
@@ -985,14 +1067,26 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         s.target_ssid[..len].copy_from_slice(ssid.as_bytes());
         s.target_ssid_len = len;
     });
-    let mut sta_cfg = Vec::new();
+    let mut threshold = Vec::with_capacity(8);
+    pb_write_u32(&mut threshold, 1, 0); // rssi = 0
+    pb_write_u32(&mut threshold, 2, 0); // authmode = WIFI_AUTH_OPEN (0)
+
+    let mut pmf_cfg = Vec::with_capacity(6);
+    pb_write_u32(&mut pmf_cfg, 1, 1); // capable = true
+    pb_write_u32(&mut pmf_cfg, 2, 0); // required = false
+
+    let mut sta_cfg = Vec::with_capacity(64);
     pb_write_bytes(&mut sta_cfg, 1, ssid.as_bytes());
     pb_write_bytes(&mut sta_cfg, 2, password.as_bytes());
+    pb_write_u32(&mut sta_cfg, 3, 0); // scan_method = FAST_SCAN
+    pb_write_u32(&mut sta_cfg, 4, 0); // bssid_set = false
+    pb_write_bytes(&mut sta_cfg, 9, &threshold);
+    pb_write_bytes(&mut sta_cfg, 10, &pmf_cfg);
 
-    let mut cfg = Vec::new();
+    let mut cfg = Vec::with_capacity(sta_cfg.len() + 4);
     pb_write_bytes(&mut cfg, 2, &sta_cfg); // WifiConfig.sta
 
-    let mut req = Vec::new();
+    let mut req = Vec::with_capacity(cfg.len() + 6);
     pb_write_u32(&mut req, 1, 0); // WIFI_IF_STA = 0
     pb_write_bytes(&mut req, 2, &cfg);
 
@@ -1001,10 +1095,14 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         Some((RPC_REQ_WIFI_SET_CONFIG, &req)),
         2000,
     ) {
+        crate::kprintln!("wifi: set_config failed ({})", reason);
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);
         return Err(reason);
     }
+    crate::kprintln!("wifi: set_config ok, sending connect...");
+    let _ = set_max_tx_power(48);
     if let Err(reason) = rpc_call(RPC_REQ_WIFI_CONNECT, None, 3000) {
+        crate::kprintln!("wifi: connect rpc failed ({})", reason);
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);
         return Err(reason);
     }

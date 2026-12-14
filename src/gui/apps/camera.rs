@@ -197,6 +197,14 @@ fn draw_viewfinder_preview(
     info: &camera::CameraInfo,
     now_ms: u64,
 ) {
+    #[cfg(feature = "drv-camera-p4")]
+    if info.hw_ready {
+        if let Ok(raw) = crate::drivers::cam_csi::capture_raw8() {
+            draw_raw8_viewfinder(canvas, rect, raw, info);
+            return;
+        }
+    }
+
     let (vx, vy, vw, vh) = rect;
     let ev_shift = (info.exposure as i32) * 18;
     let bands = 12;
@@ -242,6 +250,72 @@ fn draw_viewfinder_preview(
     // Subtle live scanning horizon indicator
     let scan_y = vy + 28 + ((phase * (vh - 48).max(1)) / 24);
     canvas.hline(vx + 12, scan_y, vw - 24, theme::accent());
+}
+
+#[cfg(feature = "drv-camera-p4")]
+fn draw_raw8_viewfinder(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    raw: &[u8],
+    info: &camera::CameraInfo,
+) {
+    let (vx, vy, vw, vh) = rect;
+    let dst_w = (vw - 4).max(1) as usize;
+    let dst_h = (vh - 4).max(1) as usize;
+    let src_w = crate::drivers::cam_csi::WIDTH as usize;
+    let src_h = crate::drivers::cam_csi::HEIGHT as usize;
+    let ev_shift = (info.exposure as i32) * 18;
+
+    let (x_off, y_off, span_w, span_h) = if info.zoom_2x {
+        (src_w / 4, src_h / 4, src_w / 2, src_h / 2)
+    } else {
+        (0, 0, src_w, src_h)
+    };
+
+    for dy in (0..dst_h).step_by(2) {
+        let sy = (y_off + (dy * span_h) / dst_h).min(src_h - 2) & !1;
+        let row0 = sy * src_w;
+        let row1 = (sy + 1) * src_w;
+        let bh = if dy + 1 < dst_h { 2 } else { 1 };
+        for dx in (0..dst_w).step_by(2) {
+            let sx = (x_off + (dx * span_w) / dst_w).min(src_w - 2) & !1;
+            // SC2336 Bayer BGGR 2x2 block: [B, G; G, R]
+            let b0 = raw[row0 + sx] as i32;
+            let g0 = raw[row0 + sx + 1] as i32;
+            let g1 = raw[row1 + sx] as i32;
+            let r0 = raw[row1 + sx + 1] as i32;
+
+            let mut r = r0 + ev_shift;
+            let mut g = ((g0 + g1) >> 1) + ev_shift;
+            let mut b = b0 + ev_shift;
+
+            match info.filter {
+                CameraFilter::Normal => {}
+                CameraFilter::Mono => {
+                    let luma = (r + g + b) / 3;
+                    r = luma;
+                    g = luma;
+                    b = luma;
+                }
+                CameraFilter::Warm => {
+                    r += 24;
+                    g += 8;
+                    b -= 12;
+                }
+                CameraFilter::Cool => {
+                    r -= 12;
+                    b += 24;
+                }
+            }
+            let col = theme::rgb(
+                r.clamp(0, 255) as u8,
+                g.clamp(0, 255) as u8,
+                b.clamp(0, 255) as u8,
+            );
+            let bw = if dx + 1 < dst_w { 2 } else { 1 };
+            canvas.fill_rect(vx + 2 + dx as i32, vy + 2 + dy as i32, bw, bh, col);
+        }
+    }
 }
 
 pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {

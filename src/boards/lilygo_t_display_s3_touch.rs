@@ -27,6 +27,7 @@ pub const BOARD: Board = Board {
         sda: 18,
         scl: 17,
         address: drivers::touch_cst816::DEFAULT_ADDR,
+        reset: None,
     }),
     notes: "ESP32-S3R8; 1.9\" 320x170 ST7789V 8-bit i80 LCD (PWR=GPIO15, BL=GPIO38); CST816S touch (GPIO18/17, RST=21); Wi-Fi + BLE + USB-JTAG",
 };

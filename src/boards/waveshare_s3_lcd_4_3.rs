@@ -36,11 +36,13 @@ pub const BOARD: Board = Board {
         vsw: 4,
         vbp: 8,
         vfp: 8,
+        backlight: None,
     }),
     touch: Some(TouchProfile {
         sda: 8,
         scl: 9,
         address: 0x5D,
+        reset: None,
     }),
     notes: "4.3\" 800x480 16-bit RGB LCD (LCD_CAM); CH422G I2C expander + GT911 touch (GPIO8/9); 8MB Octal PSRAM",
 };

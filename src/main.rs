@@ -158,6 +158,9 @@ fn main() -> ! {
 
     // Bring up board-specific peripherals (display, touch, audio, wireless...)
     // after the console so failures are reported over serial.
+    if let Some(led) = board::BOARD.led {
+        drivers::led::init(led);
+    }
     board::bring_up_board(flush_console);
 
     shell::prompt();

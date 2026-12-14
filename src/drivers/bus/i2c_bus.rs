@@ -43,3 +43,14 @@ pub fn probe(addr: u8) -> bool {
     let mut dummy = [0u8; 1];
     write_read(addr, &[], &mut dummy).is_ok() || write(addr, &[]).is_ok()
 }
+
+/// Scan standard 7-bit I2C addresses (`0x08..=0x77`) and return those that ACK.
+pub fn scan() -> alloc::vec::Vec<u8> {
+    let mut found = alloc::vec::Vec::new();
+    for addr in 0x08u8..=0x77u8 {
+        if probe(addr) {
+            found.push(addr);
+        }
+    }
+    found
+}

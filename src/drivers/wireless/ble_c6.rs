@@ -95,7 +95,7 @@ fn hci_cmd(opcode: u16, params: &[u8], timeout_ms: u32) -> Result<Vec<u8>, &'sta
     let delay = Delay::new();
     let iters = (timeout_ms / 5).max(1);
     for _ in 0..iters {
-        if let Some(frame) = c6_link::poll_rx_once()? {
+        if let Some(frame) = c6_link::pop_hci_rx()? {
             if frame.if_type == c6_link::IF_HCI {
                 let evt = if frame.pkt_type == HCI_PKT_EVT {
                     frame.payload.as_slice()
@@ -121,8 +121,9 @@ fn hci_cmd(opcode: u16, params: &[u8], timeout_ms: u32) -> Result<Vec<u8>, &'sta
     Err("BLE HCI command timeout")
 }
 
-/// Send `HCI_Reset` and unmask LE Meta Events on the ESP32-C6 Bluetooth controller.
+/// Enable C6 BT controller, send `HCI_Reset`, and unmask LE Meta Events.
 pub fn reset() -> Result<(), &'static str> {
+    crate::drivers::wifi::enable_bluetooth()?;
     let _ = hci_cmd(OPCODE_RESET, &[], 1000)?;
     // Unmask LE Meta Event (bit 61 = 0x20 in byte 7) so advertising reports are delivered.
     let _ = hci_cmd(
@@ -248,7 +249,7 @@ pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
                 return Err("C6 OTA update in progress");
             }
             loop {
-                match c6_link::poll_rx_once()? {
+                match c6_link::pop_hci_rx()? {
                     Some(frame) if frame.if_type == c6_link::IF_HCI => {
                         let evt = if frame.pkt_type == HCI_PKT_EVT {
                             frame.payload.as_slice()

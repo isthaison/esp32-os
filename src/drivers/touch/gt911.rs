@@ -3,6 +3,9 @@
 use crate::board::TouchProfile;
 use crate::drivers::i2c_bus;
 
+use esp_hal::delay::Delay;
+use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
+
 const REG_PRODUCT_ID: u16 = 0x8140;
 const REG_STATUS: u16 = 0x814E;
 /// First byte of point 0 is `x_lo`: the GT911/GT1151 report starts at 0x814F
@@ -24,21 +27,41 @@ pub struct Touch {
 
 impl Touch {
     /// Verify that a Goodix GT911 or GT1151 responds on the shared I2C0 bus.
+    ///
+    /// If the profile names a reset GPIO it is pulsed low/high first, then both
+    /// of the two GT911 strap addresses (`0x5D`/`0x14`) are probed, because the
+    /// selected address depends on the INT level during reset and on board
+    /// strapping.
     pub fn init(profile: TouchProfile) -> Result<Self, &'static str> {
-        let mut touch = Self {
-            address: profile.address,
-            last_point: None,
-            idle_polls: 0,
-        };
-        let mut product_id = [0; 4];
-        touch
-            .read_register(REG_PRODUCT_ID, &mut product_id)
-            .map_err(|_| "Goodix touch did not respond on I2C")?;
-        if &product_id[..3] != b"911" && &product_id[..3] != b"115" {
-            return Err("touch controller is not a GT911/GT1151");
+        if let Some(reset_pin) = profile.reset {
+            let mut reset = Output::new(
+                unsafe { AnyPin::steal(reset_pin) },
+                Level::Low,
+                OutputConfig::default(),
+            );
+            Delay::new().delay_millis(10);
+            reset.set_high();
+            Delay::new().delay_millis(120);
+            // Keep the pin driven high so the controller is not reset again.
+            core::mem::forget(reset);
         }
 
-        Ok(touch)
+        let alternate = if profile.address == 0x5D { 0x14 } else { 0x5D };
+        for address in [profile.address, alternate] {
+            let mut touch = Self {
+                address,
+                last_point: None,
+                idle_polls: 0,
+            };
+            let mut product_id = [0; 4];
+            if touch.read_register(REG_PRODUCT_ID, &mut product_id).is_ok()
+                && (&product_id[..3] == b"911" || &product_id[..3] == b"115")
+            {
+                return Ok(touch);
+            }
+        }
+
+        Err("Goodix touch did not respond on I2C")
     }
 
     /// Read the current touch point if a finger is down (`None` when released).

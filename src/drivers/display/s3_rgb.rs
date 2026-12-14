@@ -3,7 +3,7 @@
 use esp_hal::dma::{
     BurstConfig, DmaDescriptor, DmaTxBuffer, ExternalBurstConfig, Preparation,
 };
-use esp_hal::gpio::{AnyPin, Level};
+use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
 use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, DpiTransfer, Format, FrameTiming};
 use esp_hal::lcd_cam::lcd::{ClockMode, Phase, Polarity};
 use esp_hal::lcd_cam::LcdCam;
@@ -71,6 +71,7 @@ pub struct S3RgbDisplay {
     width: usize,
     height: usize,
     brightness: u8,
+    backlight: Option<Output<'static>>,
 }
 
 // SAFETY: only touched by the single cooperative GUI task.
@@ -169,6 +170,14 @@ impl S3RgbDisplay {
             .send(true, tx_buf)
             .map_err(|_| "LCD_CAM DPI continuous send failed")?;
 
+        let backlight = profile.backlight.map(|pin| {
+            Output::new(
+                unsafe { AnyPin::steal(pin) },
+                Level::Low,
+                OutputConfig::default(),
+            )
+        });
+
         Ok(Self {
             _xfer: xfer,
             front_ptr,
@@ -177,6 +186,7 @@ impl S3RgbDisplay {
             width: profile.width as usize,
             height: profile.height as usize,
             brightness: 100,
+            backlight,
         })
     }
 
@@ -218,6 +228,9 @@ impl S3RgbDisplay {
 
     /// Switch the panel backlight on after the first frame is drawn.
     pub fn backlight_on(&mut self) {
+        if let Some(backlight) = self.backlight.as_mut() {
+            backlight.set_high();
+        }
         #[cfg(feature = "drv-ch422g")]
         let _ = ch422g::set_backlight(true);
     }

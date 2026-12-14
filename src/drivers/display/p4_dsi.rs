@@ -23,7 +23,7 @@ use esp_hal::mipi_dsi::{Config as DsiConfig, DataLanes, MipiDsi};
 use esp_hal::peripherals::{GPIO, HP_SYS_CLKRST, MCPWM0, MIPI_DSI, PSRAM, VDMA_CH0};
 use esp_hal::psram::{Psram, PsramConfig};
 
-use crate::board::DisplayProfile;
+use crate::board::{DisplayProfile, PanelKind};
 
 /// Panel width in pixels.
 pub const WIDTH: usize = 1024;
@@ -41,7 +41,7 @@ const FRAMEBUFFER_ALIGNMENT: usize = 64;
 ///
 /// These are the vendor's "default" init commands (they configure the internal
 /// timing generator, not the DSI link itself).
-static PANEL_INIT: &[(u8, &[u8])] = &[
+static EK79007_INIT: &[(u8, &[u8])] = &[
     (0xB2, &[0x10]), // pad control: two DSI data lanes
     (0x80, &[0x8B]),
     (0x81, &[0x78]),
@@ -50,6 +50,63 @@ static PANEL_INIT: &[(u8, &[u8])] = &[
     (0x84, &[0xA8]),
     (0x85, &[0xE3]),
     (0x86, &[0x88]),
+];
+
+/// JD9165BA vendor init sequence (Guition JC1060P470C 7" panel), taken from
+/// Espressif's public `esp_lcd_jd9165` component. Multi-page register writes
+/// must stay in this order; the sleep-out/display-on commands are issued by
+/// the driver after the table has been applied.
+static JD9165_INIT: &[(u8, &[u8])] = &[
+    (0x30, &[0x00]),
+    (0xF7, &[0x49, 0x61, 0x02, 0x00]),
+    (0x30, &[0x01]),
+    (0x04, &[0x0C]),
+    (0x05, &[0x00]),
+    (0x06, &[0x00]),
+    (0x0B, &[0x11]),
+    (0x17, &[0x00]),
+    (0x20, &[0x04]),
+    (0x1F, &[0x05]),
+    (0x23, &[0x00]),
+    (0x25, &[0x19]),
+    (0x28, &[0x18]),
+    (0x29, &[0x04]),
+    (0x2A, &[0x01]),
+    (0x2B, &[0x04]),
+    (0x2C, &[0x01]),
+    (0x30, &[0x02]),
+    (0x01, &[0x22]),
+    (0x03, &[0x12]),
+    (0x04, &[0x00]),
+    (0x05, &[0x64]),
+    (0x0A, &[0x08]),
+    (0x0B, &[0x0A, 0x1A, 0x0B, 0x0D, 0x0D, 0x11, 0x10, 0x06, 0x08, 0x1F, 0x1D]),
+    (0x0C, &[0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D]),
+    (0x0D, &[0x16, 0x1B, 0x0B, 0x0D, 0x0D, 0x11, 0x10, 0x07, 0x09, 0x1E, 0x1C]),
+    (0x0E, &[0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D]),
+    (0x0F, &[0x16, 0x1B, 0x0D, 0x0B, 0x0D, 0x11, 0x10, 0x1C, 0x1E, 0x09, 0x07]),
+    (0x10, &[0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D]),
+    (0x11, &[0x0A, 0x1A, 0x0D, 0x0B, 0x0D, 0x11, 0x10, 0x1D, 0x1F, 0x08, 0x06]),
+    (0x12, &[0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D]),
+    (0x14, &[0x00, 0x00, 0x11, 0x11]),
+    (0x18, &[0x99]),
+    (0x30, &[0x06]),
+    (0x12, &[0x36, 0x2C, 0x2E, 0x3C, 0x38, 0x35, 0x35, 0x32, 0x2E, 0x1D, 0x2B, 0x21, 0x16, 0x29]),
+    (0x13, &[0x36, 0x2C, 0x2E, 0x3C, 0x38, 0x35, 0x35, 0x32, 0x2E, 0x1D, 0x2B, 0x21, 0x16, 0x29]),
+    (0x30, &[0x0A]),
+    (0x02, &[0x4F]),
+    (0x0B, &[0x40]),
+    (0x12, &[0x3E]),
+    (0x13, &[0x78]),
+    (0x30, &[0x0D]),
+    (0x0D, &[0x04]),
+    (0x10, &[0x0C]),
+    (0x11, &[0x0C]),
+    (0x12, &[0x0C]),
+    (0x13, &[0x0C]),
+    (0x30, &[0x00]),
+    // 16-bit RGB565 input (the kernel streams RGB565 framebuffers).
+    (0x3A, &[0x55]),
 ];
 
 /// ESP32-P4 GPIO matrix output signal for MCPWM0 Channel 0 A.
@@ -62,6 +119,7 @@ pub struct Display {
     dpi: DsiDpi<'static>,
     _backlight: Output<'static>,
     backlight_enabled: bool,
+    backlight_inverted: bool,
     brightness: u8,
     _reset: Output<'static>,
 }
@@ -99,12 +157,18 @@ impl Display {
         delay.delay_millis(120);
 
         // Keep the backlight dark until a real frame has been drawn, so the
-        // user never sees uninitialised memory. Configure GPIO26 as an output
-        // first, then route MCPWM0 CH0A to it so we have hardware PWM dimming
-        // (default 50% duty keeps the 7" panel within a single USB port budget).
+        // user never sees uninitialised memory. Configure the backlight GPIO as
+        // an output first, then route MCPWM0 CH0A to it so we have hardware PWM
+        // dimming (default 50% duty keeps the 7" panel within a single USB port
+        // budget).
+        let idle_level = if profile.backlight_inverted {
+            Level::High
+        } else {
+            Level::Low
+        };
         let backlight = Output::new(
             unsafe { AnyPin::steal(profile.backlight) },
-            Level::Low,
+            idle_level,
             OutputConfig::default(),
         );
         Self::init_backlight_pwm(profile.backlight);
@@ -168,9 +232,13 @@ impl Display {
 
         // Command mode: clock the controller, load its vendor registers, then
         // leave sleep and switch the display on.
+        let panel_init = match profile.panel {
+            PanelKind::Ek79007 => EK79007_INIT,
+            PanelKind::Jd9165 => JD9165_INIT,
+        };
         {
             let mut dbi = bus.dbi(0);
-            for &(cmd, params) in PANEL_INIT {
+            for &(cmd, params) in panel_init {
                 dbi.write_cmd(cmd, params)
                     .map_err(|_| "panel init command failed")?;
             }
@@ -188,19 +256,19 @@ impl Display {
             .dpi(
                 DpiConfig {
                     virtual_channel: 0,
-                    pixel_clock_mhz: 48.0,
+                    pixel_clock_mhz: profile.pixel_clock_mhz as f32,
                     dpi_clk_src: DpiClockSource::PllF240m,
                     in_color_format: ColorFormat::Rgb565,
                     out_color_format: ColorFormat::Rgb565,
                     timing: FrameTiming {
                         h_active: WIDTH as u32,
-                        hsw: 10,
-                        hbp: 120,
-                        hfp: 120,
+                        hsw: profile.hsw as u32,
+                        hbp: profile.hbp as u32,
+                        hfp: profile.hfp as u32,
                         v_active: HEIGHT as u32,
-                        vsw: 1,
-                        vbp: 20,
-                        vfp: 10,
+                        vsw: profile.vsw as u32,
+                        vbp: profile.vbp as u32,
+                        vfp: profile.vfp as u32,
                     },
                 },
                 &framebuffers,
@@ -211,6 +279,7 @@ impl Display {
             dpi,
             _backlight: backlight,
             backlight_enabled: false,
+            backlight_inverted: profile.backlight_inverted,
             brightness: 50,
             _reset: reset,
         })
@@ -276,15 +345,17 @@ impl Display {
         } else {
             0
         };
+        // Active-low backlights are dimmed by raising the idle duty cycle.
+        let duty = if self.backlight_inverted { 100 - pct } else { pct };
         let pwm = MCPWM0::regs();
-        if pct == 0 {
+        if duty == 0 {
             pwm.ch(0)
                 .gen_(0)
                 .write(|w| unsafe { w.utez().bits(1).utea().bits(1) });
             pwm.ch(0)
                 .gen_tstmp_a()
                 .write(|w| unsafe { w.a().bits(0) });
-        } else if pct >= 100 {
+        } else if duty >= 100 {
             pwm.ch(0)
                 .gen_(0)
                 .write(|w| unsafe { w.utez().bits(2).utea().bits(0) });
@@ -292,7 +363,7 @@ impl Display {
                 .gen_tstmp_a()
                 .write(|w| unsafe { w.a().bits(BACKLIGHT_PWM_PERIOD) });
         } else {
-            let ticks = (pct as u16) * (BACKLIGHT_PWM_PERIOD / 100);
+            let ticks = (duty as u16) * (BACKLIGHT_PWM_PERIOD / 100);
             pwm.ch(0)
                 .gen_tstmp_a()
                 .write(|w| unsafe { w.a().bits(ticks) });

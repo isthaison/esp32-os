@@ -6,7 +6,9 @@ use esp_hal::peripherals::{DMA_CH0, I2C0, I2S0, MIPI_DSI, PSRAM, VDMA_CH0};
 use crate::drivers;
 use crate::gui;
 
-use super::{AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, TouchProfile, UartPins};
+use super::{
+    AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, PanelKind, TouchProfile, UartPins,
+};
 
 pub const BOARD: Board = Board {
     name: "ESP32-P4-Function-EV-Board",
@@ -23,12 +25,22 @@ pub const BOARD: Board = Board {
         width: 1024,
         height: 600,
         backlight: 26,
+        backlight_inverted: false,
+        panel: PanelKind::Ek79007,
         reset: 27,
+        pixel_clock_mhz: 48,
+        hsw: 10,
+        hbp: 120,
+        hfp: 120,
+        vsw: 1,
+        vbp: 20,
+        vfp: 10,
     }),
     touch: Some(TouchProfile {
         sda: 7,
         scl: 8,
         address: 0x5D,
+        reset: None,
     }),
     audio: Some(AudioProfile {
         codec_addr: 0x18,
@@ -150,7 +162,13 @@ pub fn bring_up_board(flush_console: fn()) {
                     card.clock_khz
                 );
                 match drivers::wifi::start_sta() {
-                    Ok(()) => kprintln!("wifi: ESP32-C6 station mode started"),
+                    Ok(()) => {
+                        kprintln!("wifi: ESP32-C6 station mode started");
+                        #[cfg(feature = "drv-net-c6")]
+                        if let Err(reason) = drivers::net_c6::init() {
+                            kprintln!("net: C6 TCP/IP init failed ({})", reason);
+                        }
+                    }
                     Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
                 }
                 match drivers::ble::reset() {

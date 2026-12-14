@@ -21,8 +21,9 @@
 //! * SC2336 needs no host-generated XCLK/reset/pwdn on this board (the module
 //!   carries its own 24 MHz oscillator and the lines are hard-wired).
 
+use core::sync::atomic::{AtomicBool, Ordering};
 use esp_hal::delay::Delay;
-use esp_hal::peripherals::HP_SYS_CLKRST;
+use esp_hal::peripherals::{HP_SYS_CLKRST, VDMA};
 
 use crate::drivers::bus::i2c_bus;
 
@@ -164,6 +165,19 @@ fn enable_csi_clocks() {
         w.mipi_csi_dphy_clk_src_sel().bits(0);
         w.mipi_csi_dphy_cfg_clk_en().set_bit()
     });
+
+    // ISP clock: PLL240 (selector 1) / 3 = 80 MHz, plus ISP reset pulse.
+    // On ESP32-P4 hw v1, MIPI-CSI Host feeds through ISP (`mipi_data_en`)
+    // before reaching the MIPI-CSI Bridge (`0x5010_4000`).
+    hp.peri_clk_ctrl25().modify(|_, w| unsafe {
+        w.isp_clk_src_sel().bits(1);
+        w.isp_clk_en().set_bit()
+    });
+    hp.peri_clk_ctrl26().modify(|_, w| unsafe {
+        w.isp_clk_div_num().bits(2) // div = 2 + 1 = 3 -> 80 MHz
+    });
+    hp.hp_rst_en0().modify(|_, w| w.rst_en_isp().set_bit());
+    hp.hp_rst_en0().modify(|_, w| w.rst_en_isp().clear_bit());
 }
 
 /// Reset + program the CSI D-PHY and host controller for `lanes` high-speed
@@ -191,6 +205,19 @@ fn csi_host_init(lanes: u8, lane_mbps: u32) {
     unsafe { wr(REG_N_LANES, u32::from(lanes.saturating_sub(1))) };
     unsafe { wr(REG_VC_EXTENSION, 1) }; // VCX disabled (`vcx = !en`)
     unsafe { wr(REG_SCRAMBLING, 0) };
+
+    // Unmask CSI host error interrupts so `REG_INT_ST_MAIN` reports link/packet faults.
+    unsafe {
+        wr(0xE4, 0x3);
+        wr(0xF4, 0x3);
+        wr(0x114, 0x30003);
+        wr(0x284, 0xffff);
+        wr(0x294, 0xffff);
+        wr(0x2A4, 0xffff);
+        wr(0x2B4, 0xffff);
+        wr(0x2C4, 0xffff);
+        wr(0x2D4, 0xffff);
+    }
 }
 
 // ── Sensor programming ───────────────────────────────────────────────────────
@@ -248,7 +275,73 @@ impl CsiStatus {
     }
 }
 
-/// Program the sensor and start the MIPI CSI host, then sample the link.
+/// Dedicated PSRAM buffer for 1024x600 RAW8 camera capture (600 KiB at 4 MiB offset,
+/// well clear of the 2.4 MiB MIPI-DSI framebuffers at the start of PSRAM).
+pub const PSRAM_RAW_ADDR: usize = 0x4840_0000;
+pub const RAW_FRAME_BYTES: usize = (WIDTH as usize) * (HEIGHT as usize);
+const MIPI_CSI_BRG_MEM_BASE: u32 = 0x5010_4000;
+const CACHE_MAP_L1_DCACHE: u32 = 1 << 4;
+
+static STREAM_READY: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" {
+    fn Cache_Invalidate_Addr(bus: u32, addr: u32, size: u32);
+}
+
+const CSI_BRG_BASE: usize = 0x5009_F800;
+const BRG_CLK_EN: usize = 0x00;
+const BRG_CSI_EN: usize = 0x04;
+const BRG_DMA_REQ_CFG: usize = 0x08;
+const BRG_BUF_FLOW_CTL: usize = 0x0C;
+const BRG_DATA_TYPE_CFG: usize = 0x10;
+const BRG_FRAME_CFG: usize = 0x14;
+const BRG_ENDIAN_MODE: usize = 0x18;
+const BRG_INT_CLR: usize = 0x20;
+const BRG_HOST_CTRL: usize = 0x40;
+
+#[inline]
+unsafe fn brg_wr(off: usize, value: u32) {
+    unsafe { core::ptr::write_volatile((CSI_BRG_BASE + off) as *mut u32, value) }
+}
+
+const ISP_BASE: usize = 0x500A_1000;
+const ISP_CLK_EN: usize = 0x04;
+const ISP_CNTL: usize = 0x08;
+const ISP_FRAME_CFG: usize = 0x10;
+
+fn isp_init_raw8() {
+    unsafe {
+        // Enable ISP register clock + MIPI IDI input clock.
+        core::ptr::write_volatile((ISP_BASE + ISP_CLK_EN) as *mut u32, 1 | (1 << 17));
+        // Input = CSI HOST (0), DataType = RAW8 (0), Output = RAW8 (0),
+        // mipi_data_en (bit 0) = 1, isp_en (bit 1) = 1.
+        core::ptr::write_volatile((ISP_BASE + ISP_CNTL) as *mut u32, (1 << 0) | (1 << 1));
+        // Frame size (0-based): vadr = HEIGHT - 1, hadr = WIDTH - 1,
+        // bayer_mode = 0 (BG/GR), hsync_start_exist = 0, hsync_end_exist = 0.
+        let frame_cfg = ((HEIGHT as u32) - 1) | (((WIDTH as u32) - 1) << 12);
+        core::ptr::write_volatile((ISP_BASE + ISP_FRAME_CFG) as *mut u32, frame_cfg);
+    }
+}
+
+fn csi_bridge_init() {
+    unsafe {
+        brg_wr(BRG_CLK_EN, 1);
+        brg_wr(BRG_CSI_EN, 0);
+        brg_wr(
+            BRG_FRAME_CFG,
+            (HEIGHT as u32)
+                | ((WIDTH as u32) << 12)
+                | (1 << 24), // has_hsync_e = 1, vadr_num_check = 0
+        );
+        brg_wr(BRG_DATA_TYPE_CFG, 0x12 | (0x2F << 8)); // RAW/RGB/YUV
+        brg_wr(BRG_DMA_REQ_CFG, 512); // dma_burst_len=512
+        brg_wr(BRG_BUF_FLOW_CTL, 960);
+        brg_wr(BRG_ENDIAN_MODE, 0);
+        brg_wr(BRG_HOST_CTRL, 0x3); // csi_enableclk | csi_cfg_clk_en
+    }
+}
+
+/// Program the sensor and start the MIPI CSI host + bridge, then sample the link.
 pub fn start() -> Result<CsiStatus, &'static str> {
     // The sensor may already be streaming from a previous call; put it back in
     // standby before re-loading the mode table.
@@ -257,6 +350,8 @@ pub fn start() -> Result<CsiStatus, &'static str> {
 
     enable_csi_clocks();
     csi_host_init(LANES, LANE_MBPS);
+    isp_init_raw8();
+    csi_bridge_init();
 
     // Let the D-PHY PLL and the sensor's MIPI transmitter lock.
     let delay = Delay::new();
@@ -265,7 +360,187 @@ pub fn start() -> Result<CsiStatus, &'static str> {
     sensor_stream(true).map_err(|_| "SC2336 stream-on failed")?;
     delay.delay_millis(30);
 
-    Ok(sample_link())
+    let st = sample_link();
+    STREAM_READY.store(st.link_alive(), Ordering::Release);
+    Ok(st)
+}
+
+pub fn is_streaming() -> bool {
+    STREAM_READY.load(Ordering::Acquire)
+}
+
+/// Capture one 1024x600 RAW8 frame into PSRAM via MIPI-CSI Bridge + VDMA CH1.
+pub fn capture_raw8() -> Result<&'static [u8], &'static str> {
+    if !is_streaming() {
+        let st = start()?;
+        if !st.link_alive() {
+            return Err("MIPI-CSI link not active");
+        }
+    }
+    match capture_raw8_once() {
+        Ok(frame) => Ok(frame),
+        Err(e) => {
+            if (VDMA::regs().chen0().read().bits() & (1 << 1)) != 0 {
+                return Err(e);
+            }
+            let st = start()?;
+            if !st.link_alive() {
+                return Err("MIPI-CSI link not active");
+            }
+            capture_raw8_once()
+        }
+    }
+}
+
+fn capture_raw8_once() -> Result<&'static [u8], &'static str> {
+    let dma = VDMA::regs();
+    let ch = dma.ch(1);
+
+    if (dma.chen0().read().bits() & (1 << 1)) != 0 {
+        return Err("VDMA CH1 busy");
+    }
+
+    // Wait for active video followed by start of vertical blanking so CSI Bridge
+    // + VDMA CH1 always arm at the beginning of VBlank (~13ms before Frame Start).
+    let delay = Delay::new();
+    let mut active_streak = 0u32;
+    for _ in 0..8000 {
+        if (rdw(REG_PHY_STOPSTATE) & 0x3) == 0 {
+            active_streak += 1;
+            if active_streak >= 5 {
+                break;
+            }
+        } else {
+            active_streak = 0;
+        }
+        delay.delay_micros(5);
+    }
+    let mut blank_streak = 0u32;
+    for _ in 0..10_000 {
+        if (rdw(REG_PHY_STOPSTATE) & 0x10003) == 0x10003 {
+            blank_streak += 1;
+            if blank_streak >= 100 {
+                break;
+            }
+        } else {
+            blank_streak = 0;
+        }
+        delay.delay_micros(5);
+    }
+
+    unsafe {
+        brg_wr(BRG_CSI_EN, 0);
+        brg_wr(BRG_INT_CLR, 0x3F);
+    }
+
+    dma.cfg0().modify(|_, w| {
+        w.dmac_en().set_bit();
+        w.int_en().set_bit()
+    });
+
+    ch.cfg0().write(|w| unsafe {
+        w.ch1_src_multblk_type().bits(0);
+        w.ch1_dst_multblk_type().bits(0)
+    });
+    ch.cfg1().write(|w| unsafe {
+        w.ch1_tt_fc().bits(2); // P2M_DMAC (exact block_ts0 = 1024x600 RAW8)
+        w.ch1_hs_sel_src().clear_bit();
+        w.ch1_hs_sel_dst().clear_bit();
+        w.ch1_src_per().bits(1);
+        w.ch1_ch_prior().bits(1);
+        w.ch1_src_osr_lmt().bits(4);
+        w.ch1_dst_osr_lmt().bits(4)
+    });
+    let done = unsafe {
+        ch.sar0().write(|w| w.bits(MIPI_CSI_BRG_MEM_BASE));
+        ch.sar1().write(|w| w.bits(0));
+        ch.dar0().write(|w| w.bits(PSRAM_RAW_ADDR as u32));
+        ch.dar1().write(|w| w.bits(0));
+        ch.sstatar0().write(|w| w.bits(MIPI_CSI_BRG_MEM_BASE));
+        ch.sstatar1().write(|w| w.bits(0));
+        ch.block_ts0().write(|w| w.bits((RAW_FRAME_BYTES / 8) as u32 - 1));
+        ch.ctl0().write(|w| {
+            w.ch1_sms().clear_bit();
+            w.ch1_dms().set_bit();
+            w.ch1_sinc().set_bit();
+            w.ch1_dinc().clear_bit();
+            w.ch1_src_tr_width().bits(3);
+            w.ch1_dst_tr_width().bits(3);
+            w.ch1_src_msize().bits(8);
+            w.ch1_dst_msize().bits(8)
+        });
+        ch.ctl1().write(|w| {
+            w.bits((1 << 6) | (16 << 7) | (1 << 15) | (16 << 16) | (1 << 26))
+        });
+        ch.intstatus_enable0().write(|w| w.bits(0xFFFF_FFFF));
+        ch.intsignal_enable0().write(|w| w.bits(0));
+        ch.intclear0().write(|w| w.bits(0xFFFF_FFFF));
+
+        // Temporarily pause VDMA_CH0 (DSI) during the ~20ms capture window to
+        // avoid PSRAM/MSPI bus contention starving VDMA_CH1.
+        let ch0_was_en = (dma.chen0().read().bits() & 1) != 0;
+        if ch0_was_en {
+            dma.chen0().write(|w| w.bits(1 << 8));
+        }
+        dma.chen0().write(|w| w.bits((1 << 1) | (1 << 9)));
+        brg_wr(BRG_CSI_EN, 1);
+
+        let delay = Delay::new();
+        let mut done = false;
+        for _ in 0..200 {
+            let st = ch.intstatus0().read().bits();
+            if (st & 0x3) != 0 {
+                done = true;
+                break;
+            }
+            delay.delay_millis(1);
+        }
+        if ch0_was_en {
+            dma.chen0().write(|w| w.bits((1 << 8) | 1));
+        }
+        done
+    };
+
+    if !done {
+        let dma_st = ch.intstatus0().read().bits();
+        let xfer = ch.status0().read().bits();
+        let fifo = ch.status1().read().bits();
+        let chen = dma.chen0().read().bits();
+        let brg_int = unsafe { core::ptr::read_volatile((CSI_BRG_BASE + 0x1C) as *const u32) };
+        let brg_buf = unsafe { core::ptr::read_volatile((CSI_BRG_BASE + 0x0C) as *const u32) };
+        let host_st = rdw(REG_INT_ST_MAIN);
+        let phy_rx = rdw(0x48);
+        let phy_stop = rdw(REG_PHY_STOPSTATE);
+        crate::kprintln!(
+            "csi: dma timeout int={:#x} xfer={:#x} fifo={:#x} chen={:#x} brg_int={:#x} brg_buf={:#x} host={:#x} rx={:#x} stop={:#x}",
+            dma_st, xfer, fifo, chen, brg_int, brg_buf, host_st, phy_rx, phy_stop
+        );
+        unsafe {
+            brg_wr(BRG_CSI_EN, 0);
+            dma.chen0().write(|w| w.bits(1 << 9));
+            for _ in 0..10_000 {
+                if (dma.chen0().read().bits() & (1 << 1)) == 0 {
+                    break;
+                }
+            }
+            if (dma.chen0().read().bits() & (1 << 1)) != 0 {
+                // Force-abort stalled VDMA CH1 (0-based ch(1) = ch2_abort bit 1 + we bit 9).
+                dma.chen1().write(|w| w.bits((1 << 1) | (1 << 9)));
+                for _ in 0..20_000 {
+                    if (dma.chen0().read().bits() & (1 << 1)) == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        return Err("CSI DMA frame capture timeout");
+    }
+
+    unsafe {
+        brg_wr(BRG_CSI_EN, 0);
+        Cache_Invalidate_Addr(CACHE_MAP_L1_DCACHE, PSRAM_RAW_ADDR as u32, RAW_FRAME_BYTES as u32);
+        Ok(core::slice::from_raw_parts(PSRAM_RAW_ADDR as *const u8, RAW_FRAME_BYTES))
+    }
 }
 
 /// Sample the D-PHY stop-state for ~60 ms to detect live high-speed packets.

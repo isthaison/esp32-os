@@ -176,6 +176,8 @@ fn execute(line: &str) {
         "ui" => cmd_ui(args),
         "kbd" => cmd_kbd(args),
         "i2c" => cmd_i2c(args),
+        "led" => cmd_led(args),
+        "rtc" => cmd_rtc(args),
         "audio" => cmd_audio(args),
         "camera" | "cam" => cmd_camera(args),
         "c6" => cmd_c6(args),
@@ -471,18 +473,76 @@ fn cmd_i2c(args: &[&str]) {
         return;
     }
 
-    let mut found = 0u8;
+    let addrs = crate::drivers::i2c_bus::scan();
     console::print_fmt(format_args!("i2c0 scan:"));
-    for addr in 0x08u8..=0x77 {
-        if crate::drivers::i2c_bus::probe(addr) {
-            console::print_fmt(format_args!(" {:#04x}", addr));
-            found += 1;
-        }
+    for addr in &addrs {
+        console::print_fmt(format_args!(" {:#04x}", addr));
     }
-    if found == 0 {
+    if addrs.is_empty() {
         console::print_fmt(format_args!(" (none)"));
     }
     console::print_fmt(format_args!("\r\n"));
+}
+
+fn cmd_led(args: &[&str]) {
+    use crate::drivers::led;
+    if !led::is_ready() {
+        console::print_fmt(format_args!("led: no status LED on this board\r\n"));
+        return;
+    }
+    let res = match args.get(1).copied().unwrap_or("toggle") {
+        "on" => led::on().map(|_| "led: ON"),
+        "off" => led::off().map(|_| "led: OFF"),
+        "toggle" => match led::toggle() {
+            Ok(on) => {
+                console::print_fmt(format_args!("led: {}\r\n", if on { "ON" } else { "OFF" }));
+                return;
+            }
+            Err(e) => Err(e),
+        },
+        "rgb" => {
+            let r = args.get(2).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+            let g = args.get(3).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+            let b = args.get(4).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+            led::set_rgb(r, g, b).map(|_| "led: RGB updated")
+        }
+        _ => {
+            console::print_fmt(format_args!("usage: led [on|off|toggle|rgb <r> <g> <b>]\r\n"));
+            return;
+        }
+    };
+    match res {
+        Ok(msg) => console::print_fmt(format_args!("{}\r\n", msg)),
+        Err(e) => console::print_fmt(format_args!("led: {}\r\n", e)),
+    }
+}
+
+fn cmd_rtc(args: &[&str]) {
+    use crate::drivers::rtc_pcf85063;
+    match args.get(1).copied().unwrap_or("status") {
+        "probe" | "init" => match rtc_pcf85063::init(rtc_pcf85063::DEFAULT_ADDR) {
+            Ok(()) => console::print_fmt(format_args!("rtc: PCF85063 ready at 0x51\r\n")),
+            Err(e) => console::print_fmt(format_args!("rtc: {}\r\n", e)),
+        },
+        "status" => match rtc_pcf85063::read_datetime() {
+            Ok(dt) => console::print_fmt(format_args!(
+                "rtc: {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\r\n",
+                dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
+            )),
+            Err(e) => console::print_fmt(format_args!("rtc: {}\r\n", e)),
+        },
+        "save" => {
+            if let Some(dt) = crate::kernel::time::wall_datetime() {
+                match rtc_pcf85063::write_datetime(dt) {
+                    Ok(()) => console::print_fmt(format_args!("rtc: saved current time\r\n")),
+                    Err(e) => console::print_fmt(format_args!("rtc: {}\r\n", e)),
+                }
+            } else {
+                console::print_fmt(format_args!("rtc: wall clock not synced\r\n"));
+            }
+        }
+        _ => console::print_fmt(format_args!("usage: rtc [probe|status|save]\r\n")),
+    }
 }
 
 /// `ui` shell command: inspect and drive the graphical interface.
@@ -742,6 +802,26 @@ fn cmd_camera(args: &[&str]) {
             Err(reason) => console::print_fmt(format_args!("csi: bring-up failed ({})\r\n", reason)),
         },
         "link" => print_csi_status(&cam_csi::sample_link()),
+        "capture" | "snap" => match cam_csi::capture_raw8() {
+            Ok(raw) => {
+                let mut sum: u32 = 0;
+                let mut min = 255u8;
+                let mut max = 0u8;
+                let mut count: u32 = 0;
+                for &p in raw.iter().step_by(16) {
+                    sum += p as u32;
+                    min = min.min(p);
+                    max = max.max(p);
+                    count += 1;
+                }
+                let avg = if count > 0 { sum / count } else { 0 };
+                console::print_fmt(format_args!(
+                    "camera: captured {} bytes | min={} max={} avg={} | head={:02x} {:02x} {:02x} {:02x}\r\n",
+                    raw.len(), min, max, avg, raw[0], raw[1], raw[2], raw[3]
+                ));
+            }
+            Err(reason) => console::print_fmt(format_args!("camera: capture failed ({})\r\n", reason)),
+        },
         _ => console::print_fmt(format_args!("usage: camera [status|info|csi|link]\r\n")),
     }
 }
@@ -1062,33 +1142,47 @@ fn cmd_config(args: &[&str]) {
     ));
 }
 
-#[cfg(feature = "drv-wifi-s3")]
+#[cfg(any(feature = "drv-wifi-s3", feature = "drv-net-c6"))]
 fn cmd_net(args: &[&str]) {
-    use crate::drivers::net_s3::{self, HttpStatus};
+    #[cfg(feature = "drv-wifi-s3")]
+    use crate::drivers::net_s3::{self as net, HttpStatus};
+    #[cfg(all(feature = "drv-net-c6", not(feature = "drv-wifi-s3")))]
+    use crate::drivers::net_c6::{self as net, HttpStatus};
 
     match args.get(1).copied().unwrap_or("status") {
-        "status" => match net_s3::ip_addr() {
+        "status" => match net::ip_addr() {
             Some(ip) => console::print_fmt(format_args!(
                 "net: online IP {}.{}.{}.{}\r\n",
                 ip[0], ip[1], ip[2], ip[3]
             )),
-            None => console::print_fmt(format_args!("net: offline (no DHCP IP)\r\n")),
+            None => {
+                #[cfg(feature = "drv-net-c6")]
+                {
+                    let (tx, rx) = crate::drivers::net_c6::pkt_counts();
+                    console::print_fmt(format_args!(
+                        "net: offline (no DHCP IP, sta tx={} rx={})\r\n",
+                        tx, rx
+                    ));
+                }
+                #[cfg(not(feature = "drv-net-c6"))]
+                console::print_fmt(format_args!("net: offline (no DHCP IP)\r\n"));
+            }
         },
         "get" => {
-            let host = args.get(2).copied().unwrap_or("router.project-osrm.org");
-            let path = args.get(3).copied().unwrap_or("/route/v1/driving/106.6980,10.7725;106.7218,10.7950?overview=false");
-            if net_s3::request_http_get(host, 80, path) {
+            let host = args.get(2).copied().unwrap_or("clients3.google.com");
+            let path = args.get(3).copied().unwrap_or("/generate_204");
+            if net::request_http_get(host, 80, path) {
                 console::print_fmt(format_args!("net: fetching http://{}{}\r\n", host, path));
             } else {
                 console::print_fmt(format_args!("net: offline or busy\r\n"));
             }
         }
-        "resp" => match net_s3::http_status() {
+        "resp" => match net::http_status() {
             HttpStatus::Idle => console::print_fmt(format_args!("net: idle\r\n")),
             HttpStatus::Busy => console::print_fmt(format_args!("net: busy...\r\n")),
-            HttpStatus::Error => console::print_fmt(format_args!("net: error ({})\r\n", net_s3::http_error())),
+            HttpStatus::Error => console::print_fmt(format_args!("net: error ({})\r\n", net::http_error())),
             HttpStatus::Done => {
-                let body = net_s3::take_http_body();
+                let body = net::take_http_body();
                 let preview = core::str::from_utf8(&body[..body.len().min(320)]).unwrap_or("<binary>");
                 console::print_fmt(format_args!("net: {} bytes\r\n{}\r\n", body.len(), preview));
             }
@@ -1097,7 +1191,7 @@ fn cmd_net(args: &[&str]) {
     }
 }
 
-#[cfg(not(feature = "drv-wifi-s3"))]
+#[cfg(not(any(feature = "drv-wifi-s3", feature = "drv-net-c6")))]
 fn cmd_net(_args: &[&str]) {
     console::print_fmt(format_args!("net: not implemented on this board yet\r\n"));
 }

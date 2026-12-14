@@ -506,6 +506,21 @@ pub(crate) fn firmware_profile(board: &str) -> Option<(&'static str, &'static st
             "riscv32imafc-unknown-none-elf",
             "esp32p4",
         )),
+        "waveshare-p4-7b" => Some((
+            "board-waveshare-p4-7b",
+            "riscv32imafc-unknown-none-elf",
+            "esp32p4",
+        )),
+        "guition-jc1060p470" => Some((
+            "board-guition-jc1060p470",
+            "riscv32imafc-unknown-none-elf",
+            "esp32p4",
+        )),
+        "sunton-s3-8048s043" => Some((
+            "board-sunton-s3-8048s043",
+            "xtensa-esp32s3-none-elf",
+            "esp32s3",
+        )),
         _ => None,
     }
 }
@@ -516,12 +531,18 @@ pub(crate) fn board_profile_from_label(label: &str) -> Option<&'static str> {
         Some("t-display-s3-touch")
     } else if label.contains("s3-lcd-ev") {
         Some("s3-lcd-ev-v1-5")
+    } else if label.contains("p4-7b") || label.contains("ws-p4") || label.contains("p4-wifi6") {
+        Some("waveshare-p4-7b")
+    } else if label.contains("jc1060") || label.contains("guition") {
+        Some("guition-jc1060p470")
+    } else if label.contains("8048s043") || label.contains("sunton") {
+        Some("sunton-s3-8048s043")
+    } else if label.contains("p4-function-ev") {
+        Some("p4-function-ev")
     } else if label.contains("ws-s3-lcd") || label.contains("waveshare") {
         Some("waveshare-s3-lcd-4-3")
     } else if label.contains("s3-devkitc") {
         Some("s3-devkitc-1")
-    } else if label.contains("p4-function-ev") {
-        Some("p4-function-ev")
     } else {
         None
     }
@@ -552,6 +573,18 @@ mod tests {
         assert_eq!(
             board_profile_from_label("P4-Function-EV"),
             Some("p4-function-ev")
+        );
+        assert_eq!(
+            board_profile_from_label("WS-P4-7B"),
+            Some("waveshare-p4-7b")
+        );
+        assert_eq!(
+            board_profile_from_label("S3-8048S043"),
+            Some("sunton-s3-8048s043")
+        );
+        assert_eq!(
+            board_profile_from_label("JC1060P470"),
+            Some("guition-jc1060p470")
         );
     }
 
@@ -884,6 +917,9 @@ impl eframe::App for StudioApp {
                                     "waveshare-s3-lcd-4-3",
                                     "s3-devkitc-1",
                                     "p4-function-ev",
+                                    "waveshare-p4-7b",
+                                    "guition-jc1060p470",
+                                    "sunton-s3-8048s043",
                                 ] {
                                     ui.selectable_value(&mut self.board, b.to_string(), b);
                                 }

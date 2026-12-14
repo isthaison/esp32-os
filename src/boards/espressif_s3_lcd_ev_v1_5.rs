@@ -41,11 +41,13 @@ pub const BOARD: Board = Board {
         vsw: 23,
         vbp: 32,
         vfp: 13,
+        backlight: None,
     }),
     touch: Some(TouchProfile {
         sda: 47,
         scl: 48,
         address: 0x14,
+        reset: None,
     }),
     audio: Some(AudioProfile {
         codec_addr: 0x18,

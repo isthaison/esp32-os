@@ -215,7 +215,7 @@ enum NodeKind<'a> {
     List { source: &'a str, target_key: &'a str },
     Button { label: &'a str, action: &'a str, style: ButtonStyle },
     Chip { label: &'a str, action: &'a str, active: bool },
-    Toggle { label: &'a str, state_key: &'a str },
+    Toggle { label: &'a str, state_key: &'a str, action: &'a str },
     Progress { label: &'a str, state_key: &'a str, max_val: i32 },
     Slider { label: &'a str, state_key: &'a str, min_val: u32, max_val: u32, on_change: &'a str },
     TextInput { label: &'a str, state_key: &'a str, placeholder: &'a str },
@@ -667,9 +667,10 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
             Some("T" | "TOG") => {
                 let label = parts.next().unwrap_or("Switch");
                 let state_key = state_key_from_token(parts.next().unwrap_or("0"));
+                let action = parts.next().unwrap_or("");
                 let h = if compact { 30 } else { 36 };
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
-                    tree.kinds[id] = NodeKind::Toggle { label, state_key };
+                    tree.kinds[id] = NodeKind::Toggle { label, state_key, action };
                     tree.layout.add_child(parent, id);
                 }
             }
@@ -1066,7 +1067,7 @@ fn draw_script(
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
                 components::chip(canvas, rect, fmt.as_str(), active, pressed);
             }
-            NodeKind::Toggle { label, state_key } => {
+            NodeKind::Toggle { label, state_key, .. } => {
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
                 canvas.round_rect_alpha(x, y, w, h, 16, theme::surface(), 225);
                 canvas.text(x + 16, y + (h - 8) / 2, label, 1, theme::text());
@@ -1552,11 +1553,15 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
                 dispatch_event(script, action);
                 return;
             }
-            NodeKind::Toggle { state_key, .. } => {
+            NodeKind::Toggle { state_key, action, .. } => {
                 let cur = app_vm::get_var(state_key).unwrap_or(0);
                 app_vm::set_var(state_key, if cur == 0 { 1 } else { 0 });
-                flush_dep_effects(script);
-                mark_dirty();
+                if action.is_empty() {
+                    flush_dep_effects(script);
+                    mark_dirty();
+                } else {
+                    dispatch_event(script, action);
+                }
                 return;
             }
             NodeKind::Slider {

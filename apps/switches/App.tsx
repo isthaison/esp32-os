@@ -63,10 +63,26 @@ export default function SwitchesApp() {
             ))}
           </View>
           <ProgressBar label="Active Loads" state="active" max={4} />
-          <Switch label="Living Room Light (Ch 1)" state="relayA" value={relayA} />
+          <Switch
+            label="Living Room Light (Ch 1)"
+            state="relayA"
+            value={relayA}
+            onValueChange={(v) => {
+              if (v) NativeModules.Led.setPreset("warm");
+              else NativeModules.Led.off();
+            }}
+          />
           <Switch label="Desk Fan (Ch 2)" state="relayB" value={relayB} />
           <Switch label="Air Purifier (Ch 3)" state="relayC" value={relayC} />
-          <Switch label="Night Lamp (Ch 4)" state="relayD" value={relayD} />
+          <Switch
+            label="Night Lamp (Ch 4)"
+            state="relayD"
+            value={relayD}
+            onValueChange={(v) => {
+              if (v) NativeModules.Led.setPreset("purple");
+              else NativeModules.Led.off();
+            }}
+          />
           <View style={styles.actions}>
             <TouchableOpacity
               variant="primary"

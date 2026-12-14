@@ -155,11 +155,47 @@ pub fn remove_at(idx: usize) -> bool {
 }
 
 pub fn mark_all_read() {
-    STORE.with(|st| {
+    let changed = STORE.with(|st| {
+        let mut any = false;
         for it in &mut st.items[..st.count] {
-            it.read = true;
+            if !it.read {
+                it.read = true;
+                any = true;
+            }
         }
+        any
     });
+    #[cfg(feature = "has-display")]
+    if changed {
+        crate::gui::mark_dirty();
+    }
+    #[cfg(not(feature = "has-display"))]
+    let _ = changed;
+}
+
+/// Dismiss a single notification by numeric index (`"0"`, `"#0 ..."`) or matching `"Title. Body"` text.
+pub fn dismiss(query: &str) -> bool {
+    let q = query.trim();
+    if q.is_empty() {
+        return false;
+    }
+    if let Ok(idx) = q.strip_prefix('#').unwrap_or(q).split_whitespace().next().unwrap_or("").parse::<usize>() {
+        return remove_at(idx);
+    }
+    let idx_opt = STORE.with(|st| {
+        for (idx, it) in st.items[..st.count].iter().enumerate() {
+            let mut full = alloc::string::String::new();
+            let _ = write!(full, "{}. {}", it.title_str(), it.body_str());
+            if full == q || full.starts_with(q) || (q.len() >= 3 && full.contains(q)) {
+                return Some(idx);
+            }
+        }
+        None
+    });
+    match idx_opt {
+        Some(idx) => remove_at(idx),
+        None => false,
+    }
 }
 
 pub fn unread_count() -> usize {
@@ -255,7 +291,26 @@ impl OsService for NotifyService {
             push(title, body);
             return if is_dnd() { None } else { Some("Notification sent") };
         }
+        if let Some(arg) = cmd.strip_prefix("dismiss:") {
+            let key_or_lit = arg.trim();
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let (is_key, target) = match app_vm::read_str(key_or_lit, &mut buf) {
+                Some(n) => (true, core::str::from_utf8(&buf[..n]).unwrap_or("").trim()),
+                None => (false, key_or_lit),
+            };
+            if dismiss(target) {
+                if is_key {
+                    app_vm::set_str(key_or_lit, "");
+                }
+                return Some("Notification dismissed");
+            }
+            return Some("Select an alert first");
+        }
         match cmd {
+            "mark_read" => {
+                mark_all_read();
+                Some("All alerts marked read")
+            }
             "clear" => {
                 clear_all();
                 Some("Notifications cleared")

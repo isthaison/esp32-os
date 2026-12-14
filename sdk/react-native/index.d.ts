@@ -78,6 +78,8 @@ export declare const DateTime: {
 
 export declare const Notifications: {
   send(title: string, bodyOrStateKey: string): void;
+  dismiss(targetOrIdx: string | number): void;
+  markRead(): void;
   clear(): void;
   open(): void;
   toggleDnd(): void;

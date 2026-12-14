@@ -67,7 +67,13 @@ export default function PowerApp() {
           <List source="notifs" onSelect="sel_notif" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Audio.speakState("sel_notif")}>
-              <Text>Speak Selected</Text>
+              <Text>Speak</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => Notifications.dismiss("sel_notif")}>
+              <Text>Dismiss</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => Notifications.markRead()}>
+              <Text>Read ({notif_unread})</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => Notifications.toggleDnd()}>
               <Text>DND: {dnd_state}</Text>

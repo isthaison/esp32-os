@@ -40,7 +40,9 @@ SCR|alerts|Notifications|
 COL|6|1|0
 L|notifs|sel_notif|1
 ROW|6|0|40
-BTN|Speak Selected|beep:say_state:sel_notif|primary|1
+BTN|Speak|beep:say_state:sel_notif|primary|1
+BTN|Dismiss|notify:dismiss:sel_notif|secondary|1
+BTN|Read ({notif_unread})|notify:mark_read|secondary|1
 BTN|DND: {dnd_state}|notify:dnd|secondary|1
 BTN|Clear|notify:clear|danger|1
 END

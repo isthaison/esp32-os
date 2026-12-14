@@ -167,6 +167,14 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             if len(parts) < 2 or parts[1] not in VALID_LIST_SOURCES:
                 src = parts[1] if len(parts) >= 2 else ""
                 errors.append(f"{app_name}:app.eapp:{lineno}: unknown List source '{src}'")
+        elif op == "TOG":
+            if len(parts) < 3 or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: TOG requires TOG|label|state_key|[action]")
+            elif len(parts) >= 4 and parts[3]:
+                if not _is_valid_action(parts[3], defined_events):
+                    errors.append(f"{app_name}:app.eapp:{lineno}: unknown Switch action '{parts[3]}'")
+                else:
+                    check_nav_target(lineno, parts[3])
         elif op == "STATE":
             if len(parts) < 2 or "=" not in parts[1]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: STATE requires STATE|key=val")
@@ -195,17 +203,10 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             else:
                 check_vm_loops(lineno, parts[2])
         elif op == "ON":
-            if len(parts) >= 3 and parts[2]:
-                check_vm_loops(lineno, parts[2])
-        elif op == "ON":
             if len(parts) < 3 or not parts[1] or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: ON requires ON|event|stmt;...")
             else:
-                for st in parts[2].split(";"):
-                    s = st.strip()
-                    if " then " in s:
-                        s = s.split(" then ", 1)[1].strip()
-                    check_nav_target(lineno, s)
+                check_vm_loops(lineno, parts[2])
 
     if in_screen:
         errors.append(f"{app_name}:app.eapp: unclosed SCR (missing ENDSCR)")
@@ -925,6 +926,10 @@ def _compile_js_stmt(
     if m:
         body_arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"notify:push:{m.group(1)}:{body_arg}"
+    m = re.match(r'^Notifications\.dismiss\(\s*(?:["\']([^"\']+)["\']|(\d+))\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"notify:dismiss:{arg}"
     m = re.match(r'^NativeModules\.Power\.setAutoLock\(\s*(\d+)\s*\)$', s)
     if m:
         return f"power:autolock:{m.group(1)}"
@@ -1042,6 +1047,7 @@ def _compile_js_stmt(
         "NativeModules.Power.cycleAutoLock()": "power:autolock_cycle",
         "NativeModules.Power.resetConfig()": "power:reset_cfg",
         "Notifications.clear()": "notify:clear",
+        "Notifications.markRead()": "notify:mark_read",
         "Notifications.open()": "notify:open",
         "Notifications.toggleDnd()": "notify:dnd",
         "Notifications.speakLatest()": "notify:speak",
@@ -2881,14 +2887,31 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
     jsx = _expand_jsx_conditionals(jsx, refs)
 
-    def compile_on_press(on_press: str) -> str:
+    def _subst_ident(src: str, ident: str, repl: str) -> str:
+        pat = re.compile(rf'(?:"[^"]*"|\'[^\']*\'|\b{re.escape(ident)}\b)')
+        return pat.sub(lambda m: m.group(0) if m.group(0)[0] in ('"', "'") else repl, src)
+
+    def compile_on_press(on_press: str, state_var: str | None = None) -> str:
         nonlocal ev_idx
         op = on_press.strip()
+        if not op:
+            return ""
         if op in named_handlers:
             raw_body = named_handlers[op]
         else:
-            body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", op)
-            raw_body = body_m.group(1) if body_m else op
+            body_m = re.match(
+                r"^(?:\(\s*([a-zA-Z_][a-zA-Z0-9_]*)?\s*\)|([a-zA-Z_][a-zA-Z0-9_]*))\s*=>\s*([\s\S]+)$",
+                op,
+            )
+            if body_m:
+                param = body_m.group(1) or body_m.group(2)
+                raw_body = body_m.group(3).strip()
+                if raw_body.startswith("{") and raw_body.endswith("}"):
+                    raw_body = raw_body[1:-1].strip()
+                if param and state_var:
+                    raw_body = _subst_ident(raw_body, param, state_var)
+            else:
+                raw_body = op
         stmts = compile_body(raw_body)
         if len(stmts) == 1 and ";" not in stmts[0] and not stmts[0].startswith(("set ", "if ", "while ")):
             return stmts[0]
@@ -3031,7 +3054,11 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 f"L|{p.get('source', 'wifi_aps')}|{p.get('onSelect', '')}|{p.get('flex', st.get('flex', '1'))}"
             )
         elif tag == "Switch":
-            out_lines.append(f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}")
+            action = compile_on_press(p.get("onValueChange", ""), p.get("state"))
+            tog = f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}"
+            if action:
+                tog += f"|{action}"
+            out_lines.append(tog)
         elif tag in ("Progress", "ProgressBar"):
             out_lines.append(f"BAR|{p.get('label', 'Progress')}|{p.get('state', '0')}|{p.get('max', '100')}")
         elif tag == "Slider":
@@ -3146,8 +3173,11 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => NativeModules.Pkg.setRepo("msg", "8088")}><Text>Repo</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}><Text>Mute</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Sys.reapTasks()}><Text>Reap</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => Notifications.dismiss("msg")}><Text>NotifDis</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => Notifications.markRead()}><Text>NotifRd</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
+        <Switch label="Light" state="n" onValueChange={(v) => { if (v) NativeModules.Led.on(); else NativeModules.Led.off(); }} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -3194,7 +3224,11 @@ const styles = StyleSheet.create({
         "BTN|Repo|pkg:repo:msg:8088|secondary|1",
         "BTN|Mute|beep:mute|secondary|1",
         "BTN|Reap|sys:reap|secondary|1",
+        "BTN|NotifDis|notify:dismiss:msg|secondary|1",
+        "BTN|NotifRd|notify:mark_read|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",
+        "TOG|Light|n|ev",
+        "if _b0==0 then led:off",
         "ON|ev1|set n=n+1;if n>=10 then toast:Max",
     ]
     failed = [s for s in expected_snippets if s not in out]

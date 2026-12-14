@@ -29,14 +29,14 @@ BTN|Purple|led:preset:purple|secondary|1
 BTN|Off|led:preset:off|secondary|1
 END
 BAR|Active Loads|active|4
-TOG|Living Room Light (Ch 1)|relayA
+TOG|Living Room Light (Ch 1)|relayA|ev1
 TOG|Desk Fan (Ch 2)|relayB
 TOG|Air Purifier (Ch 3)|relayC
-TOG|Night Lamp (Ch 4)|relayD
+TOG|Night Lamp (Ch 4)|relayD|ev2
 ROW|6|0|40
-BTN|All On|ev1|primary|1
-BTN|Night|ev2|secondary|1
-BTN|All Off|ev3|danger|1
+BTN|All On|ev3|primary|1
+BTN|Night|ev4|secondary|1
+BTN|All Off|ev5|danger|1
 END
 END
 ENDSCR
@@ -70,6 +70,8 @@ BTN|GPIO Ports|nav:ports|secondary|1
 END
 END
 ENDSCR
-ON|ev1|set relayA=1;set relayB=1;set relayC=1;set relayD=1;led:preset:warm;toast:All loads ON
-ON|ev2|set relayA=0;set relayB=0;set relayC=1;set relayD=1;led:preset:purple;toast:Night scene active
-ON|ev3|set relayA=0;set relayB=0;set relayC=0;set relayD=0;led:off;gpio:all_off;toast:All loads OFF
+ON|ev1|set _b0=0;if relayA then set _b0=1;if _b0==1 then led:preset:warm;if _b0==0 then led:off
+ON|ev2|set _b0=0;if relayD then set _b0=1;if _b0==1 then led:preset:purple;if _b0==0 then led:off
+ON|ev3|set relayA=1;set relayB=1;set relayC=1;set relayD=1;led:preset:warm;toast:All loads ON
+ON|ev4|set relayA=0;set relayB=0;set relayC=1;set relayD=1;led:preset:purple;toast:Night scene active
+ON|ev5|set relayA=0;set relayB=0;set relayC=0;set relayD=0;led:off;gpio:all_off;toast:All loads OFF

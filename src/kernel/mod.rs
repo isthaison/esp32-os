@@ -7,6 +7,7 @@ pub mod executor;
 pub mod heap;
 pub mod input;
 pub mod service;
+pub mod storage;
 pub mod sync;
 pub mod task;
 pub mod time;

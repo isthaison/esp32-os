@@ -5,12 +5,13 @@
 //! Future LittleFS/FAT mounts on the `storage` partition can attach under
 //! `/var` or `/home` alongside these virtual trees.
 
+use alloc::vec;
 use core::fmt::Write;
 
 use crate::board::{BOARD, ConsoleKind};
-use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, service, time};
+use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, service, storage, time};
 
-const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/"];
+const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/"];
 const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "tasks", "services", "events"];
 const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
 const DEV_ENTRIES: &[&str] = &["console", "input", "fb0", "flash0"];
@@ -200,13 +201,51 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
             Ok(())
         }
         "/dev/flash0" | "dev/flash0" => {
+            let (files, bytes, offset) = storage::stats();
             let _ = writeln!(
                 out,
-                "size={}MiB config_offset=0x0000E000 storage_partition=0x00610000",
-                BOARD.flash_mb
+                "size={}MiB config_offset=0x0000E000 storage_partition={:#010X} home_files={}/{} home_bytes={}",
+                BOARD.flash_mb,
+                offset,
+                files,
+                storage::MAX_FILES,
+                bytes
             );
             Ok(())
         }
-        _ => Err("no such file"),
+        other => {
+            if let Some(name) = strip_home_prefix(other) {
+                let mut buf = vec![0u8; storage::MAX_FILE_SIZE];
+                let len = storage::read(name, &mut buf)?;
+                if let Ok(text) = core::str::from_utf8(&buf[..len]) {
+                    let _ = write!(out, "{}", text);
+                    if !text.ends_with('\n') {
+                        let _ = writeln!(out);
+                    }
+                } else {
+                    let _ = writeln!(out, "<binary {} bytes>", len);
+                }
+                return Ok(());
+            }
+            Err("no such file")
+        }
     }
+}
+
+/// Extract filename from `/home/<name>` or `home/<name>`.
+pub fn strip_home_prefix(path: &str) -> Option<&str> {
+    let p = normalize(path);
+    p.strip_prefix("/home/").or_else(|| p.strip_prefix("home/"))
+}
+
+/// Write a file under `/home/<name>`.
+pub fn write_file(path: &str, data: &[u8]) -> Result<(), &'static str> {
+    let name = strip_home_prefix(path).ok_or("writable path must be under /home/<name>")?;
+    storage::write(name, data)
+}
+
+/// Delete a file under `/home/<name>`.
+pub fn remove_file(path: &str) -> Result<(), &'static str> {
+    let name = strip_home_prefix(path).ok_or("path must be under /home/<name>")?;
+    storage::remove(name)
 }

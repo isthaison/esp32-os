@@ -110,6 +110,21 @@ static CONFIG: Mutex<OsConfig> = Mutex::new(OsConfig::default_cfg());
 #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
 static FLASH_DEV: Mutex<Option<esp_storage::FlashStorage<'static>>> = Mutex::new(None);
 
+/// Execute `f` with the shared `FlashStorage` handle (lazily initialized).
+#[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
+pub fn with_flash<R>(f: impl FnOnce(&mut esp_storage::FlashStorage<'static>) -> R) -> R {
+    FLASH_DEV.with(|slot| {
+        if slot.is_none() {
+            let flash = unsafe {
+                esp_storage::FlashStorage::new(esp_hal::peripherals::FLASH::steal())
+                    .multicore_ignore()
+            };
+            *slot = Some(flash);
+        }
+        f(slot.as_mut().unwrap())
+    })
+}
+
 pub fn current() -> OsConfig {
     CONFIG.with(|c| *c)
 }

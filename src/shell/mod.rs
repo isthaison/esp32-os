@@ -172,6 +172,8 @@ fn execute(line: &str) {
         "services" | "svc" => cmd_services(),
         "ls" => cmd_ls(args),
         "cat" => cmd_cat(args),
+        "write" => cmd_write(args),
+        "rm" => cmd_rm(args),
         "dmesg" => cmd_cat(&["cat", "/var/log/dmesg"]),
         "uname" => cmd_uname(args),
         "board" => cmd_board(),
@@ -217,8 +219,10 @@ fn cmd_help() {
          \x20 version           kernel version\r\n\
          \x20 tasks | ps        list scheduler tasks\r\n\
          \x20 services | svc    list registered kernel/driver services\r\n\
-         \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev, /var)\r\n\
-         \x20 cat <path>        read VFS file (e.g. /etc/os-release, /etc/config)\r\n\
+         \x20 ls [path]         list VFS directory (/, /proc, /etc, /dev, /var, /home)\r\n\
+         \x20 cat <path>        read VFS or /home/<file>\r\n\
+         \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
+         \x20 rm <path>         delete persistent file under /home/<name>\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -284,6 +288,23 @@ fn cmd_services() {
 
 fn cmd_ls(args: &[&str]) {
     let path = args.get(1).copied().unwrap_or("/");
+    let trimmed = path.trim_end_matches('/');
+    if trimmed == "/home" || trimmed == "home" {
+        let entries = crate::kernel::storage::list();
+        let mut count = 0usize;
+        for entry in entries.iter().flatten() {
+            count += 1;
+            console::print_fmt(format_args!(
+                "{:<24} {:>5} B\r\n",
+                entry.name_str(),
+                entry.size
+            ));
+        }
+        if count == 0 {
+            console::print_fmt(format_args!("(empty)\r\n"));
+        }
+        return;
+    }
     match crate::kernel::vfs::list_dir(path) {
         Some(entries) => {
             for (i, name) in entries.iter().enumerate() {
@@ -326,6 +347,29 @@ fn cmd_cat(args: &[&str]) {
     let mut out = CrlfConsole;
     if let Err(err) = crate::kernel::vfs::read_file(path, &mut out) {
         console::print_fmt(format_args!("cat: {}: {}\r\n", path, err));
+    }
+}
+
+fn cmd_write(args: &[&str]) {
+    let Some(path) = args.get(1).copied() else {
+        console::print_fmt(format_args!("usage: write /home/<name> <text>\r\n"));
+        return;
+    };
+    let content = args.get(2..).unwrap_or(&[]).join(" ");
+    match crate::kernel::vfs::write_file(path, content.as_bytes()) {
+        Ok(()) => console::print_fmt(format_args!("wrote {} bytes to {}\r\n", content.len(), path)),
+        Err(err) => console::print_fmt(format_args!("write: {}: {}\r\n", path, err)),
+    }
+}
+
+fn cmd_rm(args: &[&str]) {
+    let Some(path) = args.get(1).copied() else {
+        console::print_fmt(format_args!("usage: rm /home/<name>\r\n"));
+        return;
+    };
+    match crate::kernel::vfs::remove_file(path) {
+        Ok(()) => console::print_fmt(format_args!("removed {}\r\n", path)),
+        Err(err) => console::print_fmt(format_args!("rm: {}: {}\r\n", path, err)),
     }
 }
 

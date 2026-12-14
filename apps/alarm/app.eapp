@@ -1,5 +1,15 @@
+STATE|armed=0
+STATE|rings=0
 H|Alarm & Clock|Wall Clock & Chime Alerts
+COL|8|1|0
 STAT|Clock|{clock}|Zone|{tz} ({24h})
-TOG|Alarm Armed|0
-BROW|Test Chime=ring=primary|Snooze +5m=inc1=secondary|Home=home=secondary
-ON|ring|beep:880:180;inc0;toast:Alarm chimed
+TOG|Alarm Armed|armed
+CARD|Chime Counter|Triggered {rings} times|0
+ROW|8|0|36
+BTN|Test Chime|ev1|primary|1
+BTN|Reset|ev2|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|beep:880:180;set rings=rings+1;toast:Alarm chimed
+ON|ev2|set rings=0

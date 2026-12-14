@@ -1,5 +1,6 @@
 //! Kernel core: synchronisation, heap, time, tasks and the scheduler.
 
+pub mod app_vm;
 pub mod config;
 pub mod dmesg;
 pub mod events;

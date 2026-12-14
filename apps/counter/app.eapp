@@ -1,7 +1,17 @@
-H|Counter App|EspApp v1 standard package
-C|Current Value|Count: {var0} / 10
-P|Progress|0|10
-B|+1|inc0
-B|-1|dec0
-B|RESET|reset0
-B|HOME|home
+STATE|count=0
+H|Counter|React-Native-Style EspApp
+COL|8|1|0
+CARD|Value|Current count: {count}|0
+BAR|Goal (20)|count|20
+ROW|8|0|36
+BTN|-1|ev1|secondary|1
+BTN|+1|ev2|primary|1
+BTN|Reset|ev3|secondary|1
+END
+ROW|8|0|36
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|set count=count-1
+ON|ev2|set count=count+1
+ON|ev3|set count=0

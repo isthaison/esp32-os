@@ -1,6 +1,17 @@
+STATE|shots=0
 H|Camera|MIPI-CSI Live Viewfinder
-VIEW|cam|55
-CARD|Sensor|{cam}
-BROW|Capture=snap=primary|Filter=cam:filter=secondary|Zoom=cam:zoom=secondary
-BROW|EV -=cam:ev-=secondary|EV +=cam:ev+=secondary|Home=home=secondary
-ON|snap|cam:capture;beep:1200:40;inc0
+COL|8|1|0
+VIEW|cam|1
+CARD|Sensor|{cam} | Session: {shots}|0
+ROW|8|0|36
+BTN|Capture|ev1|primary|1
+BTN|Filter|cam:filter|secondary|1
+BTN|Zoom|cam:zoom|secondary|1
+END
+ROW|8|0|36
+BTN|EV -|cam:ev-|secondary|1
+BTN|EV +|cam:ev+|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|cam:capture;beep:1200:40;set shots=shots+1

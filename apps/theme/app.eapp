@@ -1,4 +1,13 @@
 H|Theme & Display|Appearance & Backlight
+COL|8|1|0
 STAT|Mode|{theme}|Brightness|{brightness}
-CHIP|Dark / Light|display:theme|Cycle Accent|display:accent
-BROW|Bright -=display:bright-=secondary|Bright +=display:bright+=primary|Home=home=secondary
+ROW|8|0|36
+BTN|Dark / Light|display:theme|primary|1
+BTN|Accent Color|display:accent|secondary|1
+END
+ROW|8|0|36
+BTN|Bright -|display:bright-|secondary|1
+BTN|Bright +|display:bright+|primary|1
+BTN|Home|home|secondary|1
+END
+END

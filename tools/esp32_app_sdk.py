@@ -29,7 +29,11 @@ INDEX_PATH = APPS_DIR / "index.json"
 MAX_ID_LEN = 24
 MAX_TITLE_LEN = 24
 MAX_CODE_SIZE = 2048
-VALID_OPCODES = {"H", "C", "CARD", "STAT", "CHIP", "BROW", "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON"}
+VALID_OPCODES = {
+    "H", "C", "CARD", "STAT", "TEXT", "CHIP", "BROW", "BTN",
+    "V", "VIEW", "P", "BAR", "T", "TOG", "B", "ON",
+    "COL", "ROW", "END", "SPACER", "STATE",
+}
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "locale:", "power:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
@@ -231,9 +235,224 @@ def cmd_push(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
+    s = stmt.strip().rstrip(";")
+    if not s:
+        return ""
+    if s == "Native.home()":
+        return "home"
+    m = re.match(r'^Native\.toast\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"toast:{m.group(1)}"
+    m = re.match(r"^Native\.beep\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
+    if m:
+        return f"beep:{m.group(1)}:{m.group(2)}"
+    m = re.match(r'^Native\.([a-zA-Z0-9_]+)\.call\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"{m.group(1)}:{m.group(2)}"
+    m = re.match(r"^Native\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\(\s*\)$", s)
+    if m:
+        ns, fn = m.group(1), m.group(2)
+        alias = {"ev_up": "ev+", "ev_down": "ev-", "bright_up": "bright+", "bright_down": "bright-", "tz_up": "tz+", "tz_down": "tz-"}
+        return f"{ns}:{alias.get(fn, fn)}"
+    m = re.match(r"^([a-zA-Z0-9_]+)\((.+)\)$", s)
+    if m and m.group(1) in setters:
+        var = setters[m.group(1)]
+        expr = re.sub(r"\s+", "", m.group(2))
+        return f"set {var}={expr}"
+    return s
+
+
+def _parse_jsx_props(prop_str: str) -> dict[str, str]:
+    props: dict[str, str] = {}
+    i = 0
+    n = len(prop_str)
+    while i < n:
+        while i < n and prop_str[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        m = re.match(r"([a-zA-Z0-9_]+)\s*=\s*", prop_str[i:])
+        if not m:
+            i += 1
+            continue
+        key = m.group(1)
+        i += m.end()
+        if i >= n:
+            break
+        ch = prop_str[i]
+        if ch in ('"', "'"):
+            end = prop_str.find(ch, i + 1)
+            if end < 0:
+                break
+            props[key] = prop_str[i + 1 : end]
+            i = end + 1
+        elif ch == "{":
+            depth = 1
+            start = i + 1
+            i += 1
+            while i < n and depth > 0:
+                if prop_str[i] == "{":
+                    depth += 1
+                elif prop_str[i] == "}":
+                    depth -= 1
+                i += 1
+            props[key] = prop_str[start : i - 1].strip()
+    return props
+
+
+def _iter_jsx_tags(jsx: str):
+    """Brace- and quote-aware JSX tag scanner (handles `() => { ... }` cleanly)."""
+    i = 0
+    n = len(jsx)
+    while i < n:
+        if jsx[i] != "<":
+            i += 1
+            continue
+        start = i
+        i += 1
+        if i >= n:
+            break
+        closing = jsx[i] == "/"
+        if closing:
+            i += 1
+        m = re.match(r"([A-Z][A-Za-z0-9]*)", jsx[i:])
+        if not m:
+            continue
+        tag = m.group(1)
+        i += m.end()
+        prop_start = i
+        brace_depth = 0
+        quote: str | None = None
+        while i < n:
+            ch = jsx[i]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth = max(0, brace_depth - 1)
+            elif ch == ">" and brace_depth == 0:
+                raw_props = jsx[prop_start:i]
+                self_close = raw_props.rstrip().endswith("/")
+                if self_close:
+                    raw_props = raw_props.rstrip()[:-1]
+                yield closing, tag, raw_props, self_close
+                i += 1
+                break
+            i += 1
+        else:
+            break
+
+
+def compile_tsx_to_eapp(tsx_source: str) -> str:
+    """Compile a React-Native-style App.tsx component into compact ESP32-OS .eapp."""
+    out_lines: list[str] = []
+    handlers: list[str] = []
+    setters: dict[str, str] = {}
+    ev_idx = 0
+
+    for m in re.finditer(
+        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+)\s*\)",
+        tsx_source,
+    ):
+        var, setter, init = m.group(1), m.group(2), m.group(3)
+        setters[setter] = var
+        out_lines.append(f"STATE|{var}={init}")
+
+    ret_m = re.search(r"return\s*\(([\s\S]*)\)\s*;", tsx_source)
+    jsx = ret_m.group(1) if ret_m else tsx_source
+
+    for closing, tag, raw_props, self_close in _iter_jsx_tags(jsx):
+        if closing:
+            if tag in ("Col", "Row"):
+                out_lines.append("END")
+            continue
+
+        p = _parse_jsx_props(raw_props)
+        if tag == "Screen":
+            out_lines.append(f"H|{p.get('title', 'App')}|{p.get('subtitle', 'EspApp')}")
+        elif tag == "Col":
+            out_lines.append(f"COL|{p.get('gap', '8')}|{p.get('flex', '0')}|{p.get('height', '0')}")
+        elif tag == "Row":
+            out_lines.append(f"ROW|{p.get('gap', '8')}|{p.get('flex', '0')}|{p.get('height', '36')}")
+        elif tag == "Card":
+            out_lines.append(f"CARD|{p.get('title', 'Info')}|{p.get('body', '')}|{p.get('flex', '0')}")
+        elif tag == "Stat":
+            out_lines.append(
+                f"STAT|{p.get('label1', '')}|{p.get('value1', '')}|{p.get('label2', '')}|{p.get('value2', '')}"
+            )
+        elif tag == "Text":
+            out_lines.append(f"TEXT|{p.get('text', '')}|{p.get('scale', '1')}")
+        elif tag == "NativeView":
+            out_lines.append(f"VIEW|{p.get('provider', '')}|{p.get('flex', '1')}")
+        elif tag == "Switch":
+            out_lines.append(f"TOG|{p.get('label', 'Switch')}|{p.get('state', '0')}")
+        elif tag == "Progress":
+            out_lines.append(f"BAR|{p.get('label', 'Progress')}|{p.get('state', '0')}|{p.get('max', '100')}")
+        elif tag == "Spacer":
+            out_lines.append(f"SPACER|{p.get('flex', '1')}")
+        elif tag == "Button":
+            on_press = p.get("onPress", "")
+            body_m = re.match(r"^\(\s*\)\s*=>\s*\{?([\s\S]*?)\}?$", on_press.strip())
+            raw_body = body_m.group(1) if body_m else on_press
+            stmts = [
+                _compile_js_stmt(st, setters)
+                for st in raw_body.split(";")
+                if st.strip()
+            ]
+            stmts = [s for s in stmts if s]
+            if len(stmts) == 1 and not stmts[0].startswith(("set ", "if ")):
+                action = stmts[0]
+            else:
+                ev_idx += 1
+                action = f"ev{ev_idx}"
+                handlers.append(f"ON|{action}|{';'.join(stmts)}")
+            out_lines.append(f"BTN|{p.get('title', 'OK')}|{action}|{p.get('variant', 'primary')}|{p.get('flex', '1')}")
+        if self_close and tag in ("Col", "Row"):
+            out_lines.append("END")
+
+    return "\n".join(out_lines + handlers) + "\n"
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    targets = (
+        [APPS_DIR / args.target]
+        if args.target != "all"
+        else sorted(p for p in APPS_DIR.iterdir() if p.is_dir() and (p / "App.tsx").is_file())
+    )
+    if not targets:
+        print("No App.tsx sources found under apps/", file=sys.stderr)
+        return 1
+    rc = 0
+    for app_dir in targets:
+        tsx_path = app_dir / "App.tsx"
+        if not tsx_path.is_file():
+            print(f"SKIP: {app_dir.name} (no App.tsx)")
+            continue
+        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+        out_path = app_dir / "app.eapp"
+        out_path.write_text(compiled, encoding="utf-8")
+        errs = validate_app_dir(app_dir)
+        if errs:
+            rc = 1
+            for e in errs:
+                print(f"FAIL: {e}", file=sys.stderr)
+        else:
+            print(f"BUILT: {app_dir.name}/App.tsx -> app.eapp ({len(compiled.encode('utf-8'))} B)")
+    return rc
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="ESP32-OS Community App SDK CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_build = sub.add_parser("build", help="Compile React-style App.tsx -> app.eapp")
+    p_build.add_argument("target", nargs="?", default="all")
+    p_build.set_defaults(func=cmd_build)
 
     p_new = sub.add_parser("new", help="Scaffold a new community app")
     p_new.add_argument("id", help="App identifier (e.g. weather)")

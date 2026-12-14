@@ -1,0 +1,547 @@
+//! Mini-Fabric Component Tree Parser, Renderer & Event Router.
+//!
+//! Parses `.eapp` component trees (compiled from React-style `App.tsx` or
+//! hand-authored), runs [`super::layout::LayoutTree`] (Mini-Yoga Flexbox),
+//! renders standard ESP32-OS widgets, and dispatches touch events through
+//! [`crate::kernel::app_vm`] + [`super::super::providers`].
+
+use core::fmt::Write;
+
+use crate::kernel::app_vm::{self, VmEffect};
+use crate::kernel::pkg;
+
+use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
+use super::super::canvas::{Canvas, FmtBuf};
+use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
+use super::super::providers;
+use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
+use super::super::theme;
+use super::super::{Screen, mark_dirty, set_screen, show_toast};
+
+#[derive(Clone, Copy)]
+enum NodeKind<'a> {
+    Container,
+    Header { title: &'a str, sub: &'a str },
+    Card { title: &'a str, body: &'a str },
+    Stat { l1: &'a str, v1: &'a str, l2: &'a str, v2: &'a str },
+    Text { body: &'a str, scale: i32 },
+    View { provider: &'a str },
+    Button { label: &'a str, action: &'a str, style: ButtonStyle },
+    Chip { label: &'a str, action: &'a str, active: bool },
+    Toggle { label: &'a str, state_key: &'a str },
+    Progress { label: &'a str, state_key: &'a str, max_val: i32 },
+    Spacer,
+}
+
+struct ComponentTree<'a> {
+    layout: LayoutTree,
+    kinds: [NodeKind<'a>; MAX_NODES],
+    root: usize,
+}
+
+fn parse_btn_style(s: Option<&str>, action: &str) -> ButtonStyle {
+    match s {
+        Some("secondary") => ButtonStyle::Secondary,
+        Some("danger") => ButtonStyle::Danger,
+        Some("primary") => ButtonStyle::Primary,
+        _ => {
+            if action == "home" {
+                ButtonStyle::Secondary
+            } else if action == "power:reboot" {
+                ButtonStyle::Danger
+            } else {
+                ButtonStyle::Primary
+            }
+        }
+    }
+}
+
+fn parse_i32_prop(s: Option<&str>, default: i32) -> i32 {
+    s.and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(default)
+}
+
+fn state_key_from_token(tok: &str) -> &str {
+    match tok.trim() {
+        "0" => "var0",
+        "1" => "var1",
+        "2" => "var2",
+        "3" => "var3",
+        other => other,
+    }
+}
+
+/// Format `{key}` templates by querying per-app `app_vm` state first, then OS `providers`.
+pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
+    let mut rest = raw;
+    while !rest.is_empty() {
+        if let Some(pos) = rest.find('{') {
+            let _ = out.write_str(&rest[..pos]);
+            let after = &rest[pos + 1..];
+            if let Some(end) = after.find('}') {
+                let tag = &after[..end];
+                if !app_vm::resolve_var(tag, out) && !providers::resolve_var(tag, out) {
+                    let _ = write!(out, "{{{}}}", tag);
+                }
+                rest = &after[end + 1..];
+                continue;
+            }
+        }
+        let _ = out.write_str(rest);
+        break;
+    }
+}
+
+/// Parse `.eapp` source into a Flexbox [`ComponentTree`].
+fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> ComponentTree<'a> {
+    let compact = height < 240;
+    let mut tree = ComponentTree {
+        layout: LayoutTree::new(),
+        kinds: [NodeKind::Spacer; MAX_NODES],
+        root: 0,
+    };
+
+    // Root vertical Flexbox container
+    let root = tree
+        .layout
+        .add_node(LayoutNode::container(FlexDir::Column, if compact { 4 } else { 8 }, 0, 1, 0))
+        .unwrap_or(0);
+    tree.kinds[root] = NodeKind::Container;
+    tree.root = root;
+
+    let mut stack = [0usize; 8];
+    let mut depth = 1usize;
+    stack[0] = root;
+
+    // Collect legacy flat `B|label|action` buttons into an auto-row at the bottom
+    let mut legacy_btns: [(&'a str, &'a str); 8] = [("", ""); 8];
+    let mut legacy_btn_count = 0usize;
+    let mut has_header = false;
+
+    for line in script.lines() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.starts_with("ON|")
+            || line.starts_with("STATE|")
+        {
+            continue;
+        }
+        let parent = stack[depth - 1];
+        let mut parts = line.split('|');
+        match parts.next() {
+            Some("COL") => {
+                // COL|gap|flex|height
+                let gap = parse_i32_prop(parts.next(), if compact { 4 } else { 8 });
+                let flex = parse_i32_prop(parts.next(), 0);
+                let fixed = parse_i32_prop(parts.next(), 0);
+                if let Some(id) = tree
+                    .layout
+                    .add_node(LayoutNode::container(FlexDir::Column, gap, 0, flex, fixed))
+                {
+                    tree.kinds[id] = NodeKind::Container;
+                    tree.layout.add_child(parent, id);
+                    if depth < stack.len() {
+                        stack[depth] = id;
+                        depth += 1;
+                    }
+                }
+            }
+            Some("ROW") => {
+                // ROW|gap|flex|height
+                let gap = parse_i32_prop(parts.next(), 8);
+                let flex = parse_i32_prop(parts.next(), 0);
+                let fixed = parse_i32_prop(parts.next(), if compact { 28 } else { 36 });
+                if let Some(id) = tree
+                    .layout
+                    .add_node(LayoutNode::container(FlexDir::Row, gap, 0, flex, fixed))
+                {
+                    tree.kinds[id] = NodeKind::Container;
+                    tree.layout.add_child(parent, id);
+                    if depth < stack.len() {
+                        stack[depth] = id;
+                        depth += 1;
+                    }
+                }
+            }
+            Some("END") => {
+                if depth > 1 {
+                    depth -= 1;
+                }
+            }
+            Some("H") => {
+                let title = parts.next().unwrap_or(fallback_title);
+                let sub = parts.next().unwrap_or("EspApp");
+                let h = if compact { 28 } else { 44 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Header { title, sub };
+                    tree.layout.add_child(parent, id);
+                    has_header = true;
+                }
+            }
+            Some("C" | "CARD") => {
+                let title = parts.next().unwrap_or("Info");
+                let body = parts.next().unwrap_or("");
+                let flex = parse_i32_prop(parts.next(), 0);
+                let h = if flex > 0 { 0 } else if compact { 40 } else { 56 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, h)) {
+                    tree.kinds[id] = NodeKind::Card { title, body };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("STAT") => {
+                let l1 = parts.next().unwrap_or("");
+                let v1 = parts.next().unwrap_or("");
+                let l2 = parts.next().unwrap_or("");
+                let v2 = parts.next().unwrap_or("");
+                let h = if compact { 40 } else { 56 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Stat { l1, v1, l2, v2 };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("TEXT") => {
+                let body = parts.next().unwrap_or("");
+                let scale = parse_i32_prop(parts.next(), 1).clamp(1, 3);
+                let h = scale * 10 + 6;
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Text { body, scale };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("V" | "VIEW") => {
+                let provider = parts.next().unwrap_or("");
+                let flex = parse_i32_prop(parts.next(), 1).max(1);
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
+                    tree.kinds[id] = NodeKind::View { provider };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("BTN") => {
+                // BTN|label|action|[style]|[flex]
+                let label = parts.next().unwrap_or("OK");
+                let action = parts.next().unwrap_or("");
+                let style = parse_btn_style(parts.next(), action);
+                let flex = parse_i32_prop(parts.next(), 1);
+                let h = if compact { 28 } else { 34 };
+                let in_row = tree.layout.nodes[parent].dir == FlexDir::Row;
+                let node = if in_row {
+                    LayoutNode::leaf(flex.max(1), 0)
+                } else {
+                    LayoutNode::leaf(0, h)
+                };
+                if let Some(id) = tree.layout.add_node(node) {
+                    tree.kinds[id] = NodeKind::Button { label, action, style };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("CHIP") => {
+                // CHIP|Label1|act1|Label2|act2... -> expands into a Flexbox Row of chips
+                let row_h = if compact { 26 } else { 32 };
+                if let Some(row_id) = tree
+                    .layout
+                    .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
+                {
+                    tree.kinds[row_id] = NodeKind::Container;
+                    tree.layout.add_child(parent, row_id);
+                    let mut idx = 0usize;
+                    while idx < 4 {
+                        let Some(lbl) = parts.next() else { break };
+                        let act = parts.next().unwrap_or("");
+                        if let Some(cid) = tree.layout.add_node(LayoutNode::leaf(1, 0)) {
+                            tree.kinds[cid] = NodeKind::Chip {
+                                label: lbl,
+                                action: act,
+                                active: idx == 0,
+                            };
+                            tree.layout.add_child(row_id, cid);
+                        }
+                        idx += 1;
+                    }
+                }
+            }
+            Some("BROW") => {
+                // BROW|Label1=act1[=style]|Label2=act2... -> expands into a Flexbox Row of buttons
+                let row_h = if compact { 28 } else { 34 };
+                if let Some(row_id) = tree
+                    .layout
+                    .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
+                {
+                    tree.kinds[row_id] = NodeKind::Container;
+                    tree.layout.add_child(parent, row_id);
+                    for token in parts.take(4) {
+                        let (label, action, sty) = if let Some((l, r)) = token.split_once('=') {
+                            if let Some((a, s)) = r.rsplit_once('=') {
+                                (l, a, Some(s))
+                            } else {
+                                (l, r, None)
+                            }
+                        } else {
+                            let mut sp = token.splitn(3, ':');
+                            (sp.next().unwrap_or("OK"), sp.next().unwrap_or(""), sp.next())
+                        };
+                        if let Some(bid) = tree.layout.add_node(LayoutNode::leaf(1, 0)) {
+                            tree.kinds[bid] = NodeKind::Button {
+                                label,
+                                action,
+                                style: parse_btn_style(sty, action),
+                            };
+                            tree.layout.add_child(row_id, bid);
+                        }
+                    }
+                }
+            }
+            Some("T" | "TOG") => {
+                let label = parts.next().unwrap_or("Switch");
+                let state_key = state_key_from_token(parts.next().unwrap_or("0"));
+                let h = if compact { 30 } else { 36 };
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
+                    tree.kinds[id] = NodeKind::Toggle { label, state_key };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("P" | "BAR") => {
+                let label = parts.next().unwrap_or("Progress");
+                let state_key = state_key_from_token(parts.next().unwrap_or("0"));
+                let max_val = parse_i32_prop(parts.next(), 100).max(1);
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, 30)) {
+                    tree.kinds[id] = NodeKind::Progress {
+                        label,
+                        state_key,
+                        max_val,
+                    };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("SPACER") => {
+                let flex = parse_i32_prop(parts.next(), 1).max(1);
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
+                    tree.kinds[id] = NodeKind::Spacer;
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("B") => {
+                if legacy_btn_count < legacy_btns.len() {
+                    let label = parts.next().unwrap_or("OK");
+                    let action = parts.next().unwrap_or("");
+                    legacy_btns[legacy_btn_count] = (label, action);
+                    legacy_btn_count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Legacy `B|...` buttons packed cleanly into responsive rows at bottom of root Col
+    if legacy_btn_count > 0 {
+        let per_row = if legacy_btn_count >= 3 { 3 } else { legacy_btn_count };
+        let mut idx = 0usize;
+        while idx < legacy_btn_count {
+            let row_h = if compact { 28 } else { 34 };
+            if let Some(row_id) = tree
+                .layout
+                .add_node(LayoutNode::container(FlexDir::Row, 8, 0, 0, row_h))
+            {
+                tree.kinds[row_id] = NodeKind::Container;
+                tree.layout.add_child(root, row_id);
+                let end = (idx + per_row).min(legacy_btn_count);
+                for &(label, action) in &legacy_btns[idx..end] {
+                    if let Some(bid) = tree.layout.add_node(LayoutNode::leaf(1, 0)) {
+                        tree.kinds[bid] = NodeKind::Button {
+                            label,
+                            action,
+                            style: parse_btn_style(None, action),
+                        };
+                        tree.layout.add_child(row_id, bid);
+                    }
+                }
+            }
+            idx += per_row;
+        }
+    }
+
+    let _ = has_header;
+    tree
+}
+
+fn viewport_bounds(width: i32, height: i32) -> (i32, i32, i32, i32) {
+    let top = top_bar_h(height) + if height < 240 { 4 } else { 12 };
+    let h = (height - FOOTER - top - 6).max(60);
+    (MARGIN, top, (width - 2 * MARGIN).max(120), h)
+}
+
+/// Render the active `.eapp` using the Mini-Yoga Flexbox + Mini-Fabric pipeline.
+pub fn draw(canvas: &mut Canvas, frame: &Frame) {
+    let width = canvas.width();
+    let height = canvas.height();
+    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let Some((title_buf, title_len, code_len, _legacy_vars)) = pkg::active_snapshot(&mut code) else {
+        components::screen_header(
+            canvas,
+            MARGIN,
+            top_bar_h(height) + 20,
+            "App Host",
+            "No installed app active",
+        );
+        return;
+    };
+
+    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+        .unwrap_or("App");
+    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
+    app_vm::ensure_initialized(fallback_title, script);
+
+    let mut tree = build_tree(script, fallback_title, height);
+    tree.layout.compute(tree.root, viewport_bounds(width, height));
+
+    for i in 0..tree.layout.count {
+        let rect = tree.layout.nodes[i].rect;
+        let (x, y, w, h) = rect;
+        if w <= 0 || h <= 0 {
+            continue;
+        }
+        match tree.kinds[i] {
+            NodeKind::Container | NodeKind::Spacer => {}
+            NodeKind::Header { title, sub } => {
+                components::screen_header(canvas, x, y, title, sub);
+            }
+            NodeKind::Card { title, body } => {
+                let mut fmt = FmtBuf::<96>::new();
+                format_template(body, &mut fmt);
+                components::card(canvas, x, y, w, h, title, theme::accent(), false);
+                components::text(
+                    canvas,
+                    x + 14,
+                    y + (h / 2).max(18),
+                    fmt.as_str(),
+                    TextProps {
+                        align: TextAlign::Left,
+                        ..TextProps::new(TextStyle::Body)
+                    },
+                );
+            }
+            NodeKind::Stat { l1, v1, l2, v2 } => {
+                let mut f1 = FmtBuf::<96>::new();
+                let mut f2 = FmtBuf::<96>::new();
+                format_template(v1, &mut f1);
+                format_template(v2, &mut f2);
+                let gap = 8;
+                let cw = (w - gap) / 2;
+                components::card(canvas, x, y, cw, h, l1, theme::accent(), false);
+                canvas.text(x + 12, y + (h / 2).max(18), f1.as_str(), 1, theme::text());
+                components::card(canvas, x + cw + gap, y, cw, h, l2, theme::BLUE, false);
+                canvas.text(x + cw + gap + 12, y + (h / 2).max(18), f2.as_str(), 1, theme::text());
+            }
+            NodeKind::Text { body, scale } => {
+                let mut fmt = FmtBuf::<96>::new();
+                format_template(body, &mut fmt);
+                canvas.text(x, y + 2, fmt.as_str(), scale, theme::text());
+            }
+            NodeKind::View { provider } => {
+                let _ = providers::draw_view(provider, canvas, rect, frame.now_ms);
+            }
+            NodeKind::Button { label, style, .. } => {
+                let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                components::button(canvas, rect, label, style, pressed);
+            }
+            NodeKind::Chip { label, active, .. } => {
+                let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                components::chip(canvas, rect, label, active, pressed);
+            }
+            NodeKind::Toggle { label, state_key } => {
+                let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
+                canvas.round_rect(x, y, w, h, 8, theme::surface_hi());
+                canvas.text(x + 12, y + (h - 8) / 2, label, 1, theme::text());
+                let sw_rect = (x + w - 58, y + (h - 22) / 2, 46, 22);
+                components::toggle_switch(
+                    canvas,
+                    sw_rect,
+                    on,
+                    components::is_pressed(frame.press_pos, sw_rect, 4),
+                );
+            }
+            NodeKind::Progress {
+                label,
+                state_key,
+                max_val,
+            } => {
+                let val = app_vm::get_var(state_key).unwrap_or(0).clamp(0, max_val);
+                canvas.text(x, y, label, 1, theme::text_dim());
+                let track_y = y + 12;
+                canvas.round_rect(x, track_y, w, 12, 6, theme::surface_hi());
+                let fill_w = (w * val / max_val).clamp(0, w);
+                if fill_w > 0 {
+                    canvas.round_rect(x, track_y, fill_w, 12, 6, theme::accent());
+                }
+            }
+        }
+    }
+}
+
+fn run_vm_statement(stmt: &str) {
+    match app_vm::exec_stmt(stmt) {
+        VmEffect::Handled => {}
+        VmEffect::GoHome => set_screen(Screen::Apps),
+        VmEffect::Toast(msg) => show_toast(msg),
+        VmEffect::CallNative(target) => {
+            if let Some(toast) = providers::dispatch_action(target) {
+                if let Some(msg) = toast {
+                    show_toast(msg);
+                }
+            }
+        }
+    }
+}
+
+fn dispatch_event(script: &str, event: &str) {
+    for line in script.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("ON|") {
+            if let Some((name, body)) = rest.split_once('|') {
+                if name == event {
+                    for stmt in body.split(';') {
+                        run_vm_statement(stmt);
+                    }
+                    mark_dirty();
+                    return;
+                }
+            }
+        }
+    }
+    run_vm_statement(event);
+    mark_dirty();
+}
+
+/// Hit-test the Flexbox tree and dispatch the tapped widget's event via `app_vm`.
+pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
+    let mut code = [0u8; pkg::MAX_CODE_SIZE];
+    let Some((title_buf, title_len, code_len, _)) = pkg::active_snapshot(&mut code) else {
+        return;
+    };
+    let fallback_title = core::str::from_utf8(&title_buf[..title_len.min(pkg::MAX_TITLE_LEN)])
+        .unwrap_or("App");
+    let script = core::str::from_utf8(&code[..code_len]).unwrap_or("");
+    app_vm::ensure_initialized(fallback_title, script);
+
+    let mut tree = build_tree(script, fallback_title, height);
+    tree.layout.compute(tree.root, viewport_bounds(width, height));
+
+    for i in 0..tree.layout.count {
+        let rect = tree.layout.nodes[i].rect;
+        if !components::hit_rect(x, y, rect, 4) {
+            continue;
+        }
+        match tree.kinds[i] {
+            NodeKind::Button { action, .. } | NodeKind::Chip { action, .. } => {
+                dispatch_event(script, action);
+                return;
+            }
+            NodeKind::Toggle { state_key, .. } => {
+                let cur = app_vm::get_var(state_key).unwrap_or(0);
+                app_vm::set_var(state_key, if cur == 0 { 1 } else { 0 });
+                mark_dirty();
+                return;
+            }
+            _ => {}
+        }
+    }
+}

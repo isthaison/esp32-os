@@ -496,6 +496,9 @@ pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
             }
         }
     });
+    let script = core::str::from_utf8(&tmp[..len]).unwrap_or("");
+    crate::kernel::app_vm::reset();
+    crate::kernel::app_vm::ensure_initialized(id, script);
     Ok(entry)
 }
 

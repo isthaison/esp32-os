@@ -150,7 +150,10 @@ impl OsService for NetService {
                 #[cfg(feature = "chip-esp32p4")]
                 {
                     return match crate::drivers::wifi::connect(ssid, pass) {
-                        Ok(()) => Some("Connecting to Wi-Fi..."),
+                        Ok(()) => {
+                            crate::kernel::config::set_wifi_credentials(ssid, pass);
+                            Some("Connected & saved Wi-Fi")
+                        }
                         Err(e) => Some(e),
                     };
                 }

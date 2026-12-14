@@ -118,51 +118,52 @@ pub fn button(
         return;
     }
     let p = theme::current();
-    let (fill, border, fg) = match style {
+    let white = theme::rgb(255, 255, 255);
+    let (fill, fg) = match style {
         ButtonStyle::Primary => {
             if pressed {
-                (p.accent, p.text, p.chrome)
+                (Canvas::lerp_color(p.accent, white, 50), white)
             } else {
-                (p.accent_dark, p.accent, p.accent)
+                (p.accent, white)
             }
         }
         ButtonStyle::Secondary => {
             if pressed {
-                (p.accent_dark, p.accent, p.text)
+                (p.border, p.text)
             } else {
-                (p.surface_hi, p.border, p.text)
+                (p.surface_hi, p.text)
             }
         }
         ButtonStyle::Success => {
             if pressed {
-                (theme::GREEN, p.text, p.chrome)
+                (Canvas::lerp_color(theme::GREEN, white, 50), white)
             } else {
-                (p.accent_dark, theme::GREEN, theme::GREEN)
+                (theme::GREEN, white)
             }
         }
         ButtonStyle::Danger => {
             if pressed {
-                (theme::RED, p.text, p.chrome)
+                (Canvas::lerp_color(theme::RED, white, 50), white)
             } else {
-                (p.surface_hi, theme::RED, theme::RED)
+                (theme::RED, white)
             }
         }
         ButtonStyle::Toggle(on) => {
             if pressed {
-                (p.accent, p.text, p.chrome)
+                (Canvas::lerp_color(p.accent, white, 50), white)
             } else if on {
-                (p.accent_dark, p.accent, p.accent)
+                (p.accent, white)
             } else {
-                (p.surface_hi, p.border, p.text)
+                (p.surface_hi, p.text)
             }
         }
     };
 
-    canvas.round_rect(x, y, w, h, 10, fill);
-    canvas.round_rect_stroke(x, y, w, h, 10, border);
+    let rad = (h / 2).clamp(10, 16);
+    canvas.round_rect(x, y, w, h, rad, fill);
     let dy = if pressed { 1 } else { 0 };
     let label = truncate(label, ((w - 12) / 6).max(1) as usize);
-    canvas.text_center(x + w / 2 + dy, y + (h - 8) / 2 + dy, label, 1, fg);
+    canvas.text_center(x + w / 2, y + (h - 8) / 2 + dy, label, 1, fg);
 }
 
 /// Selectable pill chip for tabs, filters, and segmented controls.
@@ -221,20 +222,22 @@ pub fn text_field(
         return;
     }
     let p = theme::current();
-    canvas.round_rect(x, y, w, h, 8, p.surface);
-    canvas.round_rect_stroke(x, y, w, h, 8, if focused { p.accent } else { p.border });
+    canvas.round_rect(x, y, w, h, 14, p.surface);
+    if focused {
+        canvas.round_rect_stroke(x, y, w, h, 14, p.accent);
+    }
     let ty = y + (h - 8) / 2;
-    let max_chars = ((w - 20) / 6).max(1) as usize;
+    let max_chars = ((w - 28) / 6).max(1) as usize;
     if value.is_empty() {
-        canvas.text(x + 10, ty, truncate(placeholder, max_chars), 1, p.text_faint);
+        canvas.text(x + 14, ty, truncate(placeholder, max_chars), 1, p.text_faint);
     } else if masked {
         let mut dots = FmtBuf::<48>::new();
         for _ in 0..value.len().min(max_chars.min(48)) {
             let _ = dots.write_char('*');
         }
-        canvas.text(x + 10, ty, dots.as_str(), 1, p.text);
+        canvas.text(x + 14, ty, dots.as_str(), 1, p.text);
     } else {
-        canvas.text(x + 10, ty, truncate(value, max_chars), 1, p.text);
+        canvas.text(x + 14, ty, truncate(value, max_chars), 1, p.text);
     }
     if focused {
         let shown_len = value.len().min(max_chars);
@@ -257,15 +260,17 @@ pub fn card(
     pressed: bool,
 ) {
     let p = theme::current();
-    canvas.round_rect(
+    // Soft elevation shadow + borderless modern iOS 18 glass card
+    canvas.round_rect_alpha(x, y + 3, w, h, 20, theme::rgb(0, 0, 0), 42);
+    canvas.round_rect_alpha(
         x,
         y,
         w,
         h,
-        18,
+        20,
         if pressed { p.surface_hi } else { p.surface },
+        215,
     );
-    canvas.round_rect_stroke(x, y, w, h, 18, if pressed { accent } else { p.border });
     canvas.text_tracked(
         x + 16,
         y + 12,
@@ -378,13 +383,12 @@ pub fn list_row(
 ) {
     let (x, y, w, h) = rect;
     let p = theme::current();
-    let fill = if pressed { p.accent_dark } else { p.surface_hi };
-    canvas.round_rect(x, y, w, h, 6, fill);
-    if pressed {
-        canvas.round_rect_stroke(x, y, w, h, 6, p.accent);
-    }
-    canvas.text(x + 8, y + (h - 8) / 2, left, 1, p.text);
-    canvas.text_right(x + w - 8, y + (h - 8) / 2, right, 1, right_color);
+    let fill = if pressed { p.accent } else { p.surface };
+    let fg = if pressed { theme::rgb(255, 255, 255) } else { p.text };
+    let r_col = if pressed { theme::rgb(255, 255, 255) } else { right_color };
+    canvas.round_rect_alpha(x, y, w, h, 14, fill, 220);
+    canvas.text(x + 14, y + (h - 8) / 2, left, 1, fg);
+    canvas.text_right(x + w - 14, y + (h - 8) / 2, right, 1, r_col);
 }
 
 /// Rounded horizontal progress bar (`0..=100`).

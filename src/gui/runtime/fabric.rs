@@ -670,14 +670,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         match tree.kinds[i] {
             NodeKind::Container | NodeKind::Spacer => {}
             NodeKind::Header { title, .. } => {
-                // Authentic iPhone iOS Navigation Bar: "< Back" in iOS Blue + bold title
+                // Clean borderless iOS 18 Navigation Bar: "< Home" in iOS Blue + centered title
                 let compact = height < 240;
-                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 72, h), 2);
+                let back_pressed = components::is_pressed(frame.press_pos, (x, y, 76, h), 2);
                 let back_col = if back_pressed { theme::text() } else { theme::BLUE };
-                canvas.text(x, y + (h - 8) / 2, "< Home", 1, back_col);
+                canvas.text(x + 2, y + (h - 8) / 2, "< Home", 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
                 canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
-                canvas.hline(x, y + h - 1, w, theme::border());
             }
             NodeKind::Card { title, body } => {
                 let mut fmt = FmtBuf::<96>::new();
@@ -740,15 +739,13 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             }
             NodeKind::Toggle { label, state_key } => {
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
-                canvas.round_rect(x, y, w, h, 8, theme::surface_hi());
-                canvas.text(x + 12, y + (h - 8) / 2, label, 1, theme::text());
-                let sw_rect = (x + w - 58, y + (h - 22) / 2, 46, 22);
-                components::toggle_switch(
-                    canvas,
-                    sw_rect,
-                    on,
-                    components::is_pressed(frame.press_pos, sw_rect, 4),
-                );
+                canvas.round_rect_alpha(x, y, w, h, 16, theme::surface(), 225);
+                canvas.text(x + 16, y + (h - 8) / 2, label, 1, theme::text());
+                let sw_rect = (x + w - 62, y + (h - 26) / 2, 48, 26);
+                let track_col = if on { theme::GREEN } else { theme::surface_hi() };
+                canvas.round_rect(sw_rect.0, sw_rect.1, sw_rect.2, sw_rect.3, 13, track_col);
+                let knob_x = if on { sw_rect.0 + sw_rect.2 - 24 } else { sw_rect.0 + 2 };
+                canvas.round_rect(knob_x, sw_rect.1 + 2, 22, 22, 11, theme::rgb(255, 255, 255));
             }
             NodeKind::Progress {
                 label,
@@ -756,12 +753,15 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 max_val,
             } => {
                 let val = app_vm::get_var(state_key).unwrap_or(0).clamp(0, max_val);
-                canvas.text(x, y, label, 1, theme::text_dim());
-                let track_y = y + 12;
-                canvas.round_rect(x, track_y, w, 12, 6, theme::surface_hi());
+                let mut pct_s = FmtBuf::<12>::new();
+                let _ = write!(pct_s, "{}/{}", val, max_val);
+                canvas.text(x + 2, y, label, 1, theme::text_dim());
+                canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, theme::accent());
+                let track_y = y + 14;
+                canvas.round_rect(x, track_y, w, 14, 7, theme::surface_hi());
                 let fill_w = (w * val / max_val).clamp(0, w);
                 if fill_w > 0 {
-                    canvas.round_rect(x, track_y, fill_w, 12, 6, theme::accent());
+                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, theme::accent());
                 }
             }
             NodeKind::Slider {
@@ -773,10 +773,11 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             } => {
                 let val = (app_vm::get_var(state_key).unwrap_or(min_val as i32).max(0) as u32)
                     .clamp(min_val, max_val);
-                let mut hdr = FmtBuf::<40>::new();
-                let _ = write!(hdr, "{}: {}", label, val);
-                canvas.text(x, y, hdr.as_str(), 1, theme::text());
-                let track_rect = (x, y + 14, w, (h - 14).max(18));
+                let mut val_s = FmtBuf::<12>::new();
+                let _ = write!(val_s, "{}", val);
+                canvas.text(x + 2, y, label, 1, theme::text_dim());
+                canvas.text_right(x + w - 2, y, val_s.as_str(), 1, theme::text());
+                let track_rect = (x, y + 14, w, (h - 14).max(28));
                 let active = components::is_pressed(frame.press_pos, track_rect, 6);
                 components::slider(canvas, track_rect, val, min_val, max_val, theme::accent(), active);
             }
@@ -802,12 +803,12 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         }
     }
 
-    // Modern iOS / HyperOS on-screen touch QWERTY keyboard overlay when any <TextInput /> is focused
+    // Modern iOS 18 on-screen touch QWERTY keyboard overlay with frosted dark backdrop
     if has_focused_input() {
         let (kb_top, kb_bottom) = kb_bounds(height);
-        let panel_top = kb_top - 32;
-        canvas.round_rect(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::chrome());
-        canvas.round_rect_stroke(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::border());
+        let panel_top = kb_top - 34;
+        canvas.fill_rect_alpha(0, 0, width, panel_top, theme::rgb(0, 0, 0), 110);
+        canvas.round_rect_alpha(4, panel_top, width - 8, kb_bottom - panel_top + 4, 22, theme::surface(), 242);
 
         let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
         let klen = FOCUS.with(|f| {
@@ -1002,27 +1003,31 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
 fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
     let top = top_bar_h(height);
     let usable_h = (height - top - FOOTER).max(1);
-    let bands = 28i32;
-    let bh = (usable_h / bands).max(1);
     let is_light = theme::mode() == theme::ThemeMode::Light;
-    for b in 0..bands {
-        let t = b * 255 / (bands - 1).max(1);
-        let (r, g, bl) = if is_light {
-            // Rich iOS 18 daylight sky gradient (sky blue -> soft lavender -> ocean mist)
-            let r = if t < 128 { 174 + (t * 38) / 128 } else { 212 - ((t - 128) * 28) / 127 };
-            let g = if t < 128 { 206 - (t * 12) / 128 } else { 194 + ((t - 128) * 30) / 127 };
-            let bl = if t < 128 { 250 - (t * 2) / 128 } else { 248 - ((t - 128) * 4) / 127 };
-            (r as u8, g as u8, bl as u8)
+    // Smooth per-pixel-row iOS 18 wallpaper gradient (zero blocky horizontal bands)
+    let (c_top, c_mid, c_bot) = if is_light {
+        (
+            theme::rgb(112, 168, 250), // Crisp iOS 18 sky sapphire
+            theme::rgb(176, 152, 245), // Soft iOS 18 lavender-violet
+            theme::rgb(138, 206, 240), // Smooth coastal cyan
+        )
+    } else {
+        (
+            theme::rgb(8, 14, 42),     // Deep iOS 18 midnight sapphire
+            theme::rgb(34, 18, 72),    // Rich iOS 18 twilight violet
+            theme::rgb(10, 44, 74),    // Deep ocean aurora teal
+        )
+    };
+    let half = (usable_h / 2).max(1);
+    for row in 0..usable_h {
+        let col = if row < half {
+            let t = ((row * 255) / half) as u8;
+            Canvas::lerp_color(c_top, c_mid, t)
         } else {
-            // Rich iOS 18 midnight gradient (deep indigo -> twilight violet -> ocean blue)
-            let r = if t < 128 { 10 + (t * 24) / 128 } else { 34 - ((t - 128) * 24) / 127 };
-            let g = if t < 128 { 14 + (t * 14) / 128 } else { 28 + ((t - 128) * 24) / 127 };
-            let bl = if t < 128 { 42 + (t * 48) / 128 } else { 90 - ((t - 128) * 16) / 127 };
-            (r as u8, g as u8, bl as u8)
+            let t = (((row - half) * 255) / (usable_h - half).max(1)) as u8;
+            Canvas::lerp_color(c_mid, c_bot, t)
         };
-        let y0 = top + b * bh;
-        let h = if b == bands - 1 { top + usable_h - y0 } else { bh };
-        canvas.fill_rect(0, y0, width, h, theme::rgb(r, g, bl));
+        canvas.fill_rect(0, top + row, width, 1, col);
     }
 }
 
@@ -1038,21 +1043,22 @@ fn draw_ios_squircle(
     pressed: bool,
 ) {
     let x = cx - size / 2;
-    let r = (size / 4).clamp(10, 18);
-    let bg = if pressed { theme::accent() } else { fill };
-    canvas.round_rect(x, y, size, size, r, bg);
-    // Subtle iOS glass top-rim highlight
-    canvas.hline(x + r / 2, y + 1, size - r, theme::rgb(255, 255, 255));
+    let r = (size / 4).clamp(12, 18);
+    let base = if pressed { theme::accent() } else { fill };
+    // Soft iOS drop shadow underneath squircle
+    canvas.round_rect_alpha(x, y + 4, size, size, r, theme::rgb(0, 0, 0), 65);
+    // Glossy vertical gradient inside squircle (brighter top -> richer bottom, just like iOS icons)
+    let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 55);
+    let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 38);
+    canvas.round_rect_gradient(x, y, size, size, r, top_col, bot_col);
     let iscale = if size >= 50 { 2 } else { 1 };
     let g = 16 * iscale;
     icons::draw(canvas, cx - g / 2, y + (size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
     if let Some(txt) = label {
-        let lbl_col = if theme::mode() == theme::ThemeMode::Light {
-            theme::rgb(18, 22, 32)
-        } else {
-            theme::rgb(255, 255, 255)
-        };
-        canvas.text_center(cx, y + size + 6, truncate(txt, max_ch), 1, lbl_col);
+        let t = truncate(txt, max_ch);
+        // Subtle text shadow for legibility over any wallpaper
+        canvas.text_center(cx, y + size + 7, t, 1, theme::rgb(0, 0, 0));
+        canvas.text_center(cx, y + size + 6, t, 1, theme::rgb(255, 255, 255));
     }
 }
 
@@ -1181,18 +1187,14 @@ fn draw_ios_dock(
     let dock_w = rw.min(if rh >= 72 { 440 } else { 280 });
     let dx = rx + (rw - dock_w) / 2;
     let dock_bg = if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(236, 240, 248)
+        theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(34, 38, 52)
+        theme::rgb(28, 30, 42)
     };
-    let dock_rim = if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(200, 206, 220)
-    } else {
-        theme::rgb(74, 80, 102)
-    };
-    let rad = (rh / 3).clamp(16, 28);
-    canvas.round_rect(dx, ry, dock_w, rh, rad, dock_bg);
-    canvas.round_rect_stroke(dx, ry, dock_w, rh, rad, dock_rim);
+    let rad = (rh / 3).clamp(18, 28);
+    // Real translucent frosted glass iPhone Dock (wallpaper glows through!)
+    canvas.round_rect_alpha(dx, ry + 4, dock_w, rh, rad, theme::rgb(0, 0, 0), 50);
+    canvas.round_rect_alpha(dx, ry, dock_w, rh, rad, dock_bg, 155);
 
     let mut ids = [""; 6];
     let mut n = 0usize;

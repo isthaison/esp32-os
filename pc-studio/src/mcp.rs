@@ -373,9 +373,13 @@ impl McpServerState {
                         String::new()
                     };
                     let extra_flash = if chip == "esp32p4" {
-                        format!(
-                            "--min-chip-rev 0.1 --bootloader {target_dir}/p4-bootloader.bin {part_arg}"
-                        )
+                        let bl = format!("{target_dir}/bootloader-p4-v01.bin");
+                        let bl_arg = if std::path::Path::new(&bl).exists() {
+                            format!("--bootloader {bl}")
+                        } else {
+                            String::new()
+                        };
+                        format!("--min-chip-rev 0.0 {bl_arg} {part_arg}")
                     } else {
                         part_arg
                     };

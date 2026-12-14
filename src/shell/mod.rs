@@ -1396,7 +1396,10 @@ fn cmd_wifi(args: &[&str]) {
             };
             let pass = args.get(3).copied().unwrap_or("");
             match wifi::connect(ssid, pass) {
-                Ok(()) => console::print_fmt(format_args!("wifi: connecting to '{}'...\r\n", ssid)),
+                Ok(()) => {
+                    crate::kernel::config::set_wifi_credentials(ssid, pass);
+                    console::print_fmt(format_args!("wifi: connecting to '{}' (saved)...\r\n", ssid));
+                }
                 Err(e) => console::print_fmt(format_args!("wifi: connect failed ({})\r\n", e)),
             }
         }

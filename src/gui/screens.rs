@@ -117,7 +117,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let clk_y = (bar_h - 8 * clk_scale) / 2;
     canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, theme::text());
 
-    // Right: Wi-Fi, Bluetooth, and iPhone/HyperOS Battery Icon synced with drivers::power
+    // Right: Wi-Fi, Bluetooth, and iOS Battery Icon synced with drivers::power
     #[cfg(feature = "chip-esp32p4")]
     let wifi_connected =
         crate::drivers::wifi::connect_status() == crate::drivers::wifi::ConnectStatus::Connected;
@@ -126,36 +126,6 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
         crate::drivers::wifi_s3::connect_status() == crate::drivers::wifi_s3::ConnectStatus::Connected;
     #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
     let wifi_connected = false;
-
-    // Center: iPhone Dynamic Island (true black pill with subtle rim)
-    let island_w = if width >= 640 {
-        186
-    } else if width >= 400 {
-        130
-    } else {
-        88
-    };
-    let ih = if bar_h >= 30 { 24 } else { 18 };
-    let ix = (width - island_w) / 2;
-    let iy = (bar_h - ih) / 2;
-    canvas.round_rect(ix, iy, island_w, ih, ih / 2, theme::rgb(0, 0, 0));
-    canvas.round_rect_stroke(ix, iy, island_w, ih, ih / 2, theme::rgb(52, 52, 56));
-
-    let dot_col = if wifi_connected { theme::GREEN } else { theme::BLUE };
-    canvas.round_rect(ix + 9, iy + (ih - 6) / 2, 6, 6, 3, dot_col);
-    let text_y = iy + (ih - 8) / 2;
-    let (aid_buf, aid_len) = crate::kernel::pkg::active_id();
-    let active_name = core::str::from_utf8(&aid_buf[..aid_len])
-        .ok()
-        .filter(|s| !s.is_empty() && *s != "launcher")
-        .unwrap_or("iPhoneOS");
-    if width >= 640 {
-        let mut lbl = FmtBuf::<28>::new();
-        let _ = write!(lbl, "{} | {}", active_name, BOARD.short_name);
-        canvas.text_center(width / 2 + 4, text_y, lbl.as_str(), 1, theme::rgb(255, 255, 255));
-    } else {
-        canvas.text_center(width / 2 + 4, text_y, active_name, 1, theme::rgb(255, 255, 255));
-    }
 
     let wifi_col = if wifi_connected {
         theme::GREEN
@@ -188,9 +158,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let bat_y = (bar_h - bat_h) / 2;
     canvas.round_rect(bat_x, bat_y, bat_w, bat_h, 3, theme::surface_hi());
     canvas.round_rect_stroke(bat_x, bat_y, bat_w, bat_h, 3, bat_col);
-    // Positive terminal nub on right
     canvas.fill_rect(bat_x + bat_w, bat_y + 3, 2, bat_h - 6, bat_col);
-    // Proportional fill bar inside battery
     let fill_max = bat_w - 4;
     let fill_w = ((fill_max * pst.battery_pct.min(100) as i32) / 100).max(2);
     canvas.fill_rect(bat_x + 2, bat_y + 2, fill_w, bat_h - 4, bat_col);
@@ -208,15 +176,9 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let pct_w = Canvas::text_width(pct_txt.as_str(), 1);
     let ico_y = (bar_h - 16) / 2;
     let bx = pct_x - pct_w - 20;
-    if bx > ix + island_w + 18 {
-        icons::draw(canvas, bx, ico_y, Icon::Bluetooth, 1, bt_col);
-        let wx = bx - 20;
-        if wx > ix + island_w + 4 {
-            icons::draw(canvas, wx, ico_y, Icon::Wifi, 1, wifi_col);
-        }
-    } else if pct_x - pct_w - 18 > ix + island_w + 2 {
-        icons::draw(canvas, pct_x - pct_w - 18, ico_y, Icon::Wifi, 1, wifi_col);
-    }
+    icons::draw(canvas, bx, ico_y, Icon::Bluetooth, 1, bt_col);
+    let wx = bx - 22;
+    icons::draw(canvas, wx, ico_y, Icon::Wifi, 1, wifi_col);
 }
 
 fn footer(canvas: &mut Canvas, _frame: &Frame) {
@@ -320,13 +282,19 @@ fn draw_ios_orb(
 }
 
 fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
-    let layout = shade_geometry(canvas.width(), canvas.height());
-    let (px, py, pw, ph) = layout.panel;
-    let compact = canvas.height() < 240;
-    canvas.round_rect(px, py, pw, ph, 24, theme::surface());
-    canvas.round_rect_stroke(px, py, pw, ph, 24, theme::border());
+    let cw = canvas.width();
+    let ch = canvas.height();
+    // Authentic iOS 18 full-screen frosted dark backdrop scrim
+    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 150);
 
-    canvas.text(px + 18, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
+    let layout = shade_geometry(cw, ch);
+    let (px, py, pw, ph) = layout.panel;
+    let compact = ch < 240;
+    // Soft elevation shadow + translucent iOS 18 frosted glass panel (borderless)
+    canvas.round_rect_alpha(px, py + 6, pw, ph, 28, theme::rgb(0, 0, 0), 90);
+    canvas.round_rect_alpha(px, py, pw, ph, 28, theme::surface(), 230);
+
+    canvas.text(px + 20, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
     let mut vol_str = FmtBuf::<24>::new();
     let vol = frame.audio_vol.unwrap_or(0);
     let _ = write!(vol_str, "{}% | {}%", vol, frame.brightness);

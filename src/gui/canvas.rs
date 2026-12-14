@@ -113,6 +113,100 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Fast RGB565 alpha-blend of `fg` over `bg` (`alpha` in `0..=255`).
+    #[inline(always)]
+    fn blend565(bg: u16, fg: u16, alpha: u8) -> u16 {
+        let a = alpha as u32;
+        let inv = 255 - a;
+        let br = (bg >> 11) as u32 & 0x1F;
+        let bg_g = (bg >> 5) as u32 & 0x3F;
+        let bb = bg as u32 & 0x1F;
+        let fr = (fg >> 11) as u32 & 0x1F;
+        let fg_g = (fg >> 5) as u32 & 0x3F;
+        let fb = fg as u32 & 0x1F;
+        let r = ((fr * a + br * inv) >> 8) as u16;
+        let g = ((fg_g * a + bg_g * inv) >> 8) as u16;
+        let b = ((fb * a + bb * inv) >> 8) as u16;
+        (r << 11) | (g << 5) | b
+    }
+
+    /// Interpolate between two RGB565 colors (`t` in `0..=255`).
+    #[inline(always)]
+    pub fn lerp_color(c0: Color, c1: Color, t: u8) -> Color {
+        Color(Self::blend565(c0.0, c1.0, t))
+    }
+
+    /// Alpha-blended axis-aligned rectangle (for modern iOS scrims & frosted glass).
+    pub fn fill_rect_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color, alpha: u8) {
+        if w <= 0 || h <= 0 || alpha == 0 {
+            return;
+        }
+        if alpha == 255 {
+            self.fill_rect(x, y, w, h, color);
+            return;
+        }
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = x.saturating_add(w).min(self.width);
+        let y1 = y.saturating_add(h).min(self.height);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let fg = color.0;
+        for row in y0..y1 {
+            let start = (row * self.width + x0) as usize;
+            let end = (row * self.width + x1) as usize;
+            for px in &mut self.buf[start..end] {
+                *px = Self::blend565(*px, fg, alpha);
+            }
+        }
+    }
+
+    /// Alpha-blended rounded rectangle (translucent iOS 18 frosted glass & soft shadows).
+    pub fn round_rect_alpha(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        color: Color,
+        alpha: u8,
+    ) {
+        if w <= 0 || h <= 0 || alpha == 0 {
+            return;
+        }
+        let r = radius.min(w / 2).min(h / 2).max(0);
+        for row in 0..h {
+            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
+            self.fill_rect_alpha(x + dx, y + row, w - 2 * dx, 1, color, alpha);
+        }
+    }
+
+    /// Vertical gradient rounded rectangle (glossy iOS 18 app squircles & widgets).
+    pub fn round_rect_gradient(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        top_col: Color,
+        bot_col: Color,
+    ) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let r = radius.min(w / 2).min(h / 2).max(0);
+        let denom = (h - 1).max(1);
+        for row in 0..h {
+            let dx = if r > 0 { corner_inset(row, h, r) } else { 0 };
+            let t = ((row * 255) / denom) as u8;
+            let col = Self::lerp_color(top_col, bot_col, t);
+            self.fill_rect(x + dx, y + row, w - 2 * dx, 1, col);
+        }
+    }
+
     /// Gap-free one-pixel outline with rounded corners.
     pub fn round_rect_stroke(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32, color: Color) {
         if w <= 0 || h <= 0 {

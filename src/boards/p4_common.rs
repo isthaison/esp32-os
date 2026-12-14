@@ -161,6 +161,15 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                                 kprintln!("net: C6 TCP/IP init failed ({})", reason);
                             }
                         }
+                        // Auto-connect to saved Wi-Fi network from Flash config on boot.
+                        let cfg = crate::kernel::config::current();
+                        let saved_ssid = cfg.ssid_str();
+                        if !saved_ssid.is_empty() {
+                            kprintln!("wifi: auto-connecting to saved '{}'...", saved_ssid);
+                            if let Err(e) = drivers::wifi::connect(saved_ssid, cfg.pass_str()) {
+                                kprintln!("wifi: auto-connect skipped ({})", e);
+                            }
+                        }
                     }
                     Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
                 }

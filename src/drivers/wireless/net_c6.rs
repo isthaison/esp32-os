@@ -277,6 +277,8 @@ async fn net_task(mut phy: C6StaPhy) {
                     octets[2],
                     octets[3]
                 );
+                // Automatically sync wall-clock time via HTTP Date header on DHCP lease.
+                let _ = request_time_sync();
             }
             Some(dhcpv4::Event::Deconfigured) => {
                 NET.with(|n| n.ip = None);

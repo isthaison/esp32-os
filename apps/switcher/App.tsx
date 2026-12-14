@@ -23,8 +23,14 @@ export default function SwitcherApp() {
           <TouchableOpacity variant="primary" onPress={() => NativeModules.System.goHome()}>
             <Text>Home</Text>
           </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.openTasks()}>
+            <Text>Tasks</Text>
+          </TouchableOpacity>
+          <TouchableOpacity variant="secondary" onPress={() => NativeModules.Net.openStore()}>
+            <Text>Store</Text>
+          </TouchableOpacity>
           <TouchableOpacity variant="danger" onPress={() => NativeModules.Sys.clearRecent()}>
-            <Text>Clear All Recent</Text>
+            <Text>Clear</Text>
           </TouchableOpacity>
         </View>
       </View>

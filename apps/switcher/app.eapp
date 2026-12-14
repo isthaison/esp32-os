@@ -9,6 +9,8 @@ BAR|Kernel Heap|heap_pct|100
 G|recent|1
 ROW|8|0|40
 BTN|Home|home|primary|1
-BTN|Clear All Recent|sys:clear_recent|danger|1
+BTN|Tasks|sys:tasks|secondary|1
+BTN|Store|net:store|secondary|1
+BTN|Clear|sys:clear_recent|danger|1
 END
 END

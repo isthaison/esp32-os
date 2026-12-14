@@ -16,6 +16,7 @@ use crate::kernel::sync::Mutex;
 
 static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
 static LIST_SCROLL: AtomicI32 = AtomicI32::new(0);
+static GRID_SCROLL: AtomicI32 = AtomicI32::new(0);
 static KB_MODE: AtomicU8 = AtomicU8::new(0);
 
 struct FocusState {
@@ -75,6 +76,7 @@ fn nav_push(name: &str) {
     });
     APP_SCROLL.store(0, Ordering::Relaxed);
     LIST_SCROLL.store(0, Ordering::Relaxed);
+    GRID_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
     super::super::trigger_transition(super::super::anim::TransitionKind::NavPush);
 }
@@ -91,6 +93,7 @@ fn nav_pop() -> bool {
     if popped {
         APP_SCROLL.store(0, Ordering::Relaxed);
         LIST_SCROLL.store(0, Ordering::Relaxed);
+        GRID_SCROLL.store(0, Ordering::Relaxed);
         FOCUS.with(|f| f.len = 0);
         super::super::trigger_transition(super::super::anim::TransitionKind::NavPop);
     }
@@ -106,6 +109,7 @@ pub fn nav_pop_if_any() -> bool {
 pub fn reset_scroll() {
     APP_SCROLL.store(0, Ordering::Relaxed);
     LIST_SCROLL.store(0, Ordering::Relaxed);
+    GRID_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
     NAV_STACK.with(|n| n.depth = 0);
 }
@@ -812,20 +816,37 @@ pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i
         let app_scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
         for i in (0..tree.layout.count).rev() {
-            if let NodeKind::List { source, .. } = tree.kinds[i] {
-                let r = tree.layout.nodes[i].rect;
-                let list_rect = (r.0, r.1 - app_scroll, r.2, r.3);
-                if components::hit_rect(start_x, start_y, list_rect, 4) {
-                    let (row_h, gap) = list_row_metrics(list_rect.3);
-                    let count = list_item_count(source);
-                    let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
-                    if max_ls > 0 {
-                        let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
-                        let next = (cur - delta_y).clamp(0, max_ls);
-                        LIST_SCROLL.store(next, Ordering::Relaxed);
-                        return next != cur;
+            match tree.kinds[i] {
+                NodeKind::AppGrid => {
+                    let r = tree.layout.nodes[i].rect;
+                    let grid_rect = (r.0, r.1 - app_scroll, r.2, r.3);
+                    if components::hit_rect(start_x, start_y, grid_rect, 4) {
+                        let total = collect_home_apps().1;
+                        let max_gs = app_grid_max_scroll(grid_rect, total);
+                        if max_gs > 0 {
+                            let cur = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_gs);
+                            let next = (cur - delta_y).clamp(0, max_gs);
+                            GRID_SCROLL.store(next, Ordering::Relaxed);
+                            return next != cur;
+                        }
                     }
                 }
+                NodeKind::List { source, .. } => {
+                    let r = tree.layout.nodes[i].rect;
+                    let list_rect = (r.0, r.1 - app_scroll, r.2, r.3);
+                    if components::hit_rect(start_x, start_y, list_rect, 4) {
+                        let (row_h, gap) = list_row_metrics(list_rect.3);
+                        let count = list_item_count(source);
+                        let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
+                        if max_ls > 0 {
+                            let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
+                            let next = (cur - delta_y).clamp(0, max_ls);
+                            LIST_SCROLL.store(next, Ordering::Relaxed);
+                            return next != cur;
+                        }
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -1758,18 +1779,28 @@ fn collect_home_apps() -> (alloc::vec::Vec<HomeAppEntry>, usize) {
     (out, count)
 }
 
+fn app_grid_max_scroll(rect: (i32, i32, i32, i32), total: usize) -> i32 {
+    let (_, _, _, vh) = rect;
+    let (cols, _, _, cell_h) = app_grid_metrics(rect);
+    let rows = total.div_ceil(cols.max(1));
+    let total_h = (rows as i32) * cell_h + 12;
+    (total_h - vh).max(0)
+}
+
 fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
-    let (vx, vy, _, vh) = rect;
+    let (vx, vy, vw, vh) = rect;
     let (items, total) = collect_home_apps();
     let (cols, icon_s, cell_w, cell_h) = app_grid_metrics(rect);
+    let max_scroll = app_grid_max_scroll(rect, total);
+    let scroll = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_scroll);
     let max_ch = (cell_w / 6).max(8) as usize;
     for idx in 0..total {
         let col = (idx % cols) as i32;
         let row = (idx / cols) as i32;
         let cx = vx + col * cell_w + cell_w / 2;
-        let cy = vy + row * cell_h + 8;
-        if cy + cell_h > vy + vh {
-            break;
+        let cy = vy + row * cell_h + 8 - scroll;
+        if cy + cell_h <= vy || cy >= vy + vh {
+            continue;
         }
         let ix = cx - icon_s / 2;
         let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 6);
@@ -1786,18 +1817,30 @@ fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<
             pressed,
         );
     }
+    if max_scroll > 0 && vh > 24 {
+        let rows = total.div_ceil(cols.max(1));
+        let total_h = ((rows as i32) * cell_h + 12).max(1);
+        let track_x = vx + vw - 4;
+        canvas.round_rect(track_x, vy + 4, 4, vh - 8, 2, theme::surface_hi());
+        let thumb_h = ((vh - 8) * vh / total_h).clamp(16, vh - 8);
+        let thumb_y = vy + 4 + ((vh - 8) - thumb_h) * scroll / max_scroll;
+        canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
+    }
 }
 
 fn touch_app_grid(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
     let (vx, vy, _, _) = rect;
     let (cols, _, cell_w, cell_h) = app_grid_metrics(rect);
+    let (items, total) = collect_home_apps();
+    let max_scroll = app_grid_max_scroll(rect, total);
+    let scroll = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_scroll);
     let col = ((x - vx) / cell_w).max(0) as usize;
-    let row = ((y - vy) / cell_h).max(0) as usize;
-    if col >= cols {
+    let rel_y = y - vy - 8 + scroll;
+    if rel_y < 0 || col >= cols {
         return;
     }
+    let row = (rel_y / cell_h) as usize;
     let idx = row * cols + col;
-    let (items, total) = collect_home_apps();
     if idx < total {
         let id = core::str::from_utf8(&items[idx].0[..items[idx].1]).unwrap_or("");
         if !id.is_empty() {

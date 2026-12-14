@@ -3820,6 +3820,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.I2c.writeReg(0x20, 1, 0xFF)}><Text>I2cWr</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.testMic()}><Text>Mic</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.echoTest()}><Text>Echo</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Pkg.install("msg")}><Text>PkgInst</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3843,6 +3844,7 @@ export default function FlowPipeApp() {
         "BTN|I2cWr|i2c:write:0x20:1:0xFF|primary|1",
         "BTN|Mic|beep:mic|primary|1",
         "BTN|Echo|beep:echo|primary|1",
+        "BTN|PkgInst|pkg:install:msg|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

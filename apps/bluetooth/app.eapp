@@ -1,7 +1,7 @@
 ICON|bluetooth
 H|Bluetooth|EspApp
 STAT|BLE Radio|{ble_state}|Board|{board}
-CARD|Nearby BLE Devices|{ble_devices}|0
+L|ble_devices||1
 ROW|8|0|36
 BTN|Scan BLE|ble:scan|primary|1
 BTN|Toggle On/Off|ble:toggle|secondary|1

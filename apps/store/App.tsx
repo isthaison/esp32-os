@@ -1,7 +1,7 @@
 import {
   Screen,
-  Card,
   StatRow,
+  List,
   TextInput,
   View,
   TouchableOpacity,
@@ -30,9 +30,8 @@ export default function App() {
   return (
     <Screen title="App Store" icon="oslogo">
       <StatRow label1="Installed" value1="{pkg_count}" label2="Wi-Fi" value2="{wifi}" />
-      <Card title="Flash /apps" body="{pkg_installed}" />
-      <Card title="Remote Repo ({pkg_repo})" body="{pkg_remote}" />
-      <TextInput label="App ID" state="appId" placeholder="e.g. camera, settings, notes" />
+      <List source="pkg_remote" onSelect="appId" />
+      <TextInput label="App ID" state="appId" placeholder="Tap app above or type ID" />
       <View style={styles.row}>
         <TouchableOpacity variant="primary" onPress={onSync}>
           <Text>Sync Repo</Text>

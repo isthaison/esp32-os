@@ -27,16 +27,11 @@ pub enum AppCategory {
 }
 
 /// Uniform touch dispatch context passed to every built-in screen handler.
-pub struct TouchCtx<'a> {
+pub struct TouchCtx {
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
-    pub apps_scroll: i32,
-    #[allow(dead_code)]
-    pub settings_scroll: i32,
-    pub switcher_scroll: i32,
-    pub recent_apps: &'a [Screen],
 }
 
 /// Declarative descriptor for a built-in Core OS screen (single source of truth).
@@ -54,10 +49,10 @@ pub struct AppDescriptor {
     pub show_on_home: bool,
     pub parent: Screen,
     pub draw: fn(&mut Canvas, &Frame),
-    pub on_touch: fn(&TouchCtx<'_>),
+    pub on_touch: fn(&TouchCtx),
 }
 
-fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.height); }
+fn touch_app_host(c: &TouchCtx) { app_host::on_touch(c.x, c.y, c.width, c.height); }
 
 /// Single-entry runtime descriptor: 100% of UI renders through React Native Fabric.
 pub const APP_TABLE: [AppDescriptor; 1] = [
@@ -111,7 +106,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 }
 
 /// Dispatch touch events for the active screen via [`APP_TABLE`] (zero manual match).
-pub fn on_touch(screen: Screen, ctx: &TouchCtx<'_>) {
+pub fn on_touch(screen: Screen, ctx: &TouchCtx) {
     (APP_TABLE[screen.index()].on_touch)(ctx);
 }
 

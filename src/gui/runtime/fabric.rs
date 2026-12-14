@@ -105,6 +105,7 @@ enum NodeKind<'a> {
     View { provider: &'a str },
     AppGrid,
     RecentList,
+    List { source: &'a str, target_key: &'a str },
     Button { label: &'a str, action: &'a str, style: ButtonStyle },
     Chip { label: &'a str, action: &'a str, active: bool },
     Toggle { label: &'a str, state_key: &'a str },
@@ -382,6 +383,16 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                     } else {
                         NodeKind::AppGrid
                     };
+                    tree.layout.add_child(parent, id);
+                }
+            }
+            Some("L") => {
+                // L|<source>|<target_key>|[flex]
+                let source = parts.next().unwrap_or("wifi_aps");
+                let target_key = parts.next().unwrap_or("");
+                let flex = parse_i32_prop(parts.next(), 1).max(1);
+                if let Some(id) = tree.layout.add_node(LayoutNode::leaf(flex, 0)) {
+                    tree.kinds[id] = NodeKind::List { source, target_key };
                     tree.layout.add_child(parent, id);
                 }
             }
@@ -677,6 +688,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             NodeKind::RecentList => {
                 draw_recent_list(canvas, rect, frame.press_pos);
             }
+            NodeKind::List { source, .. } => {
+                draw_dynamic_list(canvas, rect, source, frame.press_pos);
+            }
             NodeKind::Button { label, style, .. } => {
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
                 components::button(canvas, rect, label, style, pressed);
@@ -854,6 +868,10 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 touch_recent_list(x, y, rect);
                 return;
             }
+            NodeKind::List { source, target_key } => {
+                touch_dynamic_list(y, rect, source, target_key);
+                return;
+            }
             _ => {}
         }
     }
@@ -1016,5 +1034,190 @@ fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
             }
             return;
         }
+    }
+}
+
+fn draw_dynamic_list(
+    canvas: &mut Canvas,
+    rect: (i32, i32, i32, i32),
+    source: &str,
+    press: Option<(i32, i32)>,
+) {
+    let (vx, vy, vw, vh) = rect;
+    let row_h = if vh < 150 { 26 } else { 34 };
+    let gap = 6;
+    let max_rows = ((vh + gap) / (row_h + gap)).max(1) as usize;
+    let max_ch = ((vw - 110) / 6).max(10) as usize;
+
+    match source {
+        "wifi_aps" => {
+            #[cfg(feature = "chip-esp32p4")]
+            let (aps, count) = crate::drivers::wifi::aps();
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+            let (aps, count) = crate::drivers::wifi_s3::aps();
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+            let (aps, count): ([u8; 0], usize) = ([], 0);
+
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan APs to discover networks", 1, theme::text_dim());
+                return;
+            }
+            #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
+            for (i, ap) in aps[..count.min(max_rows)].iter().enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut meta = FmtBuf::<24>::new();
+                let _ = write!(meta, "CH{} {}dBm", ap.channel, ap.rssi);
+                let col = if ap.rssi >= -65 { theme::GREEN } else if ap.rssi >= -82 { theme::AMBER } else { theme::text_dim() };
+                components::list_row(canvas, rr, truncate(ap.ssid_str(), max_ch), meta.as_str(), col, components::is_pressed(press, rr, 2));
+            }
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+            let _ = (aps, max_rows, max_ch, press);
+        }
+        "ble_devices" => {
+            #[cfg(feature = "chip-esp32p4")]
+            let (devs, count) = crate::drivers::ble::devices();
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
+            let (devs, count) = crate::drivers::ble_s3::devices();
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
+            let (devs, count): ([u8; 0], usize) = ([], 0);
+
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan BLE to discover devices", 1, theme::text_dim());
+                return;
+            }
+            #[cfg(feature = "chip-esp32p4")]
+            for (i, d) in devs[..count.min(max_rows)].iter().enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut label = FmtBuf::<32>::new();
+                let nlen = (d.name_len as usize).min(d.name.len());
+                if let Ok(s) = core::str::from_utf8(&d.name[..nlen]) {
+                    if !s.is_empty() {
+                        let _ = label.write_str(s);
+                    }
+                }
+                if label.as_str().is_empty() {
+                    let _ = write!(label, "{:02X}:{:02X}:{:02X}:{:02X}", d.addr[2], d.addr[3], d.addr[4], d.addr[5]);
+                }
+                let mut meta = FmtBuf::<16>::new();
+                let _ = write!(meta, "{}dBm", d.rssi);
+                components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), theme::BLUE, components::is_pressed(press, rr, 2));
+            }
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
+            for (i, d) in devs[..count.min(max_rows)].iter().enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let mut label = FmtBuf::<32>::new();
+                let nm = d.name_str();
+                if !nm.is_empty() {
+                    let _ = label.write_str(nm);
+                } else {
+                    let _ = write!(label, "{:02X}:{:02X}:{:02X}:{:02X}", d.addr[2], d.addr[3], d.addr[4], d.addr[5]);
+                }
+                let mut meta = FmtBuf::<16>::new();
+                let _ = write!(meta, "{}dBm", d.rssi);
+                components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), theme::BLUE, components::is_pressed(press, rr, 2));
+            }
+            #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
+            let _ = (devs, max_rows, max_ch, press);
+        }
+        "pkg_remote" => {
+            let (remote, count, status) = pkg::remote_catalog();
+            if count == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, status, 1, theme::text_dim());
+                return;
+            }
+            for (i, item) in remote[..count.min(max_rows)].iter().flatten().enumerate() {
+                let ry = vy + (i as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                let installed = pkg::is_installed(item.id_str());
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(item.id_str(), max_ch),
+                    if installed { "INSTALLED" } else { "TAP TO SELECT" },
+                    if installed { theme::GREEN } else { theme::accent() },
+                    components::is_pressed(press, rr, 2),
+                );
+            }
+        }
+        "pkg_installed" => {
+            let list = pkg::list();
+            let mut drawn = 0usize;
+            for entry in list.iter().flatten().take(max_rows) {
+                let ry = vy + (drawn as i32) * (row_h + gap);
+                let rr = (vx, ry, vw, row_h);
+                components::list_row(
+                    canvas,
+                    rr,
+                    truncate(entry.id_str(), max_ch),
+                    truncate(entry.title_str(), 14),
+                    theme::accent(),
+                    components::is_pressed(press, rr, 2),
+                );
+                drawn += 1;
+            }
+            if drawn == 0 {
+                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No /apps installed yet", 1, theme::text_dim());
+            }
+        }
+        _ => {}
+    }
+}
+
+fn touch_dynamic_list(y: i32, rect: (i32, i32, i32, i32), source: &str, target_key: &str) {
+    let (_, vy, _, vh) = rect;
+    let row_h = if vh < 150 { 26 } else { 34 };
+    let gap = 6;
+    if y < vy {
+        return;
+    }
+    let idx = ((y - vy) / (row_h + gap)) as usize;
+    if ((y - vy) % (row_h + gap)) > row_h {
+        return;
+    }
+    match source {
+        "wifi_aps" => {
+            #[cfg(feature = "chip-esp32p4")]
+            let (aps, count) = crate::drivers::wifi::aps();
+            #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+            let (aps, count) = crate::drivers::wifi_s3::aps();
+            #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
+            if idx < count && !target_key.is_empty() {
+                app_vm::set_str(target_key, aps[idx].ssid_str());
+                show_toast("Selected Wi-Fi AP");
+                mark_dirty();
+            }
+        }
+        "pkg_remote" => {
+            let (remote, count, _) = pkg::remote_catalog();
+            if idx < count {
+                if let Some(item) = remote[idx] {
+                    if !target_key.is_empty() {
+                        app_vm::set_str(target_key, item.id_str());
+                        show_toast("Selected app");
+                        mark_dirty();
+                    }
+                }
+            }
+        }
+        "pkg_installed" => {
+            let list = pkg::list();
+            if let Some(entry) = list.iter().flatten().nth(idx) {
+                if !target_key.is_empty() {
+                    app_vm::set_str(target_key, entry.id_str());
+                    show_toast("Selected app");
+                    mark_dirty();
+                } else if let Some(msg) = services::sys::open_rn_app(entry.id_str()) {
+                    show_toast(msg);
+                }
+            }
+        }
+        _ => {}
     }
 }

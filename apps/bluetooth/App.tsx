@@ -1,7 +1,7 @@
 import {
   Screen,
-  Card,
   StatRow,
+  List,
   View,
   TouchableOpacity,
   Text,
@@ -23,7 +23,7 @@ export default function App() {
   return (
     <Screen title="Bluetooth" icon="bluetooth">
       <StatRow label1="BLE Radio" value1="{ble_state}" label2="Board" value2="{board}" />
-      <Card title="Nearby BLE Devices" body="{ble_devices}" />
+      <List source="ble_devices" />
       <View style={styles.row}>
         <TouchableOpacity variant="primary" onPress={onScan}>
           <Text>Scan BLE</Text>

@@ -122,31 +122,57 @@ def detect_serial_ports() -> List[Dict[str, str]]:
     return ports
 
 
-def decode_frame332_to_png(frame_line: str, upscale: int = 480) -> bytes:
-    """Decode a 'FRAME332 W H <b64>' line into PNG bytes."""
+def decode_frame_to_png(frame_line: str, upscale: int = 480) -> tuple[int, int, bytes]:
+    """Decode a 'FRAME565 W H <b64>' or 'FRAME332 W H <b64>' line into (w, h, PNG bytes)."""
     from PIL import Image
 
     parts = frame_line.strip().split(" ", 3)
-    if len(parts) != 4 or parts[0] != "FRAME332":
-        raise ValueError("Invalid FRAME332 payload")
+    if len(parts) != 4 or parts[0] not in ("FRAME565", "FRAME332"):
+        raise ValueError("Invalid FRAME payload")
+    kind = parts[0]
     w, h = int(parts[1]), int(parts[2])
     rle = base64.b64decode(parts[3])
-    raw = bytearray()
-    for j in range(0, len(rle) - 1, 2):
-        raw.extend([rle[j + 1]] * rle[j])
     rgb = bytearray(w * h * 3)
     idx = 0
-    for px in raw[: w * h]:
-        rgb[idx] = ((px >> 5) & 0x07) * 255 // 7
-        rgb[idx + 1] = ((px >> 2) & 0x07) * 255 // 7
-        rgb[idx + 2] = (px & 0x03) * 255 // 3
-        idx += 3
+    limit = w * h * 3
+    if kind == "FRAME565":
+        for j in range(0, len(rle) - 2, 3):
+            cnt = rle[j]
+            val = rle[j + 1] | (rle[j + 2] << 8)
+            r = ((val >> 11) & 0x1F) * 255 // 31
+            g = ((val >> 5) & 0x3F) * 255 // 63
+            b = (val & 0x1F) * 255 // 31
+            for _ in range(cnt):
+                if idx >= limit:
+                    break
+                rgb[idx] = r
+                rgb[idx + 1] = g
+                rgb[idx + 2] = b
+                idx += 3
+            if idx >= limit:
+                break
+    else:
+        for j in range(0, len(rle) - 1, 2):
+            cnt = rle[j]
+            px = rle[j + 1]
+            r = ((px >> 5) & 0x07) * 255 // 7
+            g = ((px >> 2) & 0x07) * 255 // 7
+            b = (px & 0x03) * 255 // 3
+            for _ in range(cnt):
+                if idx >= limit:
+                    break
+                rgb[idx] = r
+                rgb[idx + 1] = g
+                rgb[idx + 2] = b
+                idx += 3
+            if idx >= limit:
+                break
     img = Image.frombytes("RGB", (w, h), bytes(rgb))
     if upscale and w < upscale and h < upscale:
         img = img.resize((upscale, upscale), Image.NEAREST)
     out = io.BytesIO()
     img.save(out, format="PNG")
-    return out.getvalue()
+    return img.width, img.height, out.getvalue()
 
 
 TOOLS_SPEC: List[Dict[str, Any]] = [
@@ -832,20 +858,20 @@ class Esp32McpCore:
                 "FRAME",
                 is_remote=True,
                 port=port,
-                expect_prefix="FRAME332 ",
-                timeout_s=4.0,
+                expect_prefix="FRAME565 ",
+                timeout_s=8.0,
             )
-            if not frame_line.startswith("FRAME332 "):
+            if not (frame_line.startswith("FRAME565 ") or frame_line.startswith("FRAME332 ")):
                 return [
-                    {"type": "text", "text": f"Failed to capture FRAME332 from device. Got: {frame_line[:200]}"}
+                    {"type": "text", "text": f"Failed to capture FRAME from device. Got: {frame_line[:200]}"}
                 ], True
-            png_bytes = decode_frame332_to_png(frame_line, upscale=480)
+            w, h, png_bytes = decode_frame_to_png(frame_line, upscale=480)
             if save_path:
                 os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
                 with open(save_path, "wb") as f:
                     f.write(png_bytes)
             b64_png = base64.b64encode(png_bytes).decode("ascii")
-            summary = f"Captured 480x480 PNG ({len(png_bytes)} bytes)" + (
+            summary = f"Captured {w}x{h} PNG ({len(png_bytes)} bytes)" + (
                 f" -> saved to {save_path}" if save_path else ""
             )
             return [

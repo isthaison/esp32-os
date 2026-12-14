@@ -191,6 +191,12 @@ export declare function AppGrid(props?: { flex?: number }): any;
 
 export declare function RecentList(props?: { flex?: number }): any;
 
+export declare function List(props: {
+  source: "wifi_aps" | "ble_devices" | "pkg_remote" | "pkg_installed";
+  onSelect?: string;
+  flex?: number;
+}): any;
+
 declare global {
   namespace JSX {
     interface IntrinsicElements {}

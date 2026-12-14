@@ -2,9 +2,8 @@ STATE|appId=""
 ICON|oslogo
 H|App Store|EspApp
 STAT|Installed|{pkg_count}|Wi-Fi|{wifi}
-CARD|Flash /apps|{pkg_installed}|0
-CARD|Remote Repo ({pkg_repo})|{pkg_remote}|0
-INP|App ID|appId|e.g. camera, settings, notes
+L|pkg_remote|appId|1
+INP|App ID|appId|Tap app above or type ID
 ROW|8|0|36
 BTN|Sync Repo|pkg:sync|primary|1
 BTN|Install|pkg:install:appId|primary|1

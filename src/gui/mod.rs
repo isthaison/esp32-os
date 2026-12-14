@@ -102,26 +102,7 @@ struct UiState {
     toast_until_ms: u64,
     reboot_armed_until_ms: u64,
     wifi_enabled: bool,
-    wifi_scanned: bool,
-    wifi_kb_open: bool,
-    wifi_details_open: bool,
-    wifi_kb_mode: u8,
-    wifi_selected_ssid: [u8; 32],
-    wifi_selected_len: usize,
-    wifi_pass: [u8; 32],
-    wifi_pass_len: usize,
-    wifi_scroll: i32,
-    tasks_scroll: i32,
-    tasks_tab: u8,
-    ble_scroll: i32,
-    apps_scroll: i32,
-    settings_scroll: i32,
-    switcher_scroll: i32,
-    recent_apps: [Screen; 8],
-    recent_len: usize,
     ble_enabled: bool,
-    ble_discoverable: bool,
-    ble_scanned: bool,
     control_shade: bool,
     brightness: u8,
 }
@@ -149,26 +130,7 @@ impl UiState {
             toast_until_ms: 0,
             reboot_armed_until_ms: 0,
             wifi_enabled: false,
-            wifi_scanned: false,
-            wifi_kb_open: false,
-            wifi_details_open: false,
-            wifi_kb_mode: 0,
-            wifi_selected_ssid: [0; 32],
-            wifi_selected_len: 0,
-            wifi_pass: [0; 32],
-            wifi_pass_len: 0,
-            wifi_scroll: 0,
-            tasks_scroll: 0,
-            tasks_tab: 0,
-            ble_scroll: 0,
-            apps_scroll: 0,
-            settings_scroll: 0,
-            switcher_scroll: 0,
-            recent_apps: [Screen::AppHost; 8],
-            recent_len: 0,
             ble_enabled: false,
-            ble_discoverable: false,
-            ble_scanned: false,
             control_shade: false,
             brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
         }
@@ -277,7 +239,6 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         state.height = height;
         state.wifi_enabled = cfg.wifi_enabled != 0;
         state.ble_enabled = cfg.ble_enabled != 0;
-        state.ble_discoverable = cfg.ble_discoverable != 0;
         state.brightness = cfg.brightness.clamp(10, 100);
     });
     let _ = crate::kernel::pkg::launch("launcher");
@@ -340,11 +301,10 @@ pub fn close_app(_screen: Screen) {
 }
 
 /// Close all background apps and free cached resources.
+#[allow(dead_code)]
 pub fn close_all_apps() {
+    crate::kernel::pkg::recent_clear();
     STATE.with(|s| {
-        s.recent_len = 0;
-        s.switcher_scroll = 0;
-        s.wifi_kb_open = false;
         s.dirty = true;
     });
     crate::kprintln!("os: closed all background apps");
@@ -819,26 +779,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         toast_len,
         reboot_armed,
         wifi_enabled,
-        wifi_scanned,
-        wifi_kb_open,
-        wifi_details_open,
-        wifi_kb_mode,
-        wifi_selected_ssid,
-        wifi_selected_len,
-        wifi_pass,
-        wifi_pass_len,
-        wifi_scroll,
-        tasks_scroll,
-        tasks_tab,
-        ble_scroll,
-        apps_scroll,
-        settings_scroll,
-        switcher_scroll,
-        recent_apps,
-        recent_len,
         ble_enabled,
-        ble_discoverable,
-        ble_scanned,
         control_shade,
         brightness,
     ) = STATE.with(|state| {
@@ -873,26 +814,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             t_len,
             now_ms < state.reboot_armed_until_ms,
             state.wifi_enabled,
-            state.wifi_scanned,
-            state.wifi_kb_open,
-            state.wifi_details_open,
-            state.wifi_kb_mode,
-            state.wifi_selected_ssid,
-            state.wifi_selected_len,
-            state.wifi_pass,
-            state.wifi_pass_len,
-            state.wifi_scroll,
-            state.tasks_scroll,
-            state.tasks_tab,
-            state.ble_scroll,
-            state.apps_scroll,
-            state.settings_scroll,
-            state.switcher_scroll,
-            state.recent_apps,
-            state.recent_len,
             state.ble_enabled,
-            state.ble_discoverable,
-            state.ble_scanned,
             state.control_shade,
             state.brightness,
         )
@@ -901,13 +823,13 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
     let mut wifi_enabled_val = wifi_enabled;
     #[cfg(feature = "drv-wifi-s3")]
     {
-        if crate::drivers::wifi_s3::is_ready() && !wifi_enabled_val && !wifi_scanned {
+        if crate::drivers::wifi_s3::is_ready() && !wifi_enabled_val {
             wifi_enabled_val = true;
         }
     }
     #[cfg(feature = "chip-esp32p4")]
     {
-        if crate::drivers::wifi::is_ready() && !wifi_enabled_val && !wifi_scanned {
+        if crate::drivers::wifi::is_ready() && !wifi_enabled_val {
             wifi_enabled_val = true;
         }
     }
@@ -930,26 +852,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         toast_len,
         reboot_armed,
         wifi_enabled: wifi_enabled_val,
-        wifi_scanned,
-        wifi_kb_open,
-        wifi_details_open,
-        wifi_kb_mode,
-        wifi_selected_ssid,
-        wifi_selected_len,
-        wifi_pass,
-        wifi_pass_len,
-        wifi_scroll,
-        tasks_scroll,
-        tasks_tab,
-        ble_scroll,
-        apps_scroll,
-        settings_scroll,
-        switcher_scroll,
-        recent_apps,
-        recent_len,
         ble_enabled,
-        ble_discoverable,
-        ble_scanned,
         control_shade,
         brightness,
     }
@@ -994,15 +897,6 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
-    let (apps_scroll, settings_scroll, switcher_scroll, recent_apps, recent_len) = STATE.with(|s| {
-        (
-            s.apps_scroll,
-            s.settings_scroll,
-            s.switcher_scroll,
-            s.recent_apps,
-            s.recent_len,
-        )
-    });
     apps::on_touch(
         current,
         &apps::TouchCtx {
@@ -1010,10 +904,6 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
             y,
             width: width as i32,
             height: height as i32,
-            apps_scroll,
-            settings_scroll,
-            switcher_scroll,
-            recent_apps: &recent_apps[..recent_len],
         },
     );
 }
@@ -1102,16 +992,12 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         crate::kernel::config::set_wifi_enabled(on);
         show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
     } else if in_rect(x, y, layout.ble) {
-        let (on, disc) = STATE.with(|s| {
+        let on = STATE.with(|s| {
             s.ble_enabled = !s.ble_enabled;
-            if !s.ble_enabled {
-                s.ble_discoverable = false;
-            }
-            (s.ble_enabled, s.ble_discoverable)
+            s.ble_enabled
         });
-        #[cfg(feature = "drv-ble-s3")]
-        crate::drivers::ble_s3::set_enabled(on);
-        crate::kernel::config::set_ble(on, disc);
+        let _ = crate::services::dispatch("ble:toggle");
+        crate::kernel::config::set_ble(on, false);
         show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
     } else if in_rect(x, y, layout.beep) {
         #[cfg(feature = "drv-audio-es8311")]

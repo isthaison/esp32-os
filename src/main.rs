@@ -33,6 +33,7 @@ mod kernel;
 #[cfg(feature = "chip-esp32p4")]
 mod p4_v01;
 mod platform;
+mod services;
 mod shell;
 
 #[cfg(feature = "chip-esp32s3")]
@@ -179,6 +180,7 @@ fn main() -> ! {
         drivers::led::init(led);
     }
     board::bring_up_board(flush_console);
+    services::init();
 
     shell::prompt();
 

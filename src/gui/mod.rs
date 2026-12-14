@@ -19,7 +19,6 @@ pub mod components;
 pub mod i18n;
 pub mod icons;
 pub mod log;
-pub mod providers;
 pub mod runtime;
 pub mod screens;
 pub mod theme;
@@ -31,37 +30,26 @@ use crate::kernel::{executor, heap, sync::Mutex, time};
 
 pub(super) const MAX_APP_COUNTERS: usize = 8;
 
-/// The 6 irreducible built-in Core OS screens.
+/// The 3 pure OS Shell / React Native Runtime screens.
+/// Every application (including Wi-Fi, Bluetooth, Store, Settings, Camera, ...)
+/// runs inside [`Screen::AppHost`] via React Native Fabric.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Wifi,
-    Bluetooth,
     Apps,
     Switcher,
     AppHost,
-    Store,
 }
 
 impl Screen {
-    /// All built-in Core OS screens, in cycle order.
-    pub const ALL: [Screen; 6] = [
-        Screen::Wifi,
-        Screen::Bluetooth,
-        Screen::Apps,
-        Screen::Switcher,
-        Screen::AppHost,
-        Screen::Store,
-    ];
+    /// All built-in OS Shell screens, in cycle order.
+    pub const ALL: [Screen; 3] = [Screen::Apps, Screen::Switcher, Screen::AppHost];
 
     /// Zero-based position in [`Screen::ALL`].
     pub const fn index(self) -> usize {
         match self {
-            Screen::Wifi => 0,
-            Screen::Bluetooth => 1,
-            Screen::Apps => 2,
-            Screen::Switcher => 3,
-            Screen::AppHost => 4,
-            Screen::Store => 5,
+            Screen::Apps => 0,
+            Screen::Switcher => 1,
+            Screen::AppHost => 2,
         }
     }
 
@@ -328,9 +316,6 @@ pub fn prev_screen() {
 pub fn set_screen(screen: Screen) {
     STATE.with(|state| {
         state.screen = screen;
-        if screen != Screen::Wifi {
-            state.wifi_details_open = false;
-        }
         if screen != Screen::Apps && screen != Screen::Switcher {
             // Move `screen` to the front of `recent_apps` (Most Recently Used).
             let mut pos = None;
@@ -366,15 +351,6 @@ pub fn set_screen(screen: Screen) {
 
 /// Close an app from background, freeing its cached resources.
 pub fn close_app(screen: Screen) {
-    match screen {
-        Screen::Wifi => STATE.with(|s| {
-            s.wifi_kb_open = false;
-            s.wifi_scroll = 0;
-        }),
-        Screen::Bluetooth => STATE.with(|s| s.ble_scroll = 0),
-        _ => {}
-    }
-
     let (width, height, rem) = STATE.with(|s| {
         let mut idx = None;
         for i in 0..s.recent_len {
@@ -480,13 +456,8 @@ pub fn inject_tap(x: u16, y: u16) -> bool {
 
 /// Whether a GUI screen currently has an active text input field focused.
 pub fn has_active_text_input() -> bool {
-    let (wifi_active, host_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::AppHost,
-        )
-    });
-    wifi_active || (host_active && runtime::fabric::has_focused_input())
+    let host_active = STATE.with(|s| s.screen == Screen::AppHost);
+    host_active && runtime::fabric::has_focused_input()
 }
 
 /// Drain queued [`crate::kernel::input::InputEvent`] items and dispatch them to the UI.
@@ -522,42 +493,19 @@ fn drain_input_events() {
 
 /// Forward a BLE, USB-Serial, or UART keyboard event to the active TextInput.
 pub fn handle_external_key(ev: components::KeyboardEvent) -> bool {
-    let (wifi_active, host_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::AppHost,
-        )
-    });
-    if wifi_active {
-        apps::wifi::on_keyboard_event(ev);
-        mark_dirty();
-        return true;
-    }
-    if host_active && runtime::fabric::on_keyboard_event(ev) {
-        return true;
-    }
-    false
+    let host_active = STATE.with(|s| s.screen == Screen::AppHost);
+    host_active && runtime::fabric::on_keyboard_event(ev)
 }
 
 /// Type a string from an external non-BLE keyboard into the active TextInput.
 pub fn type_external_text(text: &str) -> bool {
-    let (wifi_active, host_active) = STATE.with(|s| {
-        (
-            s.screen == Screen::Wifi && s.wifi_kb_open,
-            s.screen == Screen::AppHost,
-        )
-    });
-    if !wifi_active && !(host_active && runtime::fabric::has_focused_input()) {
+    let host_active = STATE.with(|s| s.screen == Screen::AppHost);
+    if !(host_active && runtime::fabric::has_focused_input()) {
         return false;
     }
     for &b in text.as_bytes() {
         if (0x20..=0x7E).contains(&b) {
-            let ev = components::KeyboardEvent::Char(b);
-            if wifi_active {
-                apps::wifi::on_keyboard_event(ev);
-            } else {
-                let _ = runtime::fabric::on_keyboard_event(ev);
-            }
+            let _ = runtime::fabric::on_keyboard_event(components::KeyboardEvent::Char(b));
         }
     }
     mark_dirty();
@@ -566,16 +514,8 @@ pub fn type_external_text(text: &str) -> bool {
 
 /// Cancel/close the active TextInput from an external keyboard (`Esc`).
 pub fn cancel_external_input() -> bool {
-    let (wifi_cancelled, host_active) = STATE.with(|s| {
-        if s.screen == Screen::Wifi && s.wifi_kb_open {
-            s.wifi_kb_open = false;
-            s.dirty = true;
-            (true, false)
-        } else {
-            (false, s.screen == Screen::AppHost)
-        }
-    });
-    let cancelled = wifi_cancelled || (host_active && runtime::fabric::cancel_input());
+    let host_active = STATE.with(|s| s.screen == Screen::AppHost);
+    let cancelled = host_active && runtime::fabric::cancel_input();
     if cancelled {
         mark_dirty();
     }
@@ -1171,7 +1111,7 @@ pub(self) fn in_rect(x: i32, y: i32, r: (i32, i32, i32, i32)) -> bool {
     components::hit_rect(x, y, r, 4)
 }
 
-pub(self) fn spawn_counter_app() {
+pub fn spawn_counter_app() {
     let running = executor::EXECUTOR
         .task_info()
         .iter()
@@ -1189,67 +1129,6 @@ pub(self) fn spawn_counter_app() {
 fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
     let screen = STATE.with(|s| s.screen);
     match screen {
-        Screen::Wifi => {
-            let kb_open = STATE.with(|s| s.wifi_kb_open);
-            if kb_open {
-                return false;
-            }
-            let list_rect = apps::wifi::list_rect(width, height);
-            if !in_rect(start_x, start_y, list_rect) {
-                return false;
-            }
-            #[cfg(feature = "drv-wifi-s3")]
-            let count = crate::drivers::wifi_s3::aps().1;
-            #[cfg(all(feature = "chip-esp32p4", not(feature = "drv-wifi-s3")))]
-            let count = crate::drivers::wifi::aps().1;
-            #[cfg(not(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")))]
-            let count = 0usize;
-            let metrics = components::scroll_list_metrics(list_rect.3, count, 22, 3);
-            if metrics.max_scroll == 0 {
-                return false;
-            }
-            STATE.with(|s| {
-                s.wifi_scroll = (s.wifi_scroll - delta_y).clamp(0, metrics.max_scroll);
-            });
-            true
-        }
-        Screen::Bluetooth => {
-            #[cfg(feature = "drv-ble-s3")]
-            if let Some(list_rect) = apps::bluetooth::details_list_rect(width, height) {
-                if !in_rect(start_x, start_y, list_rect) {
-                    return false;
-                }
-                let count = apps::bluetooth::details_row_count();
-                let metrics = components::scroll_list_metrics(list_rect.3, count, 20, 2);
-                if metrics.max_scroll == 0 {
-                    return false;
-                }
-                STATE.with(|s| {
-                    s.ble_scroll = (s.ble_scroll - delta_y).clamp(0, metrics.max_scroll);
-                });
-                return true;
-            }
-
-            let list_rect = apps::bluetooth::list_rect(width, height);
-            if !in_rect(start_x, start_y, list_rect) {
-                return false;
-            }
-            #[cfg(feature = "drv-ble-s3")]
-            let count = crate::drivers::ble_s3::devices().1;
-            #[cfg(feature = "chip-esp32p4")]
-            let count = crate::drivers::ble::devices().1;
-            #[cfg(not(feature = "drv-ble-s3"))]
-            #[cfg(not(feature = "chip-esp32p4"))]
-            let count = 0usize;
-            let metrics = components::scroll_list_metrics(list_rect.3, count, 24, 2);
-            if metrics.max_scroll == 0 {
-                return false;
-            }
-            STATE.with(|s| {
-                s.ble_scroll = (s.ble_scroll - delta_y).clamp(0, metrics.max_scroll);
-            });
-            true
-        }
         Screen::Apps => {
             let list_rect = apps::launcher::list_rect(width, height);
             if !in_rect(start_x, start_y, list_rect) {
@@ -1350,11 +1229,8 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         }
     } else if in_rect(x, y, layout.settings) {
         STATE.with(|s| s.control_shade = false);
-        if crate::kernel::pkg::launch("settings").is_ok() {
-            set_screen(Screen::AppHost);
-        } else {
-            show_toast("Install 'settings' from Store");
-            set_screen(Screen::Store);
+        if let Some(msg) = crate::services::sys::open_rn_app("settings") {
+            show_toast(msg);
         }
     }
 }

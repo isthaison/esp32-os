@@ -1,20 +1,27 @@
-//! Power & system telemetry provider (`power:*`, `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`).
+//! Power & board telemetry OS service (`power:*`, `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`).
 
 use core::fmt::Write;
 
 use crate::kernel::{heap, time};
 
-use super::AppProvider;
-use super::super::canvas::FmtBuf;
+use super::OsService;
 
-pub struct PowerProvider;
+pub struct PowerService;
 
-impl AppProvider for PowerProvider {
-    fn namespace(&self) -> &'static str {
+impl OsService for PowerService {
+    fn name(&self) -> &'static str {
         "power"
     }
 
-    fn resolve_var(&self, tag: &str, out: &mut FmtBuf<96>) -> bool {
+    fn kind(&self) -> &'static str {
+        "system"
+    }
+
+    fn detail(&self) -> &'static str {
+        "Battery, uptime & reboot"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "battery" => {
                 let st = crate::drivers::power::status();
@@ -57,7 +64,7 @@ impl AppProvider for PowerProvider {
         }
     }
 
-    fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+    fn call(&self, cmd: &str) -> Option<&'static str> {
         match cmd {
             "reboot" => crate::platform::reboot(),
             _ => None,

@@ -1,0 +1,76 @@
+//! System & scheduler OS service (`sys:*`, `{tasks}`, `{services}`, `{heap_pct}`).
+
+use core::fmt::Write;
+
+use crate::kernel::{executor, heap, pkg, service};
+
+use super::OsService;
+
+pub struct SysService;
+
+/// Launch any React Native app by ID (installed in Flash `/apps` or built-in system `.eapp`).
+pub fn open_rn_app(app_id: &str) -> Option<&'static str> {
+    if pkg::launch(app_id).is_ok() {
+        #[cfg(feature = "has-display")]
+        crate::gui::set_screen(crate::gui::Screen::AppHost);
+        return None;
+    }
+    if app_id != "store" && pkg::launch("store").is_ok() {
+        #[cfg(feature = "has-display")]
+        crate::gui::set_screen(crate::gui::Screen::AppHost);
+    }
+    Some("Install app from Store")
+}
+
+impl OsService for SysService {
+    fn name(&self) -> &'static str {
+        "sys"
+    }
+
+    fn kind(&self) -> &'static str {
+        "system"
+    }
+
+    fn detail(&self) -> &'static str {
+        "App launcher, tasks & heap"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
+        match tag {
+            "tasks" => {
+                let n = executor::EXECUTOR.task_info().len();
+                let _ = write!(out, "{} tasks", n);
+                true
+            }
+            "services" => {
+                let n = service::count();
+                let _ = write!(out, "{} svcs", n);
+                true
+            }
+            "heap_pct" => {
+                let st = heap::stats();
+                let pct = if st.total == 0 { 0 } else { (st.used * 100) / st.total };
+                let _ = write!(out, "{}%", pct);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(app_id) = cmd.strip_prefix("app:") {
+            return open_rn_app(app_id);
+        }
+        match cmd {
+            "tasks" => open_rn_app("tasks"),
+            "dashboard" => open_rn_app("sysmon"),
+            "settings" => open_rn_app("settings"),
+            "spawn" => {
+                #[cfg(feature = "has-display")]
+                crate::gui::spawn_counter_app();
+                None
+            }
+            _ => None,
+        }
+    }
+}

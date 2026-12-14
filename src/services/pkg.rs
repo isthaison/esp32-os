@@ -1,0 +1,121 @@
+//! Package Manager & App Store OS service (`pkg:*`, `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}`).
+
+use core::fmt::Write;
+
+use crate::kernel::{app_vm, pkg};
+
+use super::OsService;
+
+pub struct PkgService;
+
+fn resolve_arg<'a>(key_or_lit: &'a str, buf: &'a mut [u8; app_vm::MAX_STR_LEN]) -> &'a str {
+    let n = app_vm::read_str(key_or_lit, buf).unwrap_or(0);
+    if n > 0 {
+        core::str::from_utf8(&buf[..n]).unwrap_or("").trim()
+    } else {
+        key_or_lit.trim()
+    }
+}
+
+impl OsService for PkgService {
+    fn name(&self) -> &'static str {
+        "pkg"
+    }
+
+    fn kind(&self) -> &'static str {
+        "package"
+    }
+
+    fn detail(&self) -> &'static str {
+        "EspPkg Store & Flash /apps"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
+        match tag {
+            "pkg_count" => {
+                let _ = write!(out, "{} installed", pkg::count());
+                true
+            }
+            "pkg_installed" => {
+                let list = pkg::list();
+                let mut shown = 0usize;
+                for entry in list.iter().flatten() {
+                    if shown >= 6 {
+                        let _ = out.write_str(", ...");
+                        break;
+                    }
+                    if shown > 0 {
+                        let _ = out.write_str(", ");
+                    }
+                    let _ = out.write_str(entry.id_str());
+                    shown += 1;
+                }
+                if shown == 0 {
+                    let _ = out.write_str("None — sync & install apps");
+                }
+                true
+            }
+            "pkg_remote" => {
+                let (remote, count, status) = pkg::remote_catalog();
+                if count == 0 {
+                    let _ = out.write_str(status);
+                } else {
+                    let _ = write!(out, "{}: ", count);
+                    for (i, item) in remote[..count.min(6)].iter().flatten().enumerate() {
+                        if i > 0 {
+                            let _ = out.write_str(", ");
+                        }
+                        let _ = out.write_str(item.id_str());
+                    }
+                }
+                true
+            }
+            "pkg_repo" => {
+                let (host, port, base) = pkg::repo_info();
+                let _ = write!(out, "{}:{}{}", host, port, base);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn call(&self, cmd: &str) -> Option<&'static str> {
+        if cmd == "sync" {
+            return match pkg::spawn_update() {
+                Ok(()) => Some("Syncing remote repo..."),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("install:") {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let id = resolve_arg(arg, &mut buf);
+            if id.is_empty() {
+                return Some("Enter app ID first");
+            }
+            return match pkg::spawn_install_remote(id) {
+                Ok(()) => Some("Downloading app..."),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("remove:") {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let id = resolve_arg(arg, &mut buf);
+            if id.is_empty() {
+                return Some("Enter app ID first");
+            }
+            return match pkg::remove(id) {
+                Ok(()) => Some("App removed"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(arg) = cmd.strip_prefix("open:") {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let id = resolve_arg(arg, &mut buf);
+            if id.is_empty() {
+                return Some("Enter app ID first");
+            }
+            return super::sys::open_rn_app(id);
+        }
+        None
+    }
+}

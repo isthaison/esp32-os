@@ -175,7 +175,7 @@ fn execute(line: &str) {
             VERSION
         )),
         "tasks" | "ps" => cmd_tasks(),
-        "services" | "svc" => cmd_services(),
+        "services" | "svc" => cmd_services(args),
         "ls" => cmd_ls(args),
         "cd" => cmd_cd(args),
         "pwd" => cmd_pwd(),
@@ -279,7 +279,36 @@ fn cmd_tasks() {
     ));
 }
 
-fn cmd_services() {
+fn cmd_services(args: &[&str]) {
+    if args.first().copied() == Some("call") {
+        let action = match args.len() {
+            2 if args[1].contains(':') => alloc::string::String::from(args[1]),
+            3 => alloc::format!("{}:{}", args[1], args[2]),
+            _ => {
+                console::print_fmt(format_args!(
+                    "usage: svc call <service>:<cmd> | svc call <service> <cmd>\r\n"
+                ));
+                return;
+            }
+        };
+        match crate::services::dispatch(action.as_str()) {
+            Some(Some(msg)) => console::print_fmt(format_args!("ok: {}\r\n", msg)),
+            Some(None) => console::print_fmt(format_args!("ok\r\n")),
+            None => console::print_fmt(format_args!("unknown service action '{}'\r\n", action)),
+        }
+        return;
+    }
+    if args.first().copied() == Some("get") {
+        if let Some(tag) = args.get(1) {
+            let mut out = alloc::string::String::new();
+            if crate::services::resolve_var(tag, &mut out) {
+                console::print_fmt(format_args!("{} = {}\r\n", tag, out));
+            } else {
+                console::print_fmt(format_args!("unknown service var '{}'\r\n", tag));
+            }
+            return;
+        }
+    }
     let services = crate::kernel::service::list();
     console::print_fmt(format_args!(
         "{:<14} {:<10} {:<9} {}\r\n",

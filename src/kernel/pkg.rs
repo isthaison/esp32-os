@@ -209,7 +209,7 @@ struct PkgState {
     mounted: bool,
     sb: PkgSuperblock,
     code_cache: [alloc::vec::Vec<u8>; MAX_PACKAGES],
-    active_idx: Option<usize>,
+    active_entry: Option<PkgEntry>,
     active_code: [u8; MAX_CODE_SIZE],
     active_code_len: usize,
     vars: [i32; 4],
@@ -219,13 +219,42 @@ struct PkgState {
     sync_msg: &'static str,
 }
 
+/// Built-in React Native bootstrap system apps (1.07 KiB total `.eapp` bytecode).
+/// Rendered 100% by React Native Fabric (`Screen::AppHost`), and automatically
+/// overridden if the user installs a newer version into Flash `/apps`.
+fn builtin_system_app(id: &str) -> Option<(&'static str, u16, &'static [u8])> {
+    match id {
+        "wifi" => Some(("Wi-Fi", 0x0C3F, include_bytes!("../../apps/wifi/app.eapp"))),
+        "bluetooth" => Some(("Bluetooth", 0x03DF, include_bytes!("../../apps/bluetooth/app.eapp"))),
+        "store" => Some(("App Store", 0x0C3F, include_bytes!("../../apps/store/app.eapp"))),
+        _ => None,
+    }
+}
+
+fn make_builtin_entry(id: &str, title: &str, color: u16, code: &[u8]) -> PkgEntry {
+    let mut e = PkgEntry::empty();
+    e.used = 1;
+    let id_b = id.as_bytes();
+    let ilen = id_b.len().min(MAX_ID_LEN);
+    e.id[..ilen].copy_from_slice(&id_b[..ilen]);
+    e.id_len = ilen as u8;
+    let t_b = title.as_bytes();
+    let tlen = t_b.len().min(MAX_TITLE_LEN);
+    e.title[..tlen].copy_from_slice(&t_b[..tlen]);
+    e.title_len = tlen as u8;
+    e.color = color;
+    e.code_len = code.len().min(MAX_CODE_SIZE) as u16;
+    e.checksum = fnv1a(code);
+    e
+}
+
 impl PkgState {
     const fn new() -> Self {
         Self {
             mounted: false,
             sb: PkgSuperblock::empty(),
             code_cache: [const { alloc::vec::Vec::new() }; MAX_PACKAGES],
-            active_idx: None,
+            active_entry: None,
             active_code: [0; MAX_CODE_SIZE],
             active_code_len: 0,
             vars: [0; 4],
@@ -459,8 +488,8 @@ pub fn remove(id: &str) -> Result<(), &'static str> {
             if e.used != 0 && e.id_str() == id {
                 *e = PkgEntry::empty();
                 st.code_cache[idx].clear();
-                if st.active_idx == Some(idx) {
-                    st.active_idx = None;
+                if st.active_entry.is_some_and(|a| a.id_str() == id) {
+                    st.active_entry = None;
                     st.active_code_len = 0;
                 }
                 return flush_superblock(&mut st.sb);
@@ -506,24 +535,27 @@ pub fn read_code(id: &str, buf: &mut [u8]) -> Result<(PkgEntry, usize), &'static
                 return Ok((*e, len));
             }
         }
+        if let Some((title, color, bytes)) = builtin_system_app(id) {
+            let len = bytes.len().min(MAX_CODE_SIZE);
+            if buf.len() < len {
+                return Err("buffer too small");
+            }
+            buf[..len].copy_from_slice(&bytes[..len]);
+            return Ok((make_builtin_entry(id, title, color, &bytes[..len]), len));
+        }
         Err("app not installed")
     })
 }
 
-/// Load an installed app into the active VM slot so `Screen::AppHost` can run it.
+/// Load an installed (or built-in React Native system) app into the active VM slot.
 pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
     let mut tmp = [0u8; MAX_CODE_SIZE];
     let (entry, len) = read_code(id, &mut tmp)?;
     PKG.with(|st| {
-        for (idx, e) in st.sb.entries.iter().enumerate() {
-            if e.used != 0 && e.id_str() == id {
-                st.active_idx = Some(idx);
-                st.active_code[..len].copy_from_slice(&tmp[..len]);
-                st.active_code_len = len;
-                st.vars = [0; 4];
-                return;
-            }
-        }
+        st.active_entry = Some(entry);
+        st.active_code[..len].copy_from_slice(&tmp[..len]);
+        st.active_code_len = len;
+        st.vars = [0; 4];
     });
     let script = core::str::from_utf8(&tmp[..len]).unwrap_or("");
     crate::kernel::app_vm::reset();
@@ -571,8 +603,7 @@ pub fn active_snapshot(
     out_code: &mut [u8; MAX_CODE_SIZE],
 ) -> Option<([u8; MAX_TITLE_LEN], usize, usize, [i32; 4])> {
     PKG.with(|st| {
-        let idx = st.active_idx?;
-        let e = st.sb.entries[idx];
+        let e = st.active_entry?;
         if e.used == 0 {
             return None;
         }

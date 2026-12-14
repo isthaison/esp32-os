@@ -1,34 +1,45 @@
-//! Locale, language & clock capability provider (`locale:*`, `{lang}`, `{clock}`, `{tz}`, `{24h}`).
+//! Locale, language & clock OS service (`locale:*`, `{lang}`, `{clock}`, `{tz}`, `{24h}`).
 
 use core::fmt::Write;
 
 use crate::kernel::{config, time};
 
-use super::AppProvider;
-use super::super::canvas::FmtBuf;
-use super::super::i18n::{self, Language};
+use super::OsService;
 
-pub struct LocaleProvider;
+pub struct LocaleService;
 
-impl AppProvider for LocaleProvider {
-    fn namespace(&self) -> &'static str {
+impl OsService for LocaleService {
+    fn name(&self) -> &'static str {
         "locale"
     }
 
-    fn resolve_var(&self, tag: &str, out: &mut FmtBuf<96>) -> bool {
+    fn kind(&self) -> &'static str {
+        "system"
+    }
+
+    fn detail(&self) -> &'static str {
+        "Language, timezone & clock"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "lang" => {
-                let code = match i18n::lang() {
-                    Language::En => "English (EN)",
-                    Language::Vi => "Tieng Viet (VI)",
-                    Language::Zh => "Zhongwen (ZH)",
+                #[cfg(feature = "has-display")]
+                let code = match crate::gui::i18n::lang() {
+                    crate::gui::i18n::Language::En => "English (EN)",
+                    crate::gui::i18n::Language::Vi => "Tieng Viet (VI)",
+                    crate::gui::i18n::Language::Zh => "Zhongwen (ZH)",
                 };
+                #[cfg(not(feature = "has-display"))]
+                let code = "English (EN)";
                 let _ = out.write_str(code);
                 true
             }
             "clock" => {
                 if let Some((h, m, s)) = time::wall_hms() {
-                    time::format_clock(out, h, m, Some(s));
+                    let mut tmp = alloc::string::String::new();
+                    time::format_clock(&mut tmp, h, m, Some(s));
+                    let _ = out.write_str(&tmp);
                 } else {
                     let s = time::seconds();
                     let _ = write!(out, "{:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
@@ -47,20 +58,23 @@ impl AppProvider for LocaleProvider {
         }
     }
 
-    fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+    fn call(&self, cmd: &str) -> Option<&'static str> {
         match cmd {
             "en" => {
-                i18n::set_lang(Language::En);
+                #[cfg(feature = "has-display")]
+                crate::gui::i18n::set_lang(crate::gui::i18n::Language::En);
                 config::set_lang(0);
                 Some("Language: English")
             }
             "vi" => {
-                i18n::set_lang(Language::Vi);
+                #[cfg(feature = "has-display")]
+                crate::gui::i18n::set_lang(crate::gui::i18n::Language::Vi);
                 config::set_lang(1);
                 Some("Language: Tieng Viet")
             }
             "zh" => {
-                i18n::set_lang(Language::Zh);
+                #[cfg(feature = "has-display")]
+                crate::gui::i18n::set_lang(crate::gui::i18n::Language::Zh);
                 config::set_lang(2);
                 Some("Language: Zhongwen")
             }

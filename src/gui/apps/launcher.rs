@@ -8,17 +8,30 @@ use super::super::theme::{self, Color};
 use super::super::{Screen, set_screen};
 
 #[derive(Clone, Copy)]
-enum DockItem {
-    Core(Screen),
-    Pkg { id: &'static str, icon: Icon, color: Color },
+struct DockItem {
+    id: &'static str,
+    icon: Icon,
+    color: Color,
 }
 
-/// Pinned 4 items in the bottom Dock: Wi-Fi, Bluetooth, Store, and React Native Settings.
+/// Pinned 4 React Native apps in the bottom Dock: Wi-Fi, Bluetooth, Store, Settings.
 const DOCK_ITEMS: [DockItem; 4] = [
-    DockItem::Core(Screen::Wifi),
-    DockItem::Core(Screen::Bluetooth),
-    DockItem::Core(Screen::Store),
-    DockItem::Pkg {
+    DockItem {
+        id: "wifi",
+        icon: Icon::Wifi,
+        color: theme::rgb(10, 132, 255),
+    },
+    DockItem {
+        id: "bluetooth",
+        icon: Icon::Bluetooth,
+        color: theme::rgb(0, 122, 255),
+    },
+    DockItem {
+        id: "store",
+        icon: Icon::OsLogo,
+        color: theme::rgb(10, 132, 255),
+    },
+    DockItem {
         id: "settings",
         icon: Icon::Control,
         color: theme::rgb(99, 99, 102),
@@ -244,13 +257,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     let slot_w = dw / DOCK_ITEMS.len() as i32;
     let icon_y = dy + (dh - layout.dock_icon_size) / 2;
     for (i, item) in DOCK_ITEMS.iter().enumerate() {
-        let (icon, color) = match *item {
-            DockItem::Core(screen) => {
-                let d = super::meta(screen);
-                (d.icon, d.color)
-            }
-            DockItem::Pkg { icon, color, .. } => (icon, color),
-        };
+        let (icon, color) = (item.icon, item.color);
         let cx = dx + i as i32 * slot_w + slot_w / 2;
         let icon_rect = (
             cx - layout.dock_icon_size / 2,
@@ -281,16 +288,8 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32, scroll_px: i32) {
         let slot_w = (dw / DOCK_ITEMS.len() as i32).max(1);
         let idx = ((x - dx) / slot_w) as usize;
         if let Some(item) = DOCK_ITEMS.get(idx) {
-            match *item {
-                DockItem::Core(screen) => set_screen(screen),
-                DockItem::Pkg { id, .. } => {
-                    if crate::kernel::pkg::launch(id).is_ok() {
-                        set_screen(Screen::AppHost);
-                    } else {
-                        super::super::show_toast("Install 'settings' from Store");
-                        set_screen(Screen::Store);
-                    }
-                }
+            if let Some(msg) = crate::services::sys::open_rn_app(item.id) {
+                super::super::show_toast(msg);
             }
         }
         return;

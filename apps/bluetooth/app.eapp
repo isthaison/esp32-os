@@ -1,0 +1,9 @@
+ICON|bluetooth
+H|Bluetooth|EspApp
+STAT|BLE Radio|{ble_state}|Board|{board}
+CARD|Nearby BLE Devices|{ble_devices}|0
+ROW|8|0|36
+BTN|Scan BLE|ble:scan|primary|1
+BTN|Toggle On/Off|ble:toggle|secondary|1
+BTN|Discoverable|ble:adv|secondary|1
+END

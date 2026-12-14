@@ -1,18 +1,14 @@
-//! Minimal Core OS Shell & Runtime screens driven by a single declarative [`APP_TABLE`].
+//! Minimal Core OS Shell & React Native Runtime screens driven by [`APP_TABLE`].
 //!
-//! Only the 6 strictly irreducible Core OS screens stay in firmware:
-//! `Wifi`, `Bluetooth`, `Apps` (SpringBoard), `Switcher`, `AppHost` (React Native
-//! runtime), and `Store`. Every user app and Settings/System screen (`settings`,
-//! `sysmon`, `tasks`, `about`, `theme`, `language`, `time`, `power`, `camera`,
-//! `dimmer`, `notes`, `calc`, `alarm`, `counter`, `piano`, `switches`, `pomodoro`)
-//! is authored in React Native (`apps/*/App.tsx`) and installed dynamically into Flash `/apps`.
+//! Only 3 pure OS Shell/Runtime screens remain in firmware:
+//! `Apps` (SpringBoard), `Switcher`, and `AppHost` (the React Native Fabric
+//! renderer). Every single application — including `wifi`, `bluetooth`, `store`,
+//! `settings`, `sysmon`, `tasks`, `camera`, etc. — is rendered 100% through
+//! React Native (`apps/*/App.tsx` -> `.eapp`) backed by [`crate::services`].
 
 pub mod app_host;
-pub mod bluetooth;
 pub mod launcher;
-pub mod store;
 pub mod switcher;
-pub mod wifi;
 
 use core::fmt::Write;
 
@@ -64,41 +60,12 @@ pub struct AppDescriptor {
     pub on_touch: fn(&TouchCtx<'_>),
 }
 
-fn touch_wifi(c: &TouchCtx<'_>) { wifi::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_bluetooth(c: &TouchCtx<'_>) { bluetooth::on_touch(c.x, c.y, c.width, c.height); }
 fn touch_launcher(c: &TouchCtx<'_>) { launcher::on_touch(c.x, c.y, c.width, c.height, c.apps_scroll); }
 fn touch_switcher(c: &TouchCtx<'_>) { switcher::on_touch(c.x, c.y, c.width, c.height, c.recent_apps, c.switcher_scroll); }
 fn touch_app_host(c: &TouchCtx<'_>) { app_host::on_touch(c.x, c.y, c.width, c.height); }
-fn touch_store(c: &TouchCtx<'_>) { store::on_touch(c.x, c.y, c.width, c.height); }
 
-/// Central data-driven registry of the 6 Core OS screens (ordered by `Screen::index()`).
-pub const APP_TABLE: [AppDescriptor; 6] = [
-    AppDescriptor {
-        screen: Screen::Wifi,
-        id: "wifi",
-        title: "Wi-Fi",
-        icon: Icon::Wifi,
-        color: theme::rgb(10, 132, 255),
-        category: AppCategory::Radio,
-        is_scrollable: true,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Apps,
-        draw: wifi::draw,
-        on_touch: touch_wifi,
-    },
-    AppDescriptor {
-        screen: Screen::Bluetooth,
-        id: "bluetooth",
-        title: "Bluetooth",
-        icon: Icon::Bluetooth,
-        color: theme::rgb(0, 122, 255),
-        category: AppCategory::Radio,
-        is_scrollable: true,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Apps,
-        draw: bluetooth::draw,
-        on_touch: touch_bluetooth,
-    },
+/// Central data-driven registry of the 3 OS Shell/Runtime screens (ordered by `Screen::index()`).
+pub const APP_TABLE: [AppDescriptor; 3] = [
     AppDescriptor {
         screen: Screen::Apps,
         id: "apps",
@@ -138,19 +105,6 @@ pub const APP_TABLE: [AppDescriptor; 6] = [
         draw: app_host::draw,
         on_touch: touch_app_host,
     },
-    AppDescriptor {
-        screen: Screen::Store,
-        id: "store",
-        title: "Store",
-        icon: Icon::OsLogo,
-        color: theme::rgb(10, 132, 255),
-        category: AppCategory::Store,
-        is_scrollable: false,
-        show_on_home: false, // Pinned in Dock
-        parent: Screen::Apps,
-        draw: store::draw,
-        on_touch: touch_store,
-    },
 ];
 
 /// Look up descriptor for `screen` from [`APP_TABLE`].
@@ -172,8 +126,6 @@ pub fn find_by_arg(text: &str) -> Option<Screen> {
     }
     match text {
         "home" | "launcher" => Some(Screen::Apps),
-        "bt" | "ble" => Some(Screen::Bluetooth),
-        "pkg" | "appstore" => Some(Screen::Store),
         _ => None,
     }
 }

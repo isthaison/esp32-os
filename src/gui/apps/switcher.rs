@@ -220,40 +220,21 @@ fn draw_app_card(
     // Live contextual preview snippet per app
     let mid_x = body_x + body_w / 2;
     let mid_y = body_y + body_h / 2;
-    match screen {
-        Screen::Wifi => {
-            let mut ip_s = FmtBuf::<20>::new();
-            #[cfg(feature = "drv-wifi-s3")]
-            {
-                if let Some(ip) = crate::drivers::net_s3::ip_addr() {
-                    let _ = write!(ip_s, "{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
-                } else {
-                    let _ = write!(ip_s, "Disconnected");
-                }
-            }
-            #[cfg(not(feature = "drv-wifi-s3"))]
-            {
-                let _ = write!(ip_s, "Wi-Fi");
-            }
-            canvas.text_center(mid_x, mid_y - 4, ip_s.as_str(), 1, theme::BLUE);
-        }
-        _ => {
-            canvas.text_center(
-                mid_x,
-                mid_y - 8,
-                title,
-                if compact { 1 } else { 2 },
-                accent,
-            );
-            canvas.text_center(
-                mid_x,
-                mid_y + if compact { 6 } else { 14 },
-                "Background",
-                1,
-                p.text_faint,
-            );
-        }
-    }
+    let _ = screen;
+    canvas.text_center(
+        mid_x,
+        mid_y - 8,
+        title,
+        if compact { 1 } else { 2 },
+        accent,
+    );
+    canvas.text_center(
+        mid_x,
+        mid_y + if compact { 6 } else { 14 },
+        "Background",
+        1,
+        p.text_faint,
+    );
 
     if !compact {
         canvas.text_center(x + w / 2, y + h - 18, "Tap to open", 1, p.text_faint);

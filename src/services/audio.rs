@@ -1,18 +1,36 @@
-//! Audio capability provider (`beep:<freq>:<ms>`, `beep:vol:<pct>`, `{volume}`).
+//! Audio OS service (`beep:<freq>:<ms>`, `beep:vol:<pct>`, `{volume}`).
 
 use core::fmt::Write;
 
-use super::AppProvider;
-use super::super::canvas::FmtBuf;
+use super::OsService;
 
-pub struct AudioProvider;
+pub struct AudioService;
 
-impl AppProvider for AudioProvider {
-    fn namespace(&self) -> &'static str {
+impl OsService for AudioService {
+    fn name(&self) -> &'static str {
         "beep"
     }
 
-    fn resolve_var(&self, tag: &str, out: &mut FmtBuf<96>) -> bool {
+    fn kind(&self) -> &'static str {
+        "media"
+    }
+
+    fn detail(&self) -> &'static str {
+        "ES8311 audio & tone synth"
+    }
+
+    fn is_available(&self) -> bool {
+        #[cfg(feature = "drv-audio-es8311")]
+        {
+            true
+        }
+        #[cfg(not(feature = "drv-audio-es8311"))]
+        {
+            false
+        }
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         if tag != "volume" {
             return false;
         }
@@ -28,7 +46,7 @@ impl AppProvider for AudioProvider {
         true
     }
 
-    fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+    fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(vol_str) = cmd.strip_prefix("vol:") {
             #[cfg(feature = "drv-audio-es8311")]
             if let Ok(v) = vol_str.parse::<u8>() {

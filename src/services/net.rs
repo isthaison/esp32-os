@@ -1,21 +1,38 @@
-//! Network & radio capability provider (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`, `{ble}`).
+//! Network & Wi-Fi OS service (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`).
 
 use core::fmt::Write;
 
 use crate::kernel::app_vm;
 
-use super::AppProvider;
-use super::super::canvas::FmtBuf;
-use super::super::{Screen, set_screen};
+use super::OsService;
 
-pub struct NetProvider;
+pub struct NetService;
 
-impl AppProvider for NetProvider {
-    fn namespace(&self) -> &'static str {
+impl OsService for NetService {
+    fn name(&self) -> &'static str {
         "net"
     }
 
-    fn resolve_var(&self, tag: &str, out: &mut FmtBuf<96>) -> bool {
+    fn kind(&self) -> &'static str {
+        "wireless"
+    }
+
+    fn detail(&self) -> &'static str {
+        "Wi-Fi STA, scan & IP stack"
+    }
+
+    fn is_available(&self) -> bool {
+        #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
+        {
+            true
+        }
+        #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+        {
+            false
+        }
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "wifi" => {
                 #[cfg(feature = "drv-net-c6")]
@@ -86,23 +103,27 @@ impl AppProvider for NetProvider {
                 let _ = out.write_str("No Wi-Fi driver");
                 true
             }
-            "ble" => {
-                let _ = out.write_str("Ready");
-                true
-            }
             _ => false,
         }
     }
 
-    fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+    fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(rest) = cmd.strip_prefix("connect:") {
             if let Some((ssid_key, pass_key)) = rest.split_once(':') {
                 let mut sb = [0u8; app_vm::MAX_STR_LEN];
                 let mut pb = [0u8; app_vm::MAX_STR_LEN];
                 let sl = app_vm::read_str(ssid_key, &mut sb).unwrap_or(0);
                 let pl = app_vm::read_str(pass_key, &mut pb).unwrap_or(0);
-                let ssid = core::str::from_utf8(&sb[..sl]).unwrap_or("");
-                let pass = core::str::from_utf8(&pb[..pl]).unwrap_or("");
+                let ssid = if sl > 0 {
+                    core::str::from_utf8(&sb[..sl]).unwrap_or("")
+                } else {
+                    ssid_key
+                };
+                let pass = if pl > 0 {
+                    core::str::from_utf8(&pb[..pl]).unwrap_or("")
+                } else {
+                    pass_key
+                };
                 if ssid.is_empty() {
                     return Some("Enter SSID first");
                 }
@@ -160,18 +181,9 @@ impl AppProvider for NetProvider {
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
                 Some("No Wi-Fi driver")
             }
-            "wifi" => {
-                set_screen(Screen::Wifi);
-                None
-            }
-            "ble" => {
-                set_screen(Screen::Bluetooth);
-                None
-            }
-            "store" => {
-                set_screen(Screen::Store);
-                None
-            }
+            "wifi" => super::sys::open_rn_app("wifi"),
+            "ble" => super::sys::open_rn_app("bluetooth"),
+            "store" => super::sys::open_rn_app("store"),
             _ => None,
         }
     }

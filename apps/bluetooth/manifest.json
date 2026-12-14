@@ -1,0 +1,10 @@
+{
+  "id": "bluetooth",
+  "title": "Bluetooth",
+  "version": "1.0.0",
+  "author": "esp32-os",
+  "category": "settings",
+  "color": "0x03DF",
+  "description": "React Native Bluetooth LE scanner & radio manager",
+  "entry": "app.eapp"
+}

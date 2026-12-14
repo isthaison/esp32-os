@@ -1,20 +1,27 @@
-//! Flash filesystem capability provider (`fs:*`, `{fs_files}`, `{fs_free}`, `{apps_count}`).
+//! Flash filesystem OS service (`fs:*`, `{fs_files}`, `{fs_free}`, `{apps_count}`).
 
 use core::fmt::Write;
 
 use crate::kernel::{app_vm, pkg, storage};
 
-use super::AppProvider;
-use super::super::canvas::FmtBuf;
+use super::OsService;
 
-pub struct FsProvider;
+pub struct FsService;
 
-impl AppProvider for FsProvider {
-    fn namespace(&self) -> &'static str {
+impl OsService for FsService {
+    fn name(&self) -> &'static str {
         "fs"
     }
 
-    fn resolve_var(&self, tag: &str, out: &mut FmtBuf<96>) -> bool {
+    fn kind(&self) -> &'static str {
+        "storage"
+    }
+
+    fn detail(&self) -> &'static str {
+        "Flash /home & /apps storage"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "fs_files" => {
                 let (used, total, _) = storage::stats();
@@ -34,7 +41,7 @@ impl AppProvider for FsProvider {
         }
     }
 
-    fn handle_action(&self, cmd: &str) -> Option<&'static str> {
+    fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(rest) = cmd.strip_prefix("save:") {
             if let Some((file, key)) = rest.split_once(':') {
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];

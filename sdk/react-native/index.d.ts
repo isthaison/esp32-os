@@ -64,6 +64,17 @@ export declare const NativeModules: {
     load(filename: string, stateKey: string): void;
     remove(filename: string): void;
   };
+  Ble: {
+    toggle(): void;
+    scan(): void;
+    toggleAdvertise(): void;
+  };
+  Pkg: {
+    sync(): void;
+    install(appIdOrKey: string): void;
+    remove(appIdOrKey: string): void;
+    open(appIdOrKey: string): void;
+  };
   Net: {
     scan(): void;
     connect(ssidKey: string, passKey: string): void;

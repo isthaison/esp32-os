@@ -180,6 +180,26 @@
       "color": "0x0C3F",
       "description": "React Native Wi-Fi scanner & station manager",
       "entry": "wifi/app.eapp"
+    },
+    {
+      "id": "bluetooth",
+      "title": "Bluetooth",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "settings",
+      "color": "0x03DF",
+      "description": "React Native Bluetooth LE scanner & radio manager",
+      "entry": "bluetooth/app.eapp"
+    },
+    {
+      "id": "store",
+      "title": "App Store",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "system",
+      "color": "0x0C3F",
+      "description": "React Native EspPkg App Store & Flash /apps manager",
+      "entry": "store/app.eapp"
     }
   ]
 }

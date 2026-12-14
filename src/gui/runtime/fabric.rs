@@ -3,7 +3,7 @@
 //! Parses `.eapp` component trees (compiled from React-style `App.tsx` or
 //! hand-authored), runs [`super::layout::LayoutTree`] (Mini-Yoga Flexbox),
 //! renders standard ESP32-OS widgets, and dispatches touch events through
-//! [`crate::kernel::app_vm`] + [`super::super::providers`].
+//! [`crate::kernel::app_vm`] + [`crate::services`].
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicI32, Ordering};
@@ -89,7 +89,7 @@ pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
 use super::super::canvas::{Canvas, FmtBuf};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
-use super::super::providers;
+use crate::services;
 use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
 use super::super::theme;
 use super::super::{Screen, mark_dirty, set_screen, show_toast};
@@ -148,7 +148,7 @@ fn state_key_from_token(tok: &str) -> &str {
     }
 }
 
-/// Format `{key}` templates by querying per-app `app_vm` state first, then OS `providers`.
+/// Format `{key}` templates by querying per-app `app_vm` state first, then OS `services`.
 pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
     let mut rest = raw;
     while !rest.is_empty() {
@@ -157,7 +157,7 @@ pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
             let after = &rest[pos + 1..];
             if let Some(end) = after.find('}') {
                 let tag = &after[..end];
-                if !app_vm::resolve_var(tag, out) && !providers::resolve_var(tag, out) {
+                if !app_vm::resolve_var(tag, out) && !services::resolve_var(tag, out) {
                     let _ = write!(out, "{{{}}}", tag);
                 }
                 rest = &after[end + 1..];
@@ -569,7 +569,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
                     if !on_change.is_empty() {
                         let mut cmd = FmtBuf::<48>::new();
                         let _ = write!(cmd, "{}:{}", on_change, val);
-                        let _ = providers::dispatch_action(cmd.as_str());
+                        let _ = services::dispatch(cmd.as_str());
                     }
                     mark_dirty();
                     return (true, true);
@@ -653,7 +653,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 canvas.text(x, y + 2, fmt.as_str(), scale, theme::text());
             }
             NodeKind::View { provider } => {
-                let _ = providers::draw_view(provider, canvas, rect, frame.now_ms);
+                let _ = services::draw_view(provider, canvas, rect, frame.now_ms);
             }
             NodeKind::Button { label, style, .. } => {
                 let pressed = components::is_pressed(frame.press_pos, rect, 4);
@@ -734,7 +734,7 @@ fn run_vm_statement(stmt: &str) {
         VmEffect::GoHome => set_screen(Screen::Apps),
         VmEffect::Toast(msg) => show_toast(msg),
         VmEffect::CallNative(target) => {
-            if let Some(toast) = providers::dispatch_action(target) {
+            if let Some(toast) = services::dispatch(target) {
                 if let Some(msg) = toast {
                     show_toast(msg);
                 }
@@ -809,7 +809,7 @@ pub fn on_touch(x: i32, y: i32, width: i32, height: i32) {
                 if !on_change.is_empty() {
                     let mut cmd = FmtBuf::<48>::new();
                     let _ = write!(cmd, "{}:{}", on_change, val);
-                    if let Some(Some(toast)) = providers::dispatch_action(cmd.as_str()) {
+                    if let Some(Some(toast)) = services::dispatch(cmd.as_str()) {
                         show_toast(toast);
                     }
                 }

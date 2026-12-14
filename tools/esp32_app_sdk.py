@@ -336,6 +336,10 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         "NativeModules.Locale.tzUp()": "locale:tz+",
         "NativeModules.Locale.tzDown()": "locale:tz-",
         "NativeModules.Locale.toggle24h()": "locale:24h",
+        "NativeModules.Ble.toggle()": "ble:toggle",
+        "NativeModules.Ble.scan()": "ble:scan",
+        "NativeModules.Ble.toggleAdvertise()": "ble:adv",
+        "NativeModules.Pkg.sync()": "pkg:sync",
         "NativeModules.Net.scan()": "net:scan",
         "NativeModules.Net.disconnect()": "net:disconnect",
         "NativeModules.Net.openWifi()": "net:wifi",
@@ -356,6 +360,9 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
         inner = _compile_js_stmt(m.group(2), setters)
         if inner:
             return f"if {cond} then {inner}"
+    m = re.match(r'^NativeModules\.Pkg\.(install|remove|open)\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"pkg:{m.group(1)}:{m.group(2)}"
     m = re.match(r'^Native\.([a-zA-Z0-9_]+)\.call\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"{m.group(1)}:{m.group(2)}"

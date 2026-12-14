@@ -6,7 +6,7 @@
 
 use super::sync::Mutex;
 
-pub const MAX_SERVICES: usize = 16;
+pub const MAX_SERVICES: usize = 24;
 
 /// Lifecycle state of a kernel or driver service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

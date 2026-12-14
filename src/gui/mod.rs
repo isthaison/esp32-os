@@ -12,6 +12,7 @@
 //! Screens are switched from the serial shell (`ui <n>`, `ui next`) or by
 //! touching the footer. The launcher can start and stop independent demo tasks.
 
+pub mod anim;
 pub mod apps;
 pub mod canvas;
 pub mod cjk_font;
@@ -111,6 +112,7 @@ struct UiState {
     disp_volume: u8,
     control_shade: bool,
     brightness: u8,
+    anim: anim::AnimState,
 }
 
 impl UiState {
@@ -142,6 +144,7 @@ impl UiState {
             disp_volume: 70,
             control_shade: false,
             brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
+            anim: anim::AnimState::new(),
         }
     }
 }
@@ -153,7 +156,27 @@ pub(self) fn show_toast(msg: &str) {
         let len = bytes.len().min(state.toast_msg.len());
         state.toast_msg[..len].copy_from_slice(&bytes[..len]);
         state.toast_len = len;
-        state.toast_until_ms = now + 1800;
+        state.toast_until_ms = now + 1850;
+        state.anim.toast_start_ms = now;
+        state.dirty = true;
+    });
+}
+
+/// Open or close the Control Center sheet with smooth spring/ease-out animation.
+pub(self) fn set_control_shade(open: bool) {
+    let now = time::millis();
+    STATE.with(|state| {
+        state.control_shade = open;
+        state.anim.set_shade_open(open, now);
+        state.dirty = true;
+    });
+}
+
+/// Trigger a smooth iOS screen or sub-screen navigation transition.
+pub fn trigger_transition(kind: anim::TransitionKind) {
+    let now = time::millis();
+    STATE.with(|state| {
+        state.anim.start_transition(kind, now);
         state.dirty = true;
     });
 }
@@ -491,6 +514,10 @@ struct GestureTracker {
     locked_shade_slider: u8,
     /// Wall-clock timestamp of last active touch sample for 45ms release debounce.
     last_down_ms: u64,
+    /// Whether this gesture is actively scrolling a list/ScrollView (enables release inertia).
+    scrolling: bool,
+    /// Smoothed vertical drag velocity (px per touch sample) for kinetic scroll inertia.
+    scroll_vel_y: i32,
 }
 
 impl GestureTracker {
@@ -506,6 +533,8 @@ impl GestureTracker {
             dragging_slider: false,
             locked_shade_slider: 0,
             last_down_ms: 0,
+            scrolling: false,
+            scroll_vel_y: 0,
         }
     }
 
@@ -522,6 +551,8 @@ impl GestureTracker {
                 self.triggered = false;
                 self.dragging_slider = false;
                 self.locked_shade_slider = 0;
+                self.scrolling = false;
+                self.scroll_vel_y = 0;
                 return false;
             }
             // Wall-clock 45ms release debounce while dragging a slider so capacitive jitter
@@ -537,13 +568,26 @@ impl GestureTracker {
                     self.active = false;
                     self.dragging_slider = false;
                     self.locked_shade_slider = 0;
+                    self.scrolling = false;
+                    self.scroll_vel_y = 0;
                     return true;
                 }
+            } else if self.scrolling && self.scroll_vel_y.abs() >= 2 {
+                // Launch smooth kinetic scroll inertia on finger release
+                let vx = self.start_x;
+                let vy = self.start_y;
+                let vel = self.scroll_vel_y;
+                STATE.with(|s| {
+                    s.anim.set_scroll_momentum(vel, vx, vy);
+                    s.dirty = true;
+                });
             }
             self.active = false;
             self.triggered = false;
             self.dragging_slider = false;
             self.locked_shade_slider = 0;
+            self.scrolling = false;
+            self.scroll_vel_y = 0;
             return false;
         };
         self.last_down_ms = now;
@@ -561,10 +605,14 @@ impl GestureTracker {
         let (x, y) = (raw_x as i32, raw_y as i32);
 
         if !self.active {
+            // Immediately catch any in-flight kinetic scroll on finger touch-down
+            STATE.with(|s| s.anim.stop_scroll_momentum());
             self.active = true;
             self.triggered = false;
             self.dragging_slider = false;
             self.locked_shade_slider = 0;
+            self.scrolling = false;
+            self.scroll_vel_y = 0;
             self.start_x = x;
             self.start_y = y;
             self.last_x = x;
@@ -623,6 +671,8 @@ impl GestureTracker {
             }
             // Strictly isolate modal Control Center: never scroll background app while shade is open!
             if !shade_open && step_dy != 0 {
+                self.scrolling = true;
+                self.scroll_vel_y = (self.scroll_vel_y * 2 + step_dy * 3) / 5;
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
                 return true;
             }
@@ -648,7 +698,7 @@ impl GestureTracker {
                 return apply_shade_slider(2, x, layout);
             }
             if dy <= -40 && dy.abs() > dx.abs() {
-                STATE.with(|s| s.control_shade = false);
+                set_control_shade(false);
                 self.triggered = true;
                 return true;
             }
@@ -669,9 +719,9 @@ impl GestureTracker {
         let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;
 
-        // Priority 0: Swipe down from top Status Bar / Dynamic Island opens iOS Control Center.
+        // Priority 0: Swipe down from top Status Bar opens iOS Control Center with slide animation.
         if top_bar_zone && dy >= 32 && dy.abs() * 3 >= dx.abs() * 2 {
-            STATE.with(|s| s.control_shade = true);
+            set_control_shade(true);
             self.triggered = true;
             return true;
         }
@@ -703,13 +753,15 @@ impl GestureTracker {
             && dy.abs() > dx.abs()
             && try_scroll_list(self.start_x, self.start_y, dy, width as i32, height as i32)
         {
+            self.scrolling = true;
+            self.scroll_vel_y = dy / 2;
             self.triggered = true;
             return true;
         }
 
         // Priority 4: Swipe down on Launcher opens Control Center.
         if dy >= SWIPE_THRESHOLD && dy.abs() > dx.abs() && is_active_app("launcher") {
-            STATE.with(|s| s.control_shade = true);
+            set_control_shade(true);
             self.triggered = true;
             return true;
         }
@@ -801,33 +853,60 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
             crate::kernel::config::set_brightness(b);
         }
 
-        // Smooth time-stepped spring interpolation for Control Center sliders (brightness & volume)
+        // Advance wall-clock UI animations (Control Center slide, screen transitions, toast, scroll inertia, sliders)
         #[cfg(feature = "drv-audio-es8311")]
         let target_vol = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(70);
         #[cfg(not(feature = "drv-audio-es8311"))]
         let target_vol = 70u8;
 
-        let (screen, enabled, should_draw, bright) = STATE.with(|state| {
-            let mut animating = false;
+        let (screen, enabled, should_draw, bright, animating, scroll_job) = STATE.with(|state| {
+            let (mut anim_active, dt_ms, scroll_delta) =
+                state.anim.step(now_ms, state.toast_until_ms);
             if state.disp_brightness != state.brightness {
-                let diff = state.brightness as i16 - state.disp_brightness as i16;
-                let step = if diff.abs() <= 2 { diff } else { diff / 2 };
-                state.disp_brightness = (state.disp_brightness as i16 + step).clamp(10, 100) as u8;
-                animating = true;
+                state.disp_brightness =
+                    anim::approach_u8(state.disp_brightness, state.brightness, dt_ms, 28)
+                        .clamp(10, 100);
+                anim_active = true;
             }
             if state.disp_volume != target_vol {
-                let diff = target_vol as i16 - state.disp_volume as i16;
-                let step = if diff.abs() <= 2 { diff } else { diff / 2 };
-                state.disp_volume = (state.disp_volume as i16 + step).clamp(0, 100) as u8;
-                animating = true;
+                state.disp_volume =
+                    anim::approach_u8(state.disp_volume, target_vol, dt_ms, 28).clamp(0, 100);
+                anim_active = true;
             }
+            let scroll_job = if scroll_delta != 0 && !state.control_shade {
+                Some((
+                    state.anim.scroll_anchor_x,
+                    state.anim.scroll_anchor_y,
+                    scroll_delta,
+                ))
+            } else {
+                None
+            };
             let live_app = state.screen == Screen::AppHost && (tick % 50 == 0);
-            let draw = first_frame || state.dirty || animating || tick == 0 || live_app;
+            let draw = first_frame
+                || state.dirty
+                || anim_active
+                || scroll_job.is_some()
+                || tick == 0
+                || live_app;
             if draw && state.enabled {
                 state.dirty = false;
             }
-            (state.screen, state.enabled, draw, state.disp_brightness)
+            (
+                state.screen,
+                state.enabled,
+                draw,
+                state.disp_brightness,
+                anim_active || scroll_job.is_some(),
+                scroll_job,
+            )
         });
+
+        if let Some((ax, ay, dy)) = scroll_job {
+            if !try_scroll_list(ax, ay, dy, width as i32, height as i32) {
+                STATE.with(|s| s.anim.stop_scroll_momentum());
+            }
+        }
 
         if enabled && should_draw {
             // Draw into the back buffer while the DMA scans the front one.
@@ -866,7 +945,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
         }
 
         tick = (tick + 1) % 50;
-        let still_dirty = STATE.with(|s| s.dirty);
+        let still_dirty = animating || STATE.with(|s| s.dirty);
         time::sleep_ms(if still_dirty { 1 } else { 10 }).await;
     }
 }
@@ -898,6 +977,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         ble_enabled,
         control_shade,
         brightness,
+        shade_anim,
+        toast_anim,
+        trans_offset,
     ) = STATE.with(|state| {
         // Sample twice a second; the sparkline then covers ~24 seconds.
         if state.history_len == 0 || now_ms.saturating_sub(state.last_sample_ms) >= 500 {
@@ -933,6 +1015,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.ble_enabled,
             state.control_shade,
             state.disp_brightness,
+            state.anim.shade_val,
+            state.anim.toast_progress(now_ms, state.toast_until_ms),
+            state.anim.transition_offset(width as i32, height as i32),
         )
     });
 
@@ -971,6 +1056,9 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         ble_enabled,
         control_shade,
         brightness,
+        shade_anim,
+        toast_anim,
+        trans_offset,
     }
 }
 
@@ -1097,7 +1185,7 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
 fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
     let layout = screens::shade_geometry(width, height);
     if !in_rect(x, y, layout.panel) || in_rect(x, y, layout.close) {
-        STATE.with(|s| s.control_shade = false);
+        set_control_shade(false);
         return;
     }
 
@@ -1138,7 +1226,7 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
             show_toast("Audio not ready");
         }
     } else if in_rect(x, y, layout.settings) {
-        STATE.with(|s| s.control_shade = false);
+        set_control_shade(false);
         if let Some(msg) = crate::services::sys::open_rn_app("settings") {
             show_toast(msg);
         }

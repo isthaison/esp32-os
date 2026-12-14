@@ -76,6 +76,7 @@ fn nav_push(name: &str) {
     APP_SCROLL.store(0, Ordering::Relaxed);
     LIST_SCROLL.store(0, Ordering::Relaxed);
     FOCUS.with(|f| f.len = 0);
+    super::super::trigger_transition(super::super::anim::TransitionKind::NavPush);
 }
 
 fn nav_pop() -> bool {
@@ -91,6 +92,7 @@ fn nav_pop() -> bool {
         APP_SCROLL.store(0, Ordering::Relaxed);
         LIST_SCROLL.store(0, Ordering::Relaxed);
         FOCUS.with(|f| f.len = 0);
+        super::super::trigger_transition(super::super::anim::TransitionKind::NavPop);
     }
     popped
 }
@@ -864,6 +866,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     }
 
     let mut header_idx: Option<usize> = None;
+    let (tx, ty) = frame.trans_offset;
 
     for i in 0..tree.layout.count {
         if matches!(tree.kinds[i], NodeKind::Header { .. }) {
@@ -871,7 +874,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             continue;
         }
         let raw_rect = tree.layout.nodes[i].rect;
-        let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
+        let rect = (raw_rect.0 + tx, raw_rect.1 - scroll + ty, raw_rect.2, raw_rect.3);
         let (x, y, w, h) = rect;
         if w <= 0 || h <= 0 || y + h < vp.1 || y > vp.1 + vp.3 {
             continue;
@@ -1063,7 +1066,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
                 let back_lbl = if nav_depth() > 0 { "< Back" } else { "< Home" };
                 canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
-                canvas.text_center(x + w / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+                // Subtle iOS parallax title slide during horizontal navigation transitions
+                canvas.text_center(x + w / 2 + tx / 2, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
             }
         }
     }
@@ -1350,18 +1354,32 @@ fn draw_ios_squircle(
     max_ch: usize,
     pressed: bool,
 ) {
-    let x = cx - size / 2;
-    let r = (size / 4).clamp(12, 18);
-    let base = if pressed { theme::accent() } else { fill };
-    // Soft iOS drop shadow underneath squircle
-    canvas.round_rect_alpha(x, y + 5, size, size, r, theme::rgb(0, 0, 0), 60);
+    // Tactile iOS press-in micro-scale: shrink 4px (2px each side) & dim slightly while held
+    let (draw_size, draw_y) = if pressed { ((size - 4).max(24), y + 2) } else { (size, y) };
+    let x = cx - draw_size / 2;
+    let r = (draw_size / 4).clamp(11, 18);
+    let base = if pressed {
+        Canvas::lerp_color(fill, theme::rgb(0, 0, 0), 42)
+    } else {
+        fill
+    };
+    // Soft iOS drop shadow underneath squircle (tighter when pressed down)
+    canvas.round_rect_alpha(
+        x,
+        draw_y + if pressed { 2 } else { 5 },
+        draw_size,
+        draw_size,
+        r,
+        theme::rgb(0, 0, 0),
+        if pressed { 40 } else { 60 },
+    );
     // Glossy vertical gradient inside squircle (smooth sub-pixel AA, no harsh white top bar)
     let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 48);
     let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 32);
-    canvas.round_rect_gradient(x, y, size, size, r, top_col, bot_col);
-    let iscale = if size >= 50 { 2 } else { 1 };
+    canvas.round_rect_gradient(x, draw_y, draw_size, draw_size, r, top_col, bot_col);
+    let iscale = if draw_size >= 50 { 2 } else { 1 };
     let g = 16 * iscale;
-    icons::draw(canvas, cx - g / 2, y + (size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
+    icons::draw(canvas, cx - g / 2, draw_y + (draw_size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
     if let Some(txt) = label {
         let t = truncate(txt, max_ch);
         // Subtle text shadow for legibility over any wallpaper

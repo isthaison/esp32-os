@@ -12,12 +12,18 @@ pub struct SysService;
 pub fn open_rn_app(app_id: &str) -> Option<&'static str> {
     if pkg::launch(app_id).is_ok() {
         #[cfg(feature = "has-display")]
-        crate::gui::set_screen(crate::gui::Screen::AppHost);
+        {
+            crate::gui::set_screen(crate::gui::Screen::AppHost);
+            crate::gui::trigger_transition(crate::gui::anim::TransitionKind::AppOpen);
+        }
         return None;
     }
     if app_id != "store" && pkg::launch("store").is_ok() {
         #[cfg(feature = "has-display")]
-        crate::gui::set_screen(crate::gui::Screen::AppHost);
+        {
+            crate::gui::set_screen(crate::gui::Screen::AppHost);
+            crate::gui::trigger_transition(crate::gui::anim::TransitionKind::AppOpen);
+        }
     }
     Some("Install app from Store")
 }

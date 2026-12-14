@@ -51,6 +51,12 @@ pub struct Frame {
     pub ble_enabled: bool,
     pub control_shade: bool,
     pub brightness: u8,
+    /// Control Center slide animation progress (`0` = hidden, `256` = open, up to `267` spring settle).
+    pub shade_anim: i32,
+    /// Toast pill drop-in / slide-out progress (`0` = hidden, `256` = resting).
+    pub toast_anim: i32,
+    /// Active screen/navigation transition offset `(dx, dy)` in pixels.
+    pub trans_offset: (i32, i32),
 }
 
 /// Draw the current screen plus the persistent chrome (top bar, footer, toast).
@@ -66,16 +72,18 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
     footer(canvas, frame);
-    if frame.control_shade {
+    if frame.shade_anim > 0 {
         draw_control_shade(canvas, frame);
     }
-    if frame.toast_len > 0 {
+    if frame.toast_len > 0 && frame.toast_anim > 0 {
         if let Ok(msg) = core::str::from_utf8(&frame.toast_msg[..frame.toast_len]) {
             let max_w = (canvas.width() - 16).max(80);
             let tw = (Canvas::text_width(msg, 1) + 24).min(max_w);
             let tx = (canvas.width() - tw) / 2;
-            let ty = top_bar_h(canvas.height()) + 6;
-            canvas.liquid_glass(tx, ty, tw, 28, 14, theme::surface(), 238);
+            let target_y = top_bar_h(canvas.height()) + 6;
+            let ty = super::anim::lerp_i32(-34, target_y, frame.toast_anim);
+            let alpha = ((238 * frame.toast_anim.clamp(0, 256)) >> 8) as u8;
+            canvas.liquid_glass(tx, ty, tw, 28, 14, theme::surface(), alpha.max(60));
             canvas.text_center(canvas.width() / 2, ty + 10, msg, 1, theme::text());
         }
     }
@@ -285,7 +293,13 @@ fn draw_ios_orb(
     active_col: theme::Color,
     pressed: bool,
 ) {
-    let (x, y, w, h) = rect;
+    let (rx, ry, rw, rh) = rect;
+    // Tactile iOS press-in micro-scale (2px inset while finger holds orb)
+    let (x, y, w, h) = if pressed {
+        (rx + 2, ry + 2, (rw - 4).max(16), (rh - 4).max(16))
+    } else {
+        (rx, ry, rw, rh)
+    };
     let r = (w.min(h) / 2).max(10);
     let fill = if pressed {
         theme::accent()
@@ -308,13 +322,34 @@ fn draw_ios_orb(
     }
 }
 
+#[inline]
+fn shift_rect(r: (i32, i32, i32, i32), dy: i32) -> (i32, i32, i32, i32) {
+    (r.0, r.1 + dy, r.2, r.3)
+}
+
 fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
-    // Authentic iOS 18 full-screen frosted dark backdrop scrim
-    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 150);
+    let k = frame.shade_anim;
+    let k_clamped = k.clamp(0, super::anim::ONE);
+    // Smoothly fade the iOS frosted dark backdrop scrim in sync with the sheet slide
+    let scrim_alpha = ((150 * k_clamped) >> 8) as u8;
+    if scrim_alpha > 4 {
+        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), scrim_alpha);
+    }
 
-    let layout = shade_geometry(cw, ch);
+    let base = shade_geometry(cw, ch);
+    let slide_dy = super::anim::lerp_i32(-(base.panel.1 + base.panel.3 + 20), 0, k);
+    let layout = ShadeLayout {
+        panel: shift_rect(base.panel, slide_dy),
+        wifi: shift_rect(base.wifi, slide_dy),
+        ble: shift_rect(base.ble, slide_dy),
+        vol_slider: shift_rect(base.vol_slider, slide_dy),
+        beep: shift_rect(base.beep, slide_dy),
+        bright_slider: shift_rect(base.bright_slider, slide_dy),
+        settings: shift_rect(base.settings, slide_dy),
+        close: shift_rect(base.close, slide_dy),
+    };
     let (px, py, pw, ph) = layout.panel;
     let compact = ch < 240;
     // WWDC 2025 Liquid Glass floating sheet (shadow + translucent tint + specular rim)

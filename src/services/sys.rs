@@ -2,7 +2,7 @@
 
 use core::fmt::Write;
 
-use crate::kernel::{app_vm, executor, heap, pkg, service};
+use crate::kernel::{app_vm, dmesg, executor, heap, pkg, service, storage};
 
 use super::OsService;
 
@@ -74,6 +74,17 @@ impl OsService for SysService {
                 let _ = out.write_str("esp32-os 0.1.0");
                 true
             }
+            "dmesg_used" => {
+                let (used, cap) = dmesg::stats();
+                let _ = write!(out, "{}/{} B", used, cap);
+                true
+            }
+            "dmesg_pct" => {
+                let (used, cap) = dmesg::stats();
+                let pct = if cap == 0 { 0 } else { (used * 100) / cap };
+                let _ = write!(out, "{}%", pct);
+                true
+            }
             _ => false,
         }
     }
@@ -124,6 +135,22 @@ impl OsService for SysService {
             "clear_recent" => {
                 pkg::recent_clear();
                 Some("Cleared recent apps")
+            }
+            "clear_dmesg" => {
+                dmesg::clear();
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+                Some("Cleared kernel log")
+            }
+            "save_dmesg" => {
+                let mut raw = alloc::string::String::new();
+                dmesg::dump(&mut raw);
+                let b = raw.as_bytes();
+                let tail = &b[b.len().saturating_sub(storage::MAX_FILE_SIZE)..];
+                match storage::write("dmesg.log", tail) {
+                    Ok(()) => Some("Saved /home/dmesg.log"),
+                    Err(e) => Some(e),
+                }
             }
             _ => None,
         }

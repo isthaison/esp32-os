@@ -210,6 +210,8 @@ export declare const NativeModules: {
     reapTasks(): void;
     killTask(stateKey: string): void;
     clearRecent(): void;
+    clearDmesg(): void;
+    saveDmesg(): void;
   };
   App: {
     open(appId: string): void;
@@ -451,6 +453,8 @@ declare global {
   const recent_count: string;
   const ram_free: string;
   const os_ver: string;
+  const dmesg_used: string;
+  const dmesg_pct: string;
 
   namespace JSX {
     interface IntrinsicElements {}

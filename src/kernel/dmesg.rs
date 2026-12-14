@@ -121,3 +121,16 @@ pub fn recent_lines(max_lines: usize) -> alloc::vec::Vec<alloc::string::String> 
     }
     lines
 }
+
+/// Clear the kernel message ring buffer.
+pub fn clear() {
+    DMESG.with(|r| {
+        r.head = 0;
+        r.len = 0;
+    });
+}
+
+/// Return `(used_bytes, capacity_bytes)` for the `dmesg` ring buffer.
+pub fn stats() -> (usize, usize) {
+    DMESG.with(|r| (r.len, CAPACITY))
+}

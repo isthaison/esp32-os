@@ -1067,6 +1067,8 @@ def _compile_js_stmt(
         "NativeModules.Sys.spawnCounter()": "sys:spawn",
         "NativeModules.Sys.reapTasks()": "sys:reap",
         "NativeModules.Sys.clearRecent()": "sys:clear_recent",
+        "NativeModules.Sys.clearDmesg()": "sys:clear_dmesg",
+        "NativeModules.Sys.saveDmesg()": "sys:save_dmesg",
     }
     if s in rn_map:
         return rn_map[s]
@@ -3193,6 +3195,8 @@ export default function TestApp() {
           <Pressable variant="secondary" onPress={() => Notifications.markRead()}><Text>NotifRd</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Net.refresh()}><Text>NetRef</Text></Pressable>
           <Pressable variant="secondary" onPress={() => NativeModules.Net.forget()}><Text>NetFgt</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Sys.clearDmesg()}><Text>ClrDmesg</Text></Pressable>
+          <Pressable variant="secondary" onPress={() => NativeModules.Sys.saveDmesg()}><Text>SavDmesg</Text></Pressable>
           <Pressable variant="danger" onPress={() => NativeModules.Sys.clearRecent()}><Text>Clear</Text></Pressable>
         </View>
         <Switch label="Light" state="n" onValueChange={(v) => { if (v) NativeModules.Led.on(); else NativeModules.Led.off(); }} />
@@ -3247,6 +3251,8 @@ const styles = StyleSheet.create({
         "BTN|NotifRd|notify:mark_read|secondary|1",
         "BTN|NetRef|net:refresh|secondary|1",
         "BTN|NetFgt|net:forget|secondary|1",
+        "BTN|ClrDmesg|sys:clear_dmesg|secondary|1",
+        "BTN|SavDmesg|sys:save_dmesg|secondary|1",
         "BTN|Clear|sys:clear_recent|danger|1",
         "TOG|Light|n|ev",
         "if _b0==0 then led:off",

@@ -1,9 +1,9 @@
 //! Installable Application Package Manager (`EspPkg v1`) mounted at `/apps`.
 //!
-//! Stores sandboxed `.app` packages persistently in Flash (at offset +128 KiB
-//! inside the `storage` partition, separate from `/home`) so new apps can be
-//! installed, listed, launched, and removed without recompiling or reflashing
-//! the OS firmware.
+//! Zero app code is bundled inside the OS firmware. Users configure a remote
+//! HTTP repository (`pkg repo <host> <port> [base_path]`), sync its catalog
+//! (`pkg update` -> `index.json`), and download/install `.eapp` packages on
+//! demand into the Flash `storage` partition (`+0x20000`, separate from `/home`).
 
 use alloc::string::String;
 use alloc::vec;
@@ -14,8 +14,11 @@ use super::sync::Mutex;
 use super::time;
 
 pub const MAX_PACKAGES: usize = 16;
+pub const MAX_REMOTE_CATALOG: usize = 16;
 pub const MAX_ID_LEN: usize = 24;
 pub const MAX_TITLE_LEN: usize = 24;
+pub const MAX_DESC_LEN: usize = 48;
+pub const MAX_ENTRY_LEN: usize = 48;
 pub const MAX_CODE_SIZE: usize = 2048;
 const APP_PARTITION_DELTA: u32 = 0x0002_0000;
 const SECTOR_SIZE: u32 = 4096;
@@ -48,7 +51,7 @@ impl PkgEntry {
             id_len: 0,
             title_len: 0,
             _res0: 0,
-            color: 0x07E0,
+            color: 0x05BF,
             code_len: 0,
             checksum: 0,
             id: [0; MAX_ID_LEN],
@@ -65,6 +68,52 @@ impl PkgEntry {
     pub fn title_str(&self) -> &str {
         let len = (self.title_len as usize).min(MAX_TITLE_LEN);
         core::str::from_utf8(&self.title[..len]).unwrap_or("")
+    }
+}
+
+/// One remote app entry parsed dynamically from `<repo>/index.json` (RAM cache only).
+#[derive(Clone, Copy)]
+pub struct RemoteApp {
+    pub id: [u8; MAX_ID_LEN],
+    pub id_len: u8,
+    pub title: [u8; MAX_TITLE_LEN],
+    pub title_len: u8,
+    pub desc: [u8; MAX_DESC_LEN],
+    pub desc_len: u8,
+    pub entry: [u8; MAX_ENTRY_LEN],
+    pub entry_len: u8,
+    pub color: u16,
+}
+
+impl RemoteApp {
+    const fn empty() -> Self {
+        Self {
+            id: [0; MAX_ID_LEN],
+            id_len: 0,
+            title: [0; MAX_TITLE_LEN],
+            title_len: 0,
+            desc: [0; MAX_DESC_LEN],
+            desc_len: 0,
+            entry: [0; MAX_ENTRY_LEN],
+            entry_len: 0,
+            color: 0x05BF,
+        }
+    }
+
+    pub fn id_str(&self) -> &str {
+        core::str::from_utf8(&self.id[..(self.id_len as usize).min(MAX_ID_LEN)]).unwrap_or("")
+    }
+
+    pub fn title_str(&self) -> &str {
+        core::str::from_utf8(&self.title[..(self.title_len as usize).min(MAX_TITLE_LEN)]).unwrap_or("")
+    }
+
+    pub fn desc_str(&self) -> &str {
+        core::str::from_utf8(&self.desc[..(self.desc_len as usize).min(MAX_DESC_LEN)]).unwrap_or("")
+    }
+
+    pub fn entry_str(&self) -> &str {
+        core::str::from_utf8(&self.entry[..(self.entry_len as usize).min(MAX_ENTRY_LEN)]).unwrap_or("")
     }
 }
 
@@ -119,6 +168,43 @@ fn fnv1a(data: &[u8]) -> u32 {
     h
 }
 
+struct RepoConfig {
+    host: [u8; 48],
+    host_len: usize,
+    port: u16,
+    base: [u8; 32],
+    base_len: usize,
+}
+
+impl RepoConfig {
+    const fn default_repo() -> Self {
+        let mut host = [0u8; 48];
+        let h = b"192.168.1.100";
+        let mut i = 0;
+        while i < h.len() {
+            host[i] = h[i];
+            i += 1;
+        }
+        let mut base = [0u8; 32];
+        base[0] = b'/';
+        Self {
+            host,
+            host_len: h.len(),
+            port: 8088,
+            base,
+            base_len: 1,
+        }
+    }
+
+    fn host_str(&self) -> &str {
+        core::str::from_utf8(&self.host[..self.host_len.min(48)]).unwrap_or("")
+    }
+
+    fn base_str(&self) -> &str {
+        core::str::from_utf8(&self.base[..self.base_len.min(32)]).unwrap_or("/")
+    }
+}
+
 struct PkgState {
     mounted: bool,
     sb: PkgSuperblock,
@@ -126,6 +212,10 @@ struct PkgState {
     active_code: [u8; MAX_CODE_SIZE],
     active_code_len: usize,
     vars: [i32; 4],
+    repo: RepoConfig,
+    remote: [Option<RemoteApp>; MAX_REMOTE_CATALOG],
+    remote_count: usize,
+    sync_msg: &'static str,
 }
 
 impl PkgState {
@@ -137,6 +227,10 @@ impl PkgState {
             active_code: [0; MAX_CODE_SIZE],
             active_code_len: 0,
             vars: [0; 4],
+            repo: RepoConfig::default_repo(),
+            remote: [None; MAX_REMOTE_CATALOG],
+            remote_count: 0,
+            sync_msg: "Tap REFRESH or run 'pkg update'",
         }
     }
 }
@@ -192,7 +286,7 @@ pub fn init() {
     PKG.with(|st| ensure_mounted(st));
 }
 
-/// Number of installed packages.
+/// Number of installed packages in Flash `/apps`.
 pub fn count() -> usize {
     PKG.with(|st| {
         ensure_mounted(st);
@@ -200,7 +294,7 @@ pub fn count() -> usize {
     })
 }
 
-/// Check whether an app with `id` is currently installed in `/apps`.
+/// Check whether an app with `id` is currently installed in Flash `/apps`.
 pub fn is_installed(id: &str) -> bool {
     PKG.with(|st| {
         ensure_mounted(st);
@@ -208,7 +302,7 @@ pub fn is_installed(id: &str) -> bool {
     })
 }
 
-/// Snapshot all installed packages.
+/// Snapshot all installed packages from Flash `/apps`.
 pub fn list() -> [Option<PkgEntry>; MAX_PACKAGES] {
     PKG.with(|st| {
         ensure_mounted(st);
@@ -222,7 +316,38 @@ pub fn list() -> [Option<PkgEntry>; MAX_PACKAGES] {
     })
 }
 
-/// Install or update an `.app` package in Flash.
+/// Configure the HTTP App Repository (`pkg repo <host> <port> [base_path]`).
+pub fn set_repo(host: &str, port: u16, base: &str) {
+    PKG.with(|st| {
+        let hlen = host.len().min(48);
+        st.repo.host = [0; 48];
+        st.repo.host[..hlen].copy_from_slice(&host.as_bytes()[..hlen]);
+        st.repo.host_len = hlen;
+        st.repo.port = port;
+        let blen = base.len().min(32);
+        st.repo.base = [0; 32];
+        st.repo.base[..blen].copy_from_slice(&base.as_bytes()[..blen]);
+        st.repo.base_len = blen;
+    });
+}
+
+/// Return current repository `(host, port, base_path)`.
+pub fn repo_info() -> (String, u16, String) {
+    PKG.with(|st| {
+        (
+            String::from(st.repo.host_str()),
+            st.repo.port,
+            String::from(st.repo.base_str()),
+        )
+    })
+}
+
+/// Return the dynamically synced remote catalog and status line.
+pub fn remote_catalog() -> ([Option<RemoteApp>; MAX_REMOTE_CATALOG], usize, &'static str) {
+    PKG.with(|st| (st.remote, st.remote_count, st.sync_msg))
+}
+
+/// Install or update an `.app` package in Flash `/apps`.
 pub fn install(id: &str, title: &str, color: u16, code: &[u8]) -> Result<(), &'static str> {
     if !valid_id(id) {
         return Err("invalid app id (alphanumeric/-/_)");
@@ -275,7 +400,7 @@ pub fn install(id: &str, title: &str, color: u16, code: &[u8]) -> Result<(), &'s
     })
 }
 
-/// Uninstall an `.app` package by id.
+/// Uninstall an `.app` package from Flash `/apps`.
 pub fn remove(id: &str) -> Result<(), &'static str> {
     if !valid_id(id) {
         return Err("invalid app id");
@@ -349,8 +474,10 @@ pub fn launch(id: &str) -> Result<PkgEntry, &'static str> {
     Ok(entry)
 }
 
-/// Snapshot the currently launched app's `(title, code_len, vars)` and copy its code.
-pub fn active_snapshot(out_code: &mut [u8; MAX_CODE_SIZE]) -> Option<([u8; MAX_TITLE_LEN], usize, usize, [i32; 4])> {
+/// Snapshot the currently launched app's `(title, title_len, code_len, vars)`.
+pub fn active_snapshot(
+    out_code: &mut [u8; MAX_CODE_SIZE],
+) -> Option<([u8; MAX_TITLE_LEN], usize, usize, [i32; 4])> {
     PKG.with(|st| {
         let idx = st.active_idx?;
         let e = st.sb.entries[idx];
@@ -398,83 +525,188 @@ pub fn exec_action(action: &str) -> Option<&'static str> {
     }
 }
 
-/// Metadata for a built-in / catalog installable `.eapp` package.
-#[derive(Clone, Copy)]
-pub struct CatalogItem {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub desc: &'static str,
-    pub color: u16,
-    pub code: &'static [u8],
-}
-
-/// Official starter catalog shown in the GUI App Store and `pkg install-demo`.
-pub const CATALOG: [CatalogItem; 4] = [
-    CatalogItem {
-        id: "counter",
-        title: "Counter",
-        desc: "Interactive counter with progress bar",
-        color: 0x05BF,
-        code: b"H|Counter App|EspApp v1 standard package\n\
-                C|Current Value|Count: {var0} / 10\n\
-                P|Progress|0|10\n\
-                B|+1|inc0\n\
-                B|-1|dec0\n\
-                B|RESET|reset0\n\
-                B|HOME|home\n",
-    },
-    CatalogItem {
-        id: "sysmon",
-        title: "SysMon",
-        desc: "Live board, IP, uptime & heap telemetry",
-        color: 0x268B,
-        code: b"H|System Monitor|Live /proc & network status\n\
-                C|Device|{board} | IP: {ip}\n\
-                C|Runtime|Up: {uptime}s | Heap: {heap}\n\
-                B|REFRESH|toast:Refreshed\n\
-                B|HOME|home\n",
-    },
-    CatalogItem {
-        id: "piano",
-        title: "TonePad",
-        desc: "ES8311 audio synthesizer note pad",
-        color: 0xC2DD,
-        code: b"H|Tone Pad|ES8311 audio synthesizer\n\
-                C|Speaker|Tap any note to play tone\n\
-                B|C5 (523Hz)|beep:523:180\n\
-                B|E5 (659Hz)|beep:659:180\n\
-                B|G5 (784Hz)|beep:784:180\n\
-                B|A5 (880Hz)|beep:880:220\n",
-    },
-    CatalogItem {
-        id: "switches",
-        title: "Switches",
-        desc: "Standard UI toggle & state demo",
-        color: 0xFC80,
-        code: b"H|Smart Switches|Standard UI toggle demo\n\
-                C|State|Relay A={var0} | Relay B={var1}\n\
-                T|Relay A|0\n\
-                T|Relay B|1\n\
-                B|TEST BEEP|beep:880:120\n\
-                B|HOME|home\n",
-    },
-];
-
-/// Install an app from [`CATALOG`] by id.
-pub fn install_demo(name: &str) -> Result<&'static str, &'static str> {
-    for item in &CATALOG {
-        if item.id == name {
-            install(item.id, item.title, item.color, item.code)?;
-            return Ok(item.id);
-        }
+fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
+    let mut needle_buf = [0u8; 32];
+    if key.len() + 2 > needle_buf.len() {
+        return None;
     }
-    Err("unknown app (try: counter | sysmon | piano | switches)")
+    needle_buf[0] = b'"';
+    needle_buf[1..1 + key.len()].copy_from_slice(key.as_bytes());
+    needle_buf[1 + key.len()] = b'"';
+    let needle = core::str::from_utf8(&needle_buf[..key.len() + 2]).ok()?;
+    let pos = obj.find(needle)?;
+    let rest = &obj[pos + needle.len()..];
+    let colon = rest.find(':')?;
+    let after = rest[colon + 1..].trim_start();
+    let after_q = after.strip_prefix('"')?;
+    let end_q = after_q.find('"')?;
+    Some(&after_q[..end_q])
 }
 
-/// Download an `.eapp` package over HTTP (using C6 or S3 TCP/IP stack) and install it into `/apps`.
+fn parse_hex_color(s: &str) -> u16 {
+    let clean = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+    u16::from_str_radix(clean, 16).unwrap_or(0x05BF)
+}
+
+fn parse_index_json(body: &[u8]) -> usize {
+    let Ok(text) = core::str::from_utf8(body) else {
+        return 0;
+    };
+    let mut parsed = [None; MAX_REMOTE_CATALOG];
+    let mut count = 0usize;
+    let mut rest = text;
+    while count < MAX_REMOTE_CATALOG {
+        let Some(open) = rest.find('{') else { break };
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else { break };
+        let obj = &after[..close];
+        if let (Some(id), Some(title), Some(entry)) = (
+            json_str_field(obj, "id"),
+            json_str_field(obj, "title"),
+            json_str_field(obj, "entry"),
+        ) {
+            if valid_id(id) {
+                let mut item = RemoteApp::empty();
+                let il = id.len().min(MAX_ID_LEN);
+                item.id[..il].copy_from_slice(&id.as_bytes()[..il]);
+                item.id_len = il as u8;
+                let tl = title.len().min(MAX_TITLE_LEN);
+                item.title[..tl].copy_from_slice(&title.as_bytes()[..tl]);
+                item.title_len = tl as u8;
+                if let Some(desc) = json_str_field(obj, "description") {
+                    let dl = desc.len().min(MAX_DESC_LEN);
+                    item.desc[..dl].copy_from_slice(&desc.as_bytes()[..dl]);
+                    item.desc_len = dl as u8;
+                }
+                let el = entry.len().min(MAX_ENTRY_LEN);
+                item.entry[..el].copy_from_slice(&entry.as_bytes()[..el]);
+                item.entry_len = el as u8;
+                if let Some(col) = json_str_field(obj, "color") {
+                    item.color = parse_hex_color(col);
+                }
+                parsed[count] = Some(item);
+                count += 1;
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    PKG.with(|st| {
+        st.remote = parsed;
+        st.remote_count = count;
+        st.sync_msg = if count > 0 {
+            "Catalog synced from repo"
+        } else {
+            "Repo returned 0 apps"
+        };
+    });
+    count
+}
+
+/// Sync the remote catalog (`index.json`) from the configured HTTP repo (`pkg update`).
+pub fn spawn_update() -> Result<(), &'static str> {
+    let (host, port, base) = repo_info();
+    let mut path = String::from(base.trim_end_matches('/'));
+    path.push_str("/index.json");
+
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+    {
+        let ok = {
+            #[cfg(feature = "drv-net-c6")]
+            {
+                crate::drivers::net_c6::request_http_get(&host, port, &path)
+            }
+            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+            {
+                crate::drivers::net_s3::request_http_get(&host, port, &path)
+            }
+        };
+        if !ok {
+            PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
+            return Err("network offline or HTTP busy");
+        }
+        PKG.with(|st| st.sync_msg = "Syncing index.json...");
+        let _ = crate::kernel::executor::spawn("pkg-update", async move {
+            for _ in 0..300 {
+                time::sleep_ms(50).await;
+                #[cfg(feature = "drv-net-c6")]
+                let status = crate::drivers::net_c6::http_status();
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let status = crate::drivers::net_s3::http_status();
+
+                #[cfg(feature = "drv-net-c6")]
+                let done = status == crate::drivers::net_c6::HttpStatus::Done;
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let done = status == crate::drivers::net_s3::HttpStatus::Done;
+
+                #[cfg(feature = "drv-net-c6")]
+                let err = status == crate::drivers::net_c6::HttpStatus::Error;
+                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                let err = status == crate::drivers::net_s3::HttpStatus::Error;
+
+                if done {
+                    #[cfg(feature = "drv-net-c6")]
+                    let body = crate::drivers::net_c6::take_http_body();
+                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                    let body = crate::drivers::net_s3::take_http_body();
+                    let n = parse_index_json(&body);
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    crate::kprintln!("pkg: synced {} remote apps from repo", n);
+                    return;
+                }
+                if err {
+                    PKG.with(|st| st.sync_msg = "Repo sync failed");
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    crate::kprintln!("pkg: update failed");
+                    return;
+                }
+            }
+            PKG.with(|st| st.sync_msg = "Repo sync timed out");
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+        });
+        Ok(())
+    }
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    {
+        let _ = (host, port, path);
+        Err("networking not enabled on this board")
+    }
+}
+
+/// Download an app by `id` from the synced remote catalog into Flash `/apps`.
+pub fn spawn_install_remote(id: &str) -> Result<(), &'static str> {
+    let found = PKG.with(|st| {
+        st.remote
+            .iter()
+            .flatten()
+            .find(|r| r.id_str() == id)
+            .copied()
+    });
+    let item = found.ok_or("app not in synced catalog (run 'pkg update' first)")?;
+    let (host, port, base) = repo_info();
+    let mut path = String::from(base.trim_end_matches('/'));
+    path.push('/');
+    path.push_str(item.entry_str().trim_start_matches('/'));
+    spawn_fetch_colored(item.id_str(), item.title_str(), item.color, &host, port, &path)
+}
+
+/// Download an `.eapp` package over HTTP and install it into Flash `/apps`.
 pub fn spawn_fetch(
     id: &str,
     title: &str,
+    host: &str,
+    port: u16,
+    path: &str,
+) -> Result<(), &'static str> {
+    spawn_fetch_colored(id, title, 0x05BF, host, port, path)
+}
+
+fn spawn_fetch_colored(
+    id: &str,
+    title: &str,
+    color: u16,
     host: &str,
     port: u16,
     path: &str,
@@ -522,7 +754,7 @@ pub fn spawn_fetch(
                     let body = crate::drivers::net_c6::take_http_body();
                     #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
                     let body = crate::drivers::net_s3::take_http_body();
-                    match install(&id_s, &title_s, 0x05BF, &body) {
+                    match install(&id_s, &title_s, color, &body) {
                         Ok(()) => {
                             #[cfg(feature = "has-display")]
                             crate::gui::mark_dirty();
@@ -551,7 +783,7 @@ pub fn spawn_fetch(
     }
     #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
     {
-        let _ = (title, host, port, path);
+        let _ = (title, color, host, port, path);
         Err("networking not enabled on this board")
     }
 }

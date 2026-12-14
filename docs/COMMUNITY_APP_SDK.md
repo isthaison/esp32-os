@@ -41,18 +41,21 @@ python3 tools/esp32_app_sdk.py validate my_app
 python3 tools/esp32_app_sdk.py push my_app --port /dev/ttyUSB0 --run
 ```
 
-### Cách B: Tải qua Wi-Fi bằng HTTP App Server cục bộ
+### Cách B: Tải qua Wi-Fi bằng HTTP App Server cục bộ (kiểu `apt`)
 ```bash
 # Trên máy tính:
 python3 tools/esp32_app_sdk.py serve --port 8088
 
 # Trên serial shell của ESP32-OS:
-pkg fetch my_app MyApp <IP_MAY_TINH> 8088 /my_app/app.eapp
+pkg repo <IP_MAY_TINH> 8088 /
+pkg update
+pkg search
+pkg install my_app
 pkg run my_app
 ```
 
-### Cách C: Cài đặt / Gỡ bỏ ngay trên màn hình cảm ứng
-Mở icon **Store** trên màn hình chính SpringBoard → chọn **INSTALL** / **OPEN** / **REMOVE**.
+### Cách C: Tải / Mở / Xoá ngay trên màn hình cảm ứng
+Mở icon **Store** trên SpringBoard → bấm **SYNC** để cập nhật danh mục từ repo → tab **DISCOVER** bấm **GET** để tải & cài → tab **INSTALLED** bấm **OPEN** hoặc **REMOVE**.
 
 ---
 

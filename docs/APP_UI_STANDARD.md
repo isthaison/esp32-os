@@ -34,14 +34,17 @@ Mỗi dòng khai báo 1 widget chuẩn (dòng trống hoặc bắt đầu bằng
 - `beep:<freq_hz>:<duration_ms>` — phát âm thanh qua codec ES8311 (nếu board hỗ trợ)
 - `home` — quay về SpringBoard (`Screen::Apps`)
 
-### 1.4. Vòng đời Cài đặt / Tải về / Gỡ bỏ
-- **Trên màn hình (GUI)**: Mở icon **Store** (`Screen::Store`) trên SpringBoard → chạm **INSTALL** / **OPEN** / **REMOVE**.
-- **Qua Serial Shell (`pkg`)**:
-  - `pkg catalog` — xem danh mục app mẫu
-  - `pkg list` / `ls /apps` — liệt kê app đã cài
-  - `pkg install-demo <counter|sysmon|piano|switches>` — cài nhanh app từ danh mục
-  - `pkg install <id> <title> <dòng1;dòng2;...>` — cài app tuỳ biến qua serial
-  - `pkg fetch <id> <title> <host> <port> <path>` — tải file `.eapp` qua HTTP (Wi-Fi C6 hoặc S3) và tự động cài vào Flash `/apps/<id>`
+### 1.4. Vòng đời Cài đặt / Tải về / Gỡ bỏ (0% code app nhúng trong firmware)
+- **Trên màn hình (GUI)**: Mở icon **Store** (`Screen::Store`) trên SpringBoard:
+  - Tab **INSTALLED**: mở (`OPEN`) hoặc gỡ (`REMOVE`) các app đang nằm trong Flash `/apps`.
+  - Nút **SYNC** + Tab **DISCOVER**: tải danh mục `index.json` từ HTTP Repo và bấm **GET** để tải & cài `.eapp` qua Wi-Fi.
+- **Qua Serial Shell (`pkg` kiểu `apt`)**:
+  - `pkg repo <host> <port> [base]` — cấu hình máy chủ kho ứng dụng HTTP
+  - `pkg update` — tải `index.json` từ repo về RAM
+  - `pkg search` — xem các app có sẵn trên repo
+  - `pkg install <id>` — tải và cài app từ repo qua HTTP vào Flash `/apps/<id>`
+  - `pkg fetch <id> <title> <host> <port> <path>` — tải trực tiếp từ URL bất kỳ
+  - `pkg list` / `ls /apps` — liệt kê app đã cài trong Flash
   - `pkg run <id>` — mở chạy app trong `Screen::AppHost`
   - `pkg remove <id>` / `rm /apps/<id>` — gỡ cài đặt khỏi Flash
 

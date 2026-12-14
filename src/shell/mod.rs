@@ -235,7 +235,7 @@ fn cmd_help() {
          \x20 cat <path>        read VFS or /home/<file>\r\n\
          \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
          \x20 rm <path>         delete /home/<name> or uninstall /apps/<id>\r\n\
-         \x20 pkg <subcmd>      manage installable apps: list|install-demo|install|remove|run\r\n\
+         \x20 pkg <subcmd>      apps: repo|update|search|install|fetch|list|run|remove\r\n\
          \x20 dmesg             print kernel boot & driver log (/var/log/dmesg)\r\n\
          \x20 uname [-a]        print kernel, chip, and board identity\r\n\
          \x20 board             board and chip information\r\n\
@@ -491,13 +491,42 @@ fn cmd_pkg(args: &[&str]) {
             }
             console::print_fmt(format_args!("{} installed apps\r\n", count));
         }
-        "catalog" => {
+        "repo" => {
+            if let (Some(host), Some(port_s)) = (args.get(2).copied(), args.get(3).copied()) {
+                let port = port_s.parse::<u16>().unwrap_or(8088);
+                let base = args.get(4).copied().unwrap_or("/");
+                pkg::set_repo(host, port, base);
+                console::print_fmt(format_args!("pkg: repo set to http://{}:{}{}\r\n", host, port, base));
+            } else {
+                let (host, port, base) = pkg::repo_info();
+                console::print_fmt(format_args!("pkg: repo http://{}:{}{}\r\n", host, port, base));
+            }
+        }
+        "update" => match pkg::spawn_update() {
+            Ok(()) => {
+                let (host, port, base) = pkg::repo_info();
+                console::print_fmt(format_args!(
+                    "pkg: syncing http://{}:{}{}index.json...\r\n",
+                    host, port, base
+                ));
+            }
+            Err(e) => console::print_fmt(format_args!("pkg: update error: {}\r\n", e)),
+        },
+        "search" | "catalog" => {
+            let (remote, count, msg) = pkg::remote_catalog();
+            if count == 0 {
+                console::print_fmt(format_args!("pkg: {} (run 'pkg update')\r\n", msg));
+                return;
+            }
             console::print_fmt(format_args!("{:<12} {:<12} {}\r\n", "ID", "TITLE", "DESCRIPTION"));
-            for item in &pkg::CATALOG {
-                let mark = if pkg::is_installed(item.id) { "[installed] " } else { "" };
+            for item in remote.iter().flatten() {
+                let mark = if pkg::is_installed(item.id_str()) { "[installed] " } else { "" };
                 console::print_fmt(format_args!(
                     "{:<12} {:<12} {}{}\r\n",
-                    item.id, item.title, mark, item.desc
+                    item.id_str(),
+                    item.title_str(),
+                    mark,
+                    item.desc_str()
                 ));
             }
         }
@@ -523,27 +552,21 @@ fn cmd_pkg(args: &[&str]) {
                 Err(e) => console::print_fmt(format_args!("pkg: fetch error: {}\r\n", e)),
             }
         }
-        "install-demo" => {
-            let Some(name) = args.get(2).copied() else {
-                console::print_fmt(format_args!("usage: pkg install-demo <counter|sysmon|piano>\r\n"));
-                return;
-            };
-            match pkg::install_demo(name) {
-                Ok(id) => {
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    console::print_fmt(format_args!("pkg: installed '{}'\r\n", id));
-                }
-                Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
-            }
-        }
         "install" => {
-            let (Some(id), Some(title)) = (args.get(2).copied(), args.get(3).copied()) else {
+            let Some(id) = args.get(2).copied() else {
                 console::print_fmt(format_args!(
-                    "usage: pkg install <id> <title> <script_lines_with_;>\r\n"
+                    "usage: pkg install <id>   OR   pkg install <id> <title> <script_lines_with_;>\r\n"
                 ));
                 return;
             };
+            if args.len() == 3 {
+                match pkg::spawn_install_remote(id) {
+                    Ok(()) => console::print_fmt(format_args!("pkg: downloading '{}' from repo...\r\n", id)),
+                    Err(e) => console::print_fmt(format_args!("pkg: error: {}\r\n", e)),
+                }
+                return;
+            }
+            let title = args.get(3).copied().unwrap_or(id);
             let raw = args.get(4..).unwrap_or(&[]).join(" ");
             let script = raw.replace(';', "\n");
             match pkg::install(id, title, 0x05DF, script.as_bytes()) {

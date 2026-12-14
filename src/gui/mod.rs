@@ -132,6 +132,36 @@ impl Screen {
         Screen::ALL[(self.index() + len - 1) % len]
     }
 
+    /// Whether this screen hosts a vertically scrollable list or canvas.
+    pub const fn is_scrollable(self) -> bool {
+        matches!(
+            self,
+            Screen::Apps
+                | Screen::Wifi
+                | Screen::Bluetooth
+                | Screen::Tasks
+                | Screen::About
+                | Screen::Switcher
+                | Screen::TouchTest
+        )
+    }
+
+    /// Parent screen used by the left-edge back-swipe gesture.
+    pub const fn parent_screen(self) -> Screen {
+        match self {
+            Screen::Wifi
+            | Screen::Bluetooth
+            | Screen::TimeSettings
+            | Screen::Control
+            | Screen::Theme
+            | Screen::Language
+            | Screen::Tasks
+            | Screen::About => Screen::Settings,
+            Screen::Apps => Screen::Apps,
+            _ => Screen::Apps,
+        }
+    }
+
     /// Parse a shell argument (`1`..=`8` or a screen name).
     pub fn from_arg(text: &str) -> Option<Screen> {
         match text {
@@ -358,6 +388,12 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         let _ = executor::spawn("touch", touch_task(driver, width, height));
     }
     let _ = executor::spawn("gui", run(display));
+    crate::kernel::service::register(
+        "gui",
+        "ui",
+        crate::kernel::service::ServiceState::Running,
+        "compositor",
+    );
 }
 
 /// Advance to the next screen (`ui next`, touch footer, or swipe left).
@@ -865,18 +901,7 @@ impl GestureTracker {
         // Priority 1b: Left-edge iOS Back Swipe pops hierarchically (Sub-settings -> Settings -> Home).
         if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 {
             let current = STATE.with(|state| state.screen);
-            let parent = match current {
-                Screen::Wifi
-                | Screen::Bluetooth
-                | Screen::TimeSettings
-                | Screen::Control
-                | Screen::Theme
-                | Screen::Language
-                | Screen::Tasks
-                | Screen::About => Screen::Settings,
-                Screen::Apps => Screen::Apps,
-                _ => Screen::Apps,
-            };
+            let parent = current.parent_screen();
             if parent != current {
                 set_screen(parent);
                 self.triggered = true;
@@ -895,12 +920,7 @@ impl GestureTracker {
         }
 
         // Priority 3: Swipe up from lower half on non-scrolling screens returns to SpringBoard Home.
-        let is_scrollable = STATE.with(|s| {
-            matches!(
-                s.screen,
-                Screen::Apps | Screen::Wifi | Screen::Bluetooth | Screen::Tasks | Screen::About | Screen::Switcher | Screen::TouchTest
-            )
-        });
+        let is_scrollable = STATE.with(|s| s.screen.is_scrollable());
         if !is_scrollable && self.start_y >= height as i32 / 2 && dy <= -72 && dy.abs() > dx.abs() * 2 {
             set_screen(Screen::Apps);
             self.triggered = true;
@@ -923,6 +943,7 @@ impl GestureTracker {
 
 async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize) {
     let mut gesture = GestureTracker::new();
+    let mut prev_sample: Option<(u16, u16)> = None;
     loop {
         let sample = match touch.poll() {
             Ok(pt) => {
@@ -947,6 +968,20 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
                 None
             }
         };
+
+        match (prev_sample, sample) {
+            (None, Some((x, y))) => {
+                crate::kernel::input::push(crate::kernel::input::InputEvent::PointerDown { x, y });
+            }
+            (Some(prev), Some((x, y))) if prev != (x, y) => {
+                crate::kernel::input::push(crate::kernel::input::InputEvent::PointerMove { x, y });
+            }
+            (Some(_), None) => {
+                crate::kernel::input::push(crate::kernel::input::InputEvent::PointerUp);
+            }
+            _ => {}
+        }
+        prev_sample = sample;
 
         let acted = gesture.update(sample, width, height);
         let next_press = if gesture.active && (!gesture.triggered || gesture.dragging_slider) {

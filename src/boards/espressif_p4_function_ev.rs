@@ -89,6 +89,12 @@ pub fn bring_up_board(flush_console: fn()) {
         profile,
     ) {
         Ok(display) => {
+            crate::kernel::service::register(
+                "display",
+                "driver",
+                crate::kernel::service::ServiceState::Running,
+                "MIPI-DSI 1024x600",
+            );
             let touch: Option<Box<dyn drivers::TouchDevice>> = match BOARD.touch {
                 Some(profile) => match drivers::touch::Touch::init(profile) {
                     Ok(touch) => {
@@ -97,10 +103,22 @@ pub fn bring_up_board(flush_console: fn()) {
                             profile.sda,
                             profile.scl
                         );
+                        crate::kernel::service::register(
+                            "touch",
+                            "input",
+                            crate::kernel::service::ServiceState::Running,
+                            "GT911 I2C0",
+                        );
                         Some(Box::new(touch))
                     }
                     Err(reason) => {
                         kprintln!("touch: unavailable ({})", reason);
+                        crate::kernel::service::register(
+                            "touch",
+                            "input",
+                            crate::kernel::service::ServiceState::Failed,
+                            reason,
+                        );
                         None
                     }
                 },
@@ -109,10 +127,18 @@ pub fn bring_up_board(flush_console: fn()) {
             gui::start(Box::new(display), touch);
             kprintln!("display: video streaming from PSRAM framebuffers");
         }
-        Err(reason) => kprintln!(
-            "display: unavailable ({}); continuing with the serial console",
-            reason
-        ),
+        Err(reason) => {
+            crate::kernel::service::register(
+                "display",
+                "driver",
+                crate::kernel::service::ServiceState::Failed,
+                reason,
+            );
+            kprintln!(
+                "display: unavailable ({}); continuing with the serial console",
+                reason
+            );
+        }
     }
     flush_console();
 
@@ -122,14 +148,30 @@ pub fn bring_up_board(flush_console: fn()) {
             unsafe { DMA_CH0::steal() },
             audio_cfg,
         ) {
-            Ok(info) => kprintln!(
-                "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
-                info.chip_id[0],
-                info.chip_id[1],
-                info.sample_rate,
-                info.volume
-            ),
-            Err(reason) => kprintln!("audio: unavailable ({})", reason),
+            Ok(info) => {
+                crate::kernel::service::register(
+                    "audio",
+                    "driver",
+                    crate::kernel::service::ServiceState::Running,
+                    "ES8311 I2S0",
+                );
+                kprintln!(
+                    "audio: ES8311 ({:#04x}{:02x}) ready at {} Hz (vol {}%)",
+                    info.chip_id[0],
+                    info.chip_id[1],
+                    info.sample_rate,
+                    info.volume
+                );
+            }
+            Err(reason) => {
+                crate::kernel::service::register(
+                    "audio",
+                    "driver",
+                    crate::kernel::service::ServiceState::Failed,
+                    reason,
+                );
+                kprintln!("audio: unavailable ({})", reason);
+            }
         }
     }
 
@@ -153,6 +195,12 @@ pub fn bring_up_board(flush_console: fn()) {
         flush_console();
         match drivers::c6_link::init(c6_cfg) {
             Ok(card) => {
+                crate::kernel::service::register(
+                    "c6-sdio",
+                    "bus",
+                    crate::kernel::service::ServiceState::Running,
+                    "ESP32-C6 SDIO Slot1",
+                );
                 kprintln!(
                     "c6: SDIO ready (RCA={:#06x} MANFID={:#06x}:{:#06x} {}-bit {} kHz)",
                     card.rca,
@@ -164,19 +212,64 @@ pub fn bring_up_board(flush_console: fn()) {
                 match drivers::wifi::start_sta() {
                     Ok(()) => {
                         kprintln!("wifi: ESP32-C6 station mode started");
+                        crate::kernel::service::register(
+                            "wifi",
+                            "net",
+                            crate::kernel::service::ServiceState::Running,
+                            "C6 STA",
+                        );
                         #[cfg(feature = "drv-net-c6")]
                         if let Err(reason) = drivers::net_c6::init() {
                             kprintln!("net: C6 TCP/IP init failed ({})", reason);
+                        } else {
+                            crate::kernel::service::register(
+                                "net",
+                                "net",
+                                crate::kernel::service::ServiceState::Running,
+                                "C6 TCP/IP",
+                            );
                         }
                     }
-                    Err(reason) => kprintln!("wifi: C6 station start failed ({})", reason),
+                    Err(reason) => {
+                        crate::kernel::service::register(
+                            "wifi",
+                            "net",
+                            crate::kernel::service::ServiceState::Failed,
+                            reason,
+                        );
+                        kprintln!("wifi: C6 station start failed ({})", reason);
+                    }
                 }
                 match drivers::ble::reset() {
-                    Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
-                    Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
+                    Ok(()) => {
+                        crate::kernel::service::register(
+                            "ble",
+                            "net",
+                            crate::kernel::service::ServiceState::Running,
+                            "C6 HCI",
+                        );
+                        kprintln!("ble: ESP32-C6 HCI reset ready");
+                    }
+                    Err(reason) => {
+                        crate::kernel::service::register(
+                            "ble",
+                            "net",
+                            crate::kernel::service::ServiceState::Failed,
+                            reason,
+                        );
+                        kprintln!("ble: HCI unavailable ({})", reason);
+                    }
                 }
             }
-            Err(reason) => kprintln!("c6: SDIO unavailable ({})", reason),
+            Err(reason) => {
+                crate::kernel::service::register(
+                    "c6-sdio",
+                    "bus",
+                    crate::kernel::service::ServiceState::Failed,
+                    reason,
+                );
+                kprintln!("c6: SDIO unavailable ({})", reason);
+            }
         }
     }
     flush_console();

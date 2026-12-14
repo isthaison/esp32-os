@@ -169,6 +169,7 @@ fn execute(line: &str) {
             VERSION
         )),
         "tasks" | "ps" => cmd_tasks(),
+        "services" | "svc" => cmd_services(),
         "board" => cmd_board(),
         "mem" | "heap" | "free" => cmd_mem(),
         "uptime" => cmd_uptime(),
@@ -211,6 +212,7 @@ fn cmd_help() {
          \x20 help              show this help\r\n\
          \x20 version           kernel version\r\n\
          \x20 tasks | ps        list scheduler tasks\r\n\
+         \x20 services | svc    list registered kernel/driver services\r\n\
          \x20 board             board and chip information\r\n\
          \x20 mem | heap        heap usage\r\n\
          \x20 uptime            time since boot\r\n\
@@ -250,6 +252,26 @@ fn cmd_tasks() {
         executor::EXECUTOR.alive(),
         executor::EXECUTOR.spawned()
     ));
+}
+
+fn cmd_services() {
+    let services = crate::kernel::service::list();
+    console::print_fmt(format_args!(
+        "{:<14} {:<10} {:<9} {}\r\n",
+        "UNIT", "KIND", "STATE", "DETAIL"
+    ));
+    let mut count = 0usize;
+    for entry in services.iter().flatten() {
+        count += 1;
+        console::print_fmt(format_args!(
+            "{:<14} {:<10} {:<9} {}\r\n",
+            entry.name,
+            entry.kind,
+            entry.state.as_str(),
+            entry.detail
+        ));
+    }
+    console::print_fmt(format_args!("{} services registered\r\n", count));
 }
 
 fn cmd_board() {

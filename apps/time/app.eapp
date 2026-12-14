@@ -1,4 +1,12 @@
 H|Date & Time|Timezone & Clock Format
+COL|8|1|0
 STAT|Current Clock|{clock}|Zone / Format|{tz} ({24h})
-BROW|TZ -1h=locale:tz-=secondary|TZ +1h=locale:tz+=secondary|12H / 24H=locale:24h=primary
-BROW|Home=home=secondary
+ROW|8|0|36
+BTN|TZ -1h|locale:tz-|secondary|1
+BTN|TZ +1h|locale:tz+|secondary|1
+BTN|12H / 24H|locale:24h|primary|1
+END
+ROW|8|0|36
+BTN|Home|home|secondary|1
+END
+END

@@ -1,5 +1,10 @@
-H|System Monitor|Live /proc & network status
-C|Device|{board} | IP: {ip}
-C|Runtime|Up: {uptime}s | Heap: {heap}
-B|REFRESH|toast:Refreshed
-B|HOME|home
+H|SysMon|Live Hardware & Storage Telemetry
+COL|8|1|0
+STAT|Board|{board}|Uptime|{uptime}s
+STAT|Heap|{heap}|Wi-Fi IP|{wifi}
+STAT|Flash /home|{fs_files}|Free Flash|{fs_free}
+ROW|8|0|36
+BTN|Wi-Fi|net:wifi|primary|1
+BTN|Home|home|secondary|1
+END
+END

@@ -7,7 +7,9 @@
 pub mod audio;
 pub mod camera;
 pub mod display;
+pub mod fs;
 pub mod locale;
+pub mod net;
 pub mod power;
 
 use super::canvas::{Canvas, FmtBuf};
@@ -38,7 +40,9 @@ static PROVIDERS: &[&dyn AppProvider] = &[
     &camera::CameraProvider,
     &audio::AudioProvider,
     &display::DisplayProvider,
+    &fs::FsProvider,
     &locale::LocaleProvider,
+    &net::NetProvider,
     &power::PowerProvider,
 ];
 

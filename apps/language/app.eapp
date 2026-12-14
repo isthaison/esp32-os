@@ -1,4 +1,12 @@
 H|Language|System UI Language
-CARD|Active Language|{lang}
-CHIP|English|locale:en|Tieng Viet|locale:vi|Zhongwen|locale:zh
-BROW|Home=home=secondary
+COL|8|1|0
+CARD|Active Language|{lang}|0
+ROW|8|0|36
+BTN|English|locale:en|primary|1
+BTN|Tieng Viet|locale:vi|secondary|1
+BTN|Zhongwen|locale:zh|secondary|1
+END
+ROW|8|0|36
+BTN|Home|home|secondary|1
+END
+END

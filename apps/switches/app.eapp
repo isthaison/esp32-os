@@ -1,6 +1,15 @@
-H|Smart Switches|Standard UI toggle demo
-C|State|Relay A={var0} | Relay B={var1}
-T|Relay A|0
-T|Relay B|1
-B|TEST BEEP|beep:880:120
-B|HOME|home
+STATE|relayA=0
+STATE|relayB=0
+H|Switches|IoT Relay & State Panel
+COL|8|1|0
+STAT|Relay A|{relayA}|Relay B|{relayB}
+TOG|Living Room Light (Relay A)|relayA
+TOG|Desk Fan (Relay B)|relayB
+ROW|8|0|36
+BTN|All On|ev1|primary|1
+BTN|All Off|ev2|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|set relayA=1;set relayB=1;toast:All relays ON
+ON|ev2|set relayA=0;set relayB=0;toast:All relays OFF

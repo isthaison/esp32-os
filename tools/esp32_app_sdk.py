@@ -35,7 +35,7 @@ VALID_OPCODES = {
     "COL", "ROW", "END", "SPACER", "STATE",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "locale:", "power:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "cam:", "display:", "fs:", "locale:", "net:", "power:")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -113,18 +113,28 @@ def cmd_new(args: argparse.Namespace) -> int:
         "color": args.color,
         "description": args.description or f"{title} app for esp32-os",
     }
-    (app_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    (app_dir / "app.eapp").write_text(
-        f"# {title} (EspApp v1)\n"
-        f"H|{title}|Community EspApp package\n"
-        f"C|Status|Count: {{var0}} | Board: {{board}}\n"
-        f"B|+1|inc0\n"
-        f"B|RESET|reset0\n"
-        f"B|HOME|home\n",
-        encoding="utf-8",
+    tsx_template = (
+        f"export default function {title.replace(' ', '')}App() {{\n"
+        f"  const [count, setCount] = useState(0);\n\n"
+        f"  return (\n"
+        f"    <Screen title=\"{title}\" subtitle=\"Community EspApp\">\n"
+        f"      <Col gap={{8}} flex={{1}}>\n"
+        f"        <Card title=\"Status\" body=\"Count: {{count}} | Board: {{board}}\" />\n"
+        f"        <Row gap={{8}} height={{36}}>\n"
+        f"          <Button title=\"+1\" variant=\"primary\" onPress={{() => setCount(count + 1)}} />\n"
+        f"          <Button title=\"Reset\" variant=\"secondary\" onPress={{() => setCount(0)}} />\n"
+        f"          <Button title=\"Home\" variant=\"secondary\" onPress={{() => Native.home()}} />\n"
+        f"        </Row>\n"
+        f"      </Col>\n"
+        f"    </Screen>\n"
+        f"  );\n"
+        f"}}\n"
     )
-    print(f"Created community app template in {app_dir}")
-    print(f"Next: python3 tools/esp32_app_sdk.py validate {app_id}")
+    (app_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (app_dir / "App.tsx").write_text(tsx_template, encoding="utf-8")
+    (app_dir / "app.eapp").write_text(compile_tsx_to_eapp(tsx_template), encoding="utf-8")
+    print(f"Created React-style community app in {app_dir} (App.tsx + app.eapp)")
+    print(f"Next: python3 tools/esp32_app_sdk.py build {app_id}")
     return 0
 
 
@@ -253,7 +263,15 @@ def _compile_js_stmt(stmt: str, setters: dict[str, str]) -> str:
     m = re.match(r"^Native\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\(\s*\)$", s)
     if m:
         ns, fn = m.group(1), m.group(2)
-        alias = {"ev_up": "ev+", "ev_down": "ev-", "bright_up": "bright+", "bright_down": "bright-", "tz_up": "tz+", "tz_down": "tz-"}
+        alias = {
+            "ev_up": "ev+",
+            "ev_down": "ev-",
+            "bright_up": "bright+",
+            "bright_down": "bright-",
+            "tz_up": "tz+",
+            "tz_down": "tz-",
+            "clock24": "24h",
+        }
         return f"{ns}:{alias.get(fn, fn)}"
     m = re.match(r"^([a-zA-Z0-9_]+)\((.+)\)$", s)
     if m and m.group(1) in setters:

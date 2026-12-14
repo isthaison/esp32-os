@@ -1,4 +1,9 @@
-H|Battery & Power|Power Telemetry & System Control
+H|Battery & Power|Power Telemetry & Reboot
+COL|8|1|0
 STAT|Battery|{battery}|Uptime|{uptime}s
-CARD|Board|{board}
-BROW|Reboot OS=power:reboot=danger|Home=home=secondary
+CARD|Hardware|Board: {board} | Free Flash: {fs_free}|0
+ROW|8|0|36
+BTN|Reboot OS|power:reboot|danger|1
+BTN|Home|home|secondary|1
+END
+END

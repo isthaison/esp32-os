@@ -1,8 +1,13 @@
-# Pomodoro Focus App (EspApp v1)
-H|Pomodoro Focus|Community productivity app
-C|Completed Sessions|Sessions: {var0} / 4 | Uptime: {uptime}s
-P|Daily Goal|0|4
-B|+SESSION|inc0
-B|CHIME|beep:660:200
-B|RESET|reset0
-B|HOME|home
+STATE|sessions=0
+H|Pomodoro|Focus Session Tracker
+COL|8|1|0
+CARD|Focus Progress|Completed sessions: {sessions} / 8|0
+BAR|Daily Target (8)|sessions|8
+ROW|8|0|36
+BTN|+1 Focus|ev1|primary|1
+BTN|Reset|ev2|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|set sessions=sessions+1;beep:880:140;toast:Session complete!
+ON|ev2|set sessions=0

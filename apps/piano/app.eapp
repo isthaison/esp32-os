@@ -1,6 +1,22 @@
-H|Tone Pad|ES8311 audio synthesizer
-C|Speaker|Tap any note to play tone
-B|C5 (523Hz)|beep:523:180
-B|E5 (659Hz)|beep:659:180
-B|G5 (784Hz)|beep:784:180
-B|A5 (880Hz)|beep:880:220
+STATE|notes=0
+H|TonePad|ES8311 Audio Synthesizer
+COL|8|1|0
+CARD|Synth Status|Notes played: {notes}|0
+ROW|8|0|44
+BTN|C5|ev1|primary|1
+BTN|D5|ev2|primary|1
+BTN|E5|ev3|primary|1
+BTN|G5|ev4|primary|1
+END
+ROW|8|0|36
+BTN|A5|ev5|secondary|1
+BTN|C6|ev6|secondary|1
+BTN|Home|home|secondary|1
+END
+END
+ON|ev1|beep:523:160;set notes=notes+1
+ON|ev2|beep:587:160;set notes=notes+1
+ON|ev3|beep:659:160;set notes=notes+1
+ON|ev4|beep:784:160;set notes=notes+1
+ON|ev5|beep:880:180;set notes=notes+1
+ON|ev6|beep:1046:200;set notes=notes+1

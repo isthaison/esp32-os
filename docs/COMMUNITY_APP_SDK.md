@@ -1,67 +1,57 @@
-# ESP32-OS Community App Developer Guide
+# ESP32-OS Community App SDK (`App.tsx` → `.eapp`)
 
-Hướng dẫn nhanh cho cộng đồng xây dựng, kiểm thử và phát hành ứng dụng cho `esp32-os` **không cần biên dịch hay flash lại firmware** (chạy đồng nhất trên cả ESP32-P4 và ESP32-S3).
+Build and publish dynamic apps for ESP32-OS without modifying or reflashing the OS firmware.
 
----
-
-## 1. Cấu trúc kho ứng dụng cộng đồng (`apps/`)
-
-```text
-apps/
-├── index.json            # Danh mục chính thức (schema esp32-os-repo/v1)
-├── counter/
-│   ├── manifest.json     # Metadata (id, title, version, author, category, color)
-│   └── app.eapp          # Mã giao diện & hành động chuẩn EspApp v1
-├── pomodoro/
-│   ├── manifest.json
-│   └── app.eapp
-└── ...
-```
-
----
-
-## 2. Tạo ứng dụng mới trong 1 phút
+## Quick Start
 
 ```bash
-# 1. Tạo khung ứng dụng mới
-python3 tools/esp32_app_sdk.py new my_app "My App" --category utility --author yourname
+# 1. Scaffold a new React-style app under apps/my_app/
+python3 tools/esp32_app_sdk.py new my_app "My App" --category utility
 
-# 2. Chỉnh sửa apps/my_app/app.eapp theo chuẩn docs/APP_UI_STANDARD.md
+# 2. Edit apps/my_app/App.tsx, then compile & validate
+python3 tools/esp32_app_sdk.py build my_app
+python3 tools/esp32_app_sdk.py validate all
 
-# 3. Kiểm tra hợp lệ (id, kích thước <= 2048 B, cú pháp opcode & action)
-python3 tools/esp32_app_sdk.py validate my_app
-```
+# 3. Serve locally over HTTP for Wi-Fi `pkg fetch` / Store SYNC
+python3 tools/esp32_app_sdk.py serve --port 8088
 
----
-
-## 3. Cài đặt & Chạy thử trên Board
-
-### Cách A: Đẩy trực tiếp qua USB-Serial (không cần Wi-Fi)
-```bash
+# 4. Or push directly over USB serial to a connected board
 python3 tools/esp32_app_sdk.py push my_app --port /dev/ttyUSB0 --run
 ```
 
-### Cách B: Tải qua Wi-Fi bằng HTTP App Server cục bộ (kiểu `apt`)
-```bash
-# Trên máy tính:
-python3 tools/esp32_app_sdk.py serve --port 8088
+## Example `App.tsx`
 
-# Trên serial shell của ESP32-OS:
-pkg repo <IP_MAY_TINH> 8088 /
-pkg update
-pkg search
-pkg install my_app
-pkg run my_app
+```tsx
+export default function CameraApp() {
+  const [shots, setShots] = useState(0);
+
+  return (
+    <Screen title="Camera" subtitle="MIPI-CSI Live Viewfinder">
+      <Col gap={8} flex={1}>
+        <NativeView provider="cam" flex={1} />
+        <Card title="Sensor" body="{cam} | Session: {shots}" />
+        <Row gap={8} height={36}>
+          <Button
+            title="Capture"
+            variant="primary"
+            onPress={() => {
+              Native.cam.capture();
+              Native.beep(1200, 40);
+              setShots(shots + 1);
+            }}
+          />
+          <Button title="Filter" variant="secondary" onPress={() => Native.cam.filter()} />
+          <Button title="Home" variant="secondary" onPress={() => Native.home()} />
+        </Row>
+      </Col>
+    </Screen>
+  );
+}
 ```
 
-### Cách C: Tải / Mở / Xoá ngay trên màn hình cảm ứng
-Mở icon **Store** trên SpringBoard → bấm **SYNC** để cập nhật danh mục từ repo → tab **DISCOVER** bấm **GET** để tải & cài → tab **INSTALLED** bấm **OPEN** hoặc **REMOVE**.
+## Submitting a Community App (PR Checklist)
 
----
-
-## 4. Đóng góp ứng dụng vào hệ sinh thái
-1. Chạy `python3 tools/esp32_app_sdk.py validate all` đảm bảo `OK` 100%.
-2. Thêm mục ứng dụng vào `apps/index.json`.
-3. Mở Pull Request kèm mô tả ngắn và ảnh chụp màn hình (nếu có).
-
-Tham khảo đầy đủ đặc tả widget & opcode tại [APP_UI_STANDARD.md](APP_UI_STANDARD.md).
+1. Create `apps/<id>/manifest.json` + `apps/<id>/App.tsx`.
+2. Run `python3 tools/esp32_app_sdk.py build <id>` to generate `apps/<id>/app.eapp`.
+3. Register the app in `apps/index.json`.
+4. Verify `python3 tools/esp32_app_sdk.py validate all` passes (also checked automatically by `.github/workflows/validate-apps.yml`).

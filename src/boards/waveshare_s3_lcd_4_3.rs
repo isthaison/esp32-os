@@ -18,7 +18,8 @@ pub const BOARD: Board = Board {
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
-        pclk_mhz: 16,
+        // 10 MHz PCLK (20 MB/s DMA) prevents Octal PSRAM FIFO underrun/drift on 800x480 without bounce buffer.
+        pclk_mhz: 10,
         vsync: 3,
         hsync: 46,
         de: 5,

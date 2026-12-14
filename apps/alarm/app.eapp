@@ -1,10 +1,12 @@
 STATE|tick=0
+STATE|msg=""
 ICON|bell
-H|Voice Alarm|{clock}
+SCR|main|Voice Alarm|
 COL|8|1|0
-COL|4|0|92|0|14|card|18
-TEXT|Speaking Alarm ({alarm_state}) - {alarm_countdown}|1|muted|center
+COL|4|0|106|0|12|card|18
+TEXT|Alarm ({alarm_state}) - {alarm_countdown}|1|muted|center
 TEXT|{alarm_time}|2|accent|center|1
+TEXT|{alarm_voice_src}  |  Now {clock}|1|faint|center
 END
 ROW|6|0|40
 BTN|05:00|locale:alarm_set:5:0|secondary|1
@@ -20,6 +22,13 @@ BTN|+5m|locale:alarm_m+|secondary|1
 BTN|-1m|locale:alarm_m1-|secondary|1
 BTN|+1m|locale:alarm_m1+|secondary|1
 END
+BAR|Speaker Volume ({volume})|volume|100
+ROW|6|0|40
+BTN|Vol -|beep:vol-|secondary|1
+BTN|Vol +|beep:vol+|secondary|1
+BTN|Mute|beep:mute|secondary|1
+BTN|Voice Studio|nav:voice|secondary|1
+END
 ROW|6|0|40
 BTN|Arm / Off|locale:alarm_toggle|primary|1
 BTN|Speak|beep:alarm_voice|secondary|1
@@ -27,4 +36,26 @@ BTN|Snooze 5m|locale:alarm_snooze|secondary|1
 BTN|Ring Test|locale:alarm_test|danger|1
 END
 END
+ENDSCR
+SCR|voice|Voice Studio|
+COL|8|1|0
+COL|4|0|84|0|12|card|16
+TEXT|Active Voice Source|1|muted
+TEXT|{alarm_voice_src}|1|accent
+TEXT|Priority: /sd/alarm.wav > /home/alarm.txt > Offline TTS|1|faint
+END
+INP|Custom Wake-up Phrase|msg|Chao buoi sang! Thuc day thoi!
+ROW|6|0|40
+BTN|5h Sang|beep:say:Chao buoi sang! Da 5 gio sang roi, thuc day thoi!|secondary|1
+BTN|Tap The Duc|beep:say:Day tap the duc buoi sang nao! Co len!|secondary|1
+BTN|Uong Nuoc|beep:say:Nho uong mot coc nuoc am buoi sang nhe!|secondary|1
+BTN|Good Morning|beep:say:Good morning! Time to wake up and shine!|secondary|1
+END
+ROW|6|0|40
+BTN|Speak Now|beep:say_state:msg|primary|1
+BTN|Save Alarm|fs:save:alarm.txt:msg|secondary|1
+BTN|Reset|fs:rm:alarm.txt|danger|1
+END
+END
+ENDSCR
 TIMER|1000|set tick=tick+1

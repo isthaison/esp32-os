@@ -106,6 +106,9 @@ export declare const NativeModules: {
   Audio: {
     beep(freqHz: number, durationMs: number): void;
     speak(text: string): void;
+    speakState(stateKey: string): void;
+    playWav(file: string): void;
+    playWavState(stateKey: string): void;
     playAlarmVoice(): void;
     volumeUp(): void;
     volumeDown(): void;
@@ -367,6 +370,7 @@ declare global {
   const alarm_state: string;
   const alarm_countdown: string;
   const alarm_ringing: string;
+  const alarm_voice_src: string;
   const tz: string;
   const h24: string;
   const wifi: string;

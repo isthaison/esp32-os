@@ -1770,8 +1770,31 @@ fn cmd_alarm(args: &[&str]) {
             locale::trigger_alarm_now();
             console::print_fmt(format_args!("alarm: ringing test triggered\r\n"));
         }
+        "msg" => {
+            if args.get(2).copied() == Some("clear") {
+                match crate::kernel::storage::remove("alarm.txt") {
+                    Ok(()) => console::print_fmt(format_args!("alarm: custom voice cleared (using default TTS)\r\n")),
+                    Err(e) => console::print_fmt(format_args!("alarm: {}\r\n", e)),
+                }
+            } else if args.len() >= 3 {
+                let text = args[2..].join(" ");
+                match crate::kernel::storage::write("alarm.txt", text.as_bytes()) {
+                    Ok(()) => console::print_fmt(format_args!("alarm: saved custom voice '{}'\r\n", text)),
+                    Err(e) => console::print_fmt(format_args!("alarm: {}\r\n", e)),
+                }
+            } else {
+                let mut buf = [0u8; 128];
+                match crate::kernel::storage::read("alarm.txt", &mut buf) {
+                    Ok(n) => {
+                        let s = core::str::from_utf8(&buf[..n]).unwrap_or("");
+                        console::print_fmt(format_args!("alarm msg: {}\r\n", s));
+                    }
+                    Err(_) => console::print_fmt(format_args!("alarm msg: (default dynamic TTS)\r\n")),
+                }
+            }
+        }
         _ => console::print_fmt(format_args!(
-            "usage: alarm status | set <h> <m> | on | off | snooze [m] | dismiss | test\r\n"
+            "usage: alarm status | set <h> <m> | on | off | snooze [m] | dismiss | test | msg [<text>|clear]\r\n"
         )),
     }
 }

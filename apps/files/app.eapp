@@ -60,9 +60,9 @@ COL|8|1|0
 L|sd_files|fname|1
 ROW|8|0|40
 BTN|Read|ev2|primary|1
-BTN|Copy Flash|fs:sd_import:fname|secondary|1
-BTN|Install .eapp|fs:sd_install:fname|secondary|1
-BTN|Refresh|fs:mount_sd|secondary|1
+BTN|Play WAV|beep:wav_state:fname|secondary|1
+BTN|Copy|fs:sd_import:fname|secondary|1
+BTN|Install|fs:sd_install:fname|secondary|1
 END
 END
 ENDSCR
@@ -74,8 +74,8 @@ TEXT|{content}|1|||1
 END
 ROW|8|0|40
 BTN|Copy to Flash|fs:sd_import:fname|primary|1
+BTN|Play WAV|beep:wav_state:fname|secondary|1
 BTN|Reload SD|fs:sd_load:fname:content|secondary|1
-BTN|Back|nav:back|secondary|1
 END
 END
 ENDSCR

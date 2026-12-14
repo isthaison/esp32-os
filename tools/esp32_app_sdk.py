@@ -894,6 +894,15 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Audio\.speak\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"beep:say:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Audio\.speakState\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+    if m:
+        return f"beep:say_state:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Audio\.playWav\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    if m:
+        return f"beep:wav:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Audio\.playWavState\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+    if m:
+        return f"beep:wav_state:{m.group(1)}"
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
@@ -3752,7 +3761,30 @@ export default function FlowPipeApp() {
         print("VALIDATOR TEST FAILED:", vfailed, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks)
+    # Verify audio TTS/WAV state-bound actions compile cleanly
+    audio_voice_out = compile_tsx_to_eapp(
+        'import { useState, SafeAreaView, TouchableOpacity, Text, NativeModules } from "@esp32-os/react-native";\n'
+        'export default function V() {\n'
+        '  const [msg, setMsg] = useState("");\n'
+        '  return (<SafeAreaView title="V">'
+        '<TouchableOpacity onPress={() => NativeModules.Audio.speakState("msg")}><Text>Say</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Audio.playWav("alarm.wav")}><Text>Wav</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Audio.playWavState("msg")}><Text>WavSt</Text></TouchableOpacity>'
+        '</SafeAreaView>);\n'
+        '}\n'
+    )
+    audio_voice_expected = [
+        "BTN|Say|beep:say_state:msg|primary|1",
+        "BTN|Wav|beep:wav:alarm.wav|primary|1",
+        "BTN|WavSt|beep:wav_state:msg|primary|1",
+    ]
+    avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
+    if avfailed:
+        print("AUDIO VOICE TEST FAILED. Missing:", avfailed, file=sys.stderr)
+        print("Output:\n" + audio_voice_out, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

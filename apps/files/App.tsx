@@ -97,14 +97,14 @@ export default function FilesApp() {
             <TouchableOpacity variant="primary" onPress={handleOpenSd}>
               <Text>Read</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.playWavState("fname")}>
+              <Text>Play WAV</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.importSd("fname")}>
-              <Text>Copy Flash</Text>
+              <Text>Copy</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.installSd("fname")}>
-              <Text>Install .eapp</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.mountSd()}>
-              <Text>Refresh</Text>
+              <Text>Install</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -120,11 +120,11 @@ export default function FilesApp() {
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.importSd("fname")}>
               <Text>Copy to Flash</Text>
             </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.playWavState("fname")}>
+              <Text>Play WAV</Text>
+            </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Fs.loadSd("fname", "content")}>
               <Text>Reload SD</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
-              <Text>Back</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

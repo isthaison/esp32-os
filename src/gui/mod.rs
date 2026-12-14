@@ -1597,13 +1597,15 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         let _ = crate::services::dispatch("ble:toggle");
         crate::kernel::config::set_ble(on, false);
         show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
-    } else if in_rect(x, y, layout.beep) {
-        #[cfg(feature = "drv-audio-es8311")]
-        if crate::drivers::audio::play_tone(880, 220).is_ok() {
-            show_toast("Played 880 Hz beep");
-        } else {
-            show_toast("Audio not ready");
+    } else if in_rect(x, y, layout.dnd) {
+        let on = crate::services::notify::toggle_dnd();
+        show_toast(if on { "Do Not Disturb ON" } else { "Do Not Disturb OFF" });
+    } else if in_rect(x, y, layout.theme_btn) {
+        if let Some(Some(msg)) = crate::services::dispatch("display:theme") {
+            show_toast(msg);
         }
+    } else if in_rect(x, y, layout.lock_btn) {
+        set_locked(true);
     } else if in_rect(x, y, layout.settings) {
         set_control_shade(false);
         if let Some(msg) = crate::services::sys::open_rn_app("settings") {

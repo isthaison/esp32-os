@@ -281,8 +281,10 @@ pub struct ShadeLayout {
     pub wifi: (i32, i32, i32, i32),
     pub ble: (i32, i32, i32, i32),
     pub vol_slider: (i32, i32, i32, i32),
-    pub beep: (i32, i32, i32, i32),
+    pub dnd: (i32, i32, i32, i32),
     pub bright_slider: (i32, i32, i32, i32),
+    pub theme_btn: (i32, i32, i32, i32),
+    pub lock_btn: (i32, i32, i32, i32),
     pub settings: (i32, i32, i32, i32),
     pub close: (i32, i32, i32, i32),
 }
@@ -293,15 +295,17 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
         let px = (width - pw) / 2;
         let py = 6;
         let ph = (height - 12).clamp(130, 160);
-        let half_w = (pw - 24) / 2;
+        let q_w = (pw - 32) / 4;
         let button_w = (pw - 32) / 3;
         return ShadeLayout {
             panel: (px, py, pw, ph),
-            wifi: (px + 8, py + 28, half_w, 24),
-            ble: (px + 16 + half_w, py + 28, half_w, 24),
+            wifi: (px + 8, py + 28, q_w, 24),
+            ble: (px + 13 + q_w, py + 28, q_w, 24),
+            dnd: (px + 18 + 2 * q_w, py + 28, q_w, 24),
+            theme_btn: (px + 23 + 3 * q_w, py + 28, q_w, 24),
             vol_slider: (px + 8, py + 58, pw - 16, 18),
-            beep: (px + 8, py + 106, button_w, 24),
             bright_slider: (px + 8, py + 82, pw - 16, 18),
+            lock_btn: (px + 8, py + 106, button_w, 24),
             settings: (px + 16 + button_w, py + 106, button_w, 24),
             close: (px + 24 + 2 * button_w, py + 106, button_w, 24),
         };
@@ -316,16 +320,19 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
     let oy = py + 48;
     let s1_y = oy + orb + 30;
     let s2_y = s1_y + 66;
-    let close_w = 132;
+    let foot_y = py + ph - 44;
+    let btn_w = (pw - 32 - 16) / 3;
     ShadeLayout {
         panel: (px, py, pw, ph),
         wifi: (px + 16, oy, orb, orb),
         ble: (px + 16 + orb + gap, oy, orb, orb),
-        beep: (px + 16 + 2 * (orb + gap), oy, orb, orb),
-        settings: (px + 16 + 3 * (orb + gap), oy, orb, orb),
+        dnd: (px + 16 + 2 * (orb + gap), oy, orb, orb),
+        theme_btn: (px + 16 + 3 * (orb + gap), oy, orb, orb),
         vol_slider: (px + 16, s1_y, pw - 32, 48),
         bright_slider: (px + 16, s2_y, pw - 32, 48),
-        close: (px + (pw - close_w) / 2, py + ph - 44, close_w, 32),
+        lock_btn: (px + 16, foot_y, btn_w, 32),
+        settings: (px + 16 + btn_w + 8, foot_y, btn_w, 32),
+        close: (px + 16 + 2 * (btn_w + 8), foot_y, btn_w, 32),
     }
 }
 
@@ -390,8 +397,10 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         wifi: shift_rect(base.wifi, slide_dy),
         ble: shift_rect(base.ble, slide_dy),
         vol_slider: shift_rect(base.vol_slider, slide_dy),
-        beep: shift_rect(base.beep, slide_dy),
+        dnd: shift_rect(base.dnd, slide_dy),
         bright_slider: shift_rect(base.bright_slider, slide_dy),
+        theme_btn: shift_rect(base.theme_btn, slide_dy),
+        lock_btn: shift_rect(base.lock_btn, slide_dy),
         settings: shift_rect(base.settings, slide_dy),
         close: shift_rect(base.close, slide_dy),
     };
@@ -425,23 +434,25 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         theme::BLUE,
         components::is_pressed(frame.press_pos, layout.ble, 4),
     );
+    let dnd_on = crate::services::notify::is_dnd();
+    let is_light = matches!(theme::mode(), theme::ThemeMode::Light);
     draw_ios_orb(
         canvas,
-        layout.beep,
-        Icon::Volume,
-        "Beep",
-        false,
-        theme::AMBER,
-        components::is_pressed(frame.press_pos, layout.beep, 4),
+        layout.dnd,
+        Icon::Bell,
+        if dnd_on { "DND On" } else { "Focus" },
+        dnd_on,
+        theme::rgb(138, 92, 246),
+        components::is_pressed(frame.press_pos, layout.dnd, 4),
     );
     draw_ios_orb(
         canvas,
-        layout.settings,
-        Icon::Control,
-        "Settings",
-        false,
-        theme::GREEN,
-        components::is_pressed(frame.press_pos, layout.settings, 4),
+        layout.theme_btn,
+        Icon::Brightness,
+        if is_light { "Light" } else { "Dark" },
+        is_light,
+        theme::AMBER,
+        components::is_pressed(frame.press_pos, layout.theme_btn, 4),
     );
 
     // Authentic iOS 18 chunky 48px pill sliders with inline icons & percentage readout
@@ -499,6 +510,20 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         theme::text(),
     );
 
+    components::button(
+        canvas,
+        layout.lock_btn,
+        "Lock",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.lock_btn, 3),
+    );
+    components::button(
+        canvas,
+        layout.settings,
+        "Settings",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.settings, 3),
+    );
     components::button(
         canvas,
         layout.close,

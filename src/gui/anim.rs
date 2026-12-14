@@ -93,6 +93,8 @@ pub struct AnimState {
     pub lock_val: i32,
     // Wrong-PIN horizontal shake animation
     pub pin_shake_start_ms: u64,
+    // Interactive left-edge back-swipe horizontal drag offset (pixels)
+    pub edge_drag_dx: i32,
     // Screen / navigation transition
     pub trans_kind: TransitionKind,
     pub trans_start_ms: u64,
@@ -126,6 +128,7 @@ impl AnimState {
             lock_dur_ms: 240,
             lock_val: 0,
             pin_shake_start_ms: 0,
+            edge_drag_dx: 0,
             trans_kind: TransitionKind::None,
             trans_start_ms: 0,
             trans_dur_ms: 200,
@@ -135,6 +138,22 @@ impl AnimState {
             scroll_anchor_x: 0,
             scroll_anchor_y: 0,
         }
+    }
+
+    /// Directly scrub Control Center sheet progress (`0..=264`) during 1:1 finger drag.
+    pub fn scrub_shade(&mut self, val: i32) {
+        let v = val.clamp(0, 264);
+        self.shade_val = v;
+        self.shade_from = v;
+        self.shade_to = v;
+    }
+
+    /// Directly scrub Notification Center sheet progress (`0..=264`) during 1:1 finger drag.
+    pub fn scrub_notif(&mut self, val: i32) {
+        let v = val.clamp(0, 264);
+        self.notif_val = v;
+        self.notif_from = v;
+        self.notif_to = v;
     }
 
     /// Start opening or closing the Control Center sheet smoothly from its current position.
@@ -346,8 +365,11 @@ impl AnimState {
         (active, dt_ms, scroll_delta)
     }
 
-    /// Current `(offset_x, offset_y)` in pixels for the active screen transition.
+    /// Current `(offset_x, offset_y)` in pixels for the active screen transition or interactive edge-back drag.
     pub fn transition_offset(&self, width: i32, height: i32) -> (i32, i32) {
+        if self.edge_drag_dx > 0 {
+            return (self.edge_drag_dx, 0);
+        }
         if self.trans_kind == TransitionKind::None || self.trans_val >= ONE {
             return (0, 0);
         }

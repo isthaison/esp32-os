@@ -134,6 +134,26 @@ pub fn clear_all() {
     crate::gui::mark_dirty();
 }
 
+/// Remove a single notification by index (e.g. swipe-left to dismiss in Notification Center).
+pub fn remove_at(idx: usize) -> bool {
+    let removed = STORE.with(|st| {
+        if idx >= st.count {
+            return false;
+        }
+        for i in idx..st.count - 1 {
+            st.items[i] = st.items[i + 1];
+        }
+        st.items[st.count - 1] = Notification::empty();
+        st.count -= 1;
+        true
+    });
+    #[cfg(feature = "has-display")]
+    if removed {
+        crate::gui::mark_dirty();
+    }
+    removed
+}
+
 pub fn mark_all_read() {
     STORE.with(|st| {
         for it in &mut st.items[..st.count] {

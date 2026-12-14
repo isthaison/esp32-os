@@ -571,6 +571,14 @@ struct GestureTracker {
     scrolling: bool,
     /// Smoothed vertical drag velocity (px per touch sample) for kinetic scroll inertia.
     scroll_vel_y: i32,
+    /// Smoothed horizontal drag velocity (px per touch sample) for flick gestures.
+    vel_x: i32,
+    /// Interactive 1:1 finger-tracking sheet drag (`0=none, 1=Control Center, 2=Notification Center`).
+    dragging_sheet: u8,
+    /// Whether the sheet being dragged started open (`true`) or was pulled down from top bar (`false`).
+    sheet_was_open: bool,
+    /// Interactive left-edge back-swipe peek active.
+    edge_back_drag: bool,
 }
 
 impl GestureTracker {
@@ -588,7 +596,24 @@ impl GestureTracker {
             last_down_ms: 0,
             scrolling: false,
             scroll_vel_y: 0,
+            vel_x: 0,
+            dragging_sheet: 0,
+            sheet_was_open: false,
+            edge_back_drag: false,
         }
+    }
+
+    fn reset_state(&mut self) {
+        self.active = false;
+        self.triggered = false;
+        self.dragging_slider = false;
+        self.locked_shade_slider = 0;
+        self.scrolling = false;
+        self.scroll_vel_y = 0;
+        self.vel_x = 0;
+        self.dragging_sheet = 0;
+        self.sheet_was_open = false;
+        self.edge_back_drag = false;
     }
 
     /// Feed a continuous touch sample (`Some((x, y))` while down, `None` on release).
@@ -601,11 +626,7 @@ impl GestureTracker {
 
         let Some((raw_x, raw_y)) = sample else {
             if !self.active {
-                self.triggered = false;
-                self.dragging_slider = false;
-                self.locked_shade_slider = 0;
-                self.scrolling = false;
-                self.scroll_vel_y = 0;
+                self.reset_state();
                 return false;
             }
             // Wall-clock 45ms release debounce while dragging a slider so capacitive jitter
@@ -618,13 +639,41 @@ impl GestureTracker {
                 let dy = self.last_y - self.start_y;
                 if dx.abs() < tap_max_drift && dy.abs() < tap_max_drift {
                     handle_tap(self.start_x, self.start_y, width, height);
-                    self.active = false;
-                    self.dragging_slider = false;
-                    self.locked_shade_slider = 0;
-                    self.scrolling = false;
-                    self.scroll_vel_y = 0;
+                    self.reset_state();
                     return true;
                 }
+            } else if self.dragging_sheet != 0 {
+                // Commit or spring-back the sheet smoothly from its exact finger-scrubbed position
+                let which = self.dragging_sheet;
+                let was_open = self.sheet_was_open;
+                let vy = self.scroll_vel_y;
+                let val = STATE.with(|s| if which == 1 { s.anim.shade_val } else { s.anim.notif_val });
+                let should_open = if was_open {
+                    val > 195 && vy > -6
+                } else {
+                    val >= 58 || vy >= 6
+                };
+                if which == 1 {
+                    set_control_shade(should_open);
+                } else {
+                    set_notif_shade(should_open);
+                }
+                self.reset_state();
+                return true;
+            } else if self.edge_back_drag {
+                let dx = self.last_x - self.start_x;
+                let vx = self.vel_x;
+                STATE.with(|s| {
+                    s.anim.edge_drag_dx = 0;
+                    s.dirty = true;
+                });
+                if dx >= 56 || vx >= 6 {
+                    if !runtime::fabric::nav_pop_if_any() {
+                        open_home();
+                    }
+                }
+                self.reset_state();
+                return true;
             } else if self.scrolling && self.scroll_vel_y.abs() >= 2 {
                 // Launch smooth kinetic scroll inertia on finger release
                 let vx = self.start_x;
@@ -635,12 +684,7 @@ impl GestureTracker {
                     s.dirty = true;
                 });
             }
-            self.active = false;
-            self.triggered = false;
-            self.dragging_slider = false;
-            self.locked_shade_slider = 0;
-            self.scrolling = false;
-            self.scroll_vel_y = 0;
+            self.reset_state();
             return false;
         };
         self.last_down_ms = now;
@@ -704,7 +748,9 @@ impl GestureTracker {
             return false;
         }
 
+        let step_dx = x - self.last_x;
         let step_dy = y - self.last_y;
+        self.vel_x = (self.vel_x * 2 + step_dx * 3) / 5;
         // Adaptive EMA low-pass filter on X: eliminates +/-2..4px capacitive jitter while staying snappy on fast swipes
         let delta_x = (x - self.smooth_x).abs();
         self.smooth_x = if delta_x > 24 {
@@ -721,7 +767,41 @@ impl GestureTracker {
             return false;
         }
 
+        let dx = x - self.start_x;
+        let dy = y - self.start_y;
+
         if self.triggered {
+            if self.dragging_sheet != 0 {
+                self.scroll_vel_y = (self.scroll_vel_y * 2 + step_dy * 3) / 5;
+                let sh = if self.dragging_sheet == 1 {
+                    screens::shade_geometry(width as i32, height as i32).panel.3.max(120)
+                } else {
+                    screens::notif_geometry(width as i32, height as i32).panel.3.max(120)
+                };
+                let val = if self.sheet_was_open {
+                    if dy > 0 { 256 + (dy / 6).min(8) } else { 256 + (dy * 256) / sh }
+                } else {
+                    (dy * 256) / sh
+                };
+                let which = self.dragging_sheet;
+                STATE.with(|s| {
+                    if which == 1 {
+                        s.anim.scrub_shade(val);
+                    } else {
+                        s.anim.scrub_notif(val);
+                    }
+                    s.dirty = true;
+                });
+                return true;
+            }
+            if self.edge_back_drag {
+                let drag = dx.clamp(0, (width as i32) / 2);
+                STATE.with(|s| {
+                    s.anim.edge_drag_dx = drag;
+                    s.dirty = true;
+                });
+                return true;
+            }
             if self.dragging_slider {
                 if self.locked_shade_slider != 0 && shade_open {
                     let layout = screens::shade_geometry(width as i32, height as i32);
@@ -741,13 +821,28 @@ impl GestureTracker {
             return false;
         }
 
-        let dx = x - self.start_x;
-        let dy = y - self.start_y;
-
         if notif_open {
-            if dy <= -40 && dy.abs() > dx.abs() {
-                set_notif_shade(false);
+            // Swipe left on an individual notification card to dismiss it
+            if dx <= -48 && dx.abs() > dy.abs() * 2 {
+                if let Some(idx) = screens::notif_card_index_at(self.start_x, self.start_y, width as i32, height as i32) {
+                    if crate::services::notify::remove_at(idx) {
+                        show_toast("Notification dismissed");
+                        self.triggered = true;
+                        return true;
+                    }
+                }
+            }
+            // Interactive 1:1 finger drag upward to close Notification Center
+            if dy <= -12 && dy.abs() > dx.abs() {
+                self.dragging_sheet = 2;
+                self.sheet_was_open = true;
                 self.triggered = true;
+                let sh = screens::notif_geometry(width as i32, height as i32).panel.3.max(120);
+                let val = 256 + (dy * 256) / sh;
+                STATE.with(|s| {
+                    s.anim.scrub_notif(val);
+                    s.dirty = true;
+                });
                 return true;
             }
             return false;
@@ -768,9 +863,17 @@ impl GestureTracker {
                 self.triggered = true;
                 return apply_shade_slider(2, x, layout);
             }
-            if dy <= -40 && dy.abs() > dx.abs() {
-                set_control_shade(false);
+            // Interactive 1:1 finger drag upward to close Control Center
+            if dy <= -12 && dy.abs() > dx.abs() {
+                self.dragging_sheet = 1;
+                self.sheet_was_open = true;
                 self.triggered = true;
+                let sh = layout.panel.3.max(120);
+                let val = 256 + (dy * 256) / sh;
+                STATE.with(|s| {
+                    s.anim.scrub_shade(val);
+                    s.dirty = true;
+                });
                 return true;
             }
             return false;
@@ -790,16 +893,28 @@ impl GestureTracker {
         let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;
 
-        // Priority 0: Split top Status Bar swipe down (iOS style):
+        // Priority 0: Split top Status Bar interactive pull-down (1:1 finger tracking):
         // - Left half -> Notification Center
         // - Right half -> Control Center
-        if top_bar_zone && dy >= 32 && dy.abs() * 3 >= dx.abs() * 2 {
-            if self.start_x < (width as i32) / 2 {
-                set_notif_shade(true);
-            } else {
-                set_control_shade(true);
-            }
+        if top_bar_zone && dy >= 12 && dy.abs() * 3 >= dx.abs() * 2 {
+            let which = if self.start_x < (width as i32) / 2 { 2 } else { 1 };
+            self.dragging_sheet = which;
+            self.sheet_was_open = false;
             self.triggered = true;
+            let sh = if which == 1 {
+                screens::shade_geometry(width as i32, height as i32).panel.3.max(120)
+            } else {
+                screens::notif_geometry(width as i32, height as i32).panel.3.max(120)
+            };
+            let val = (dy * 256) / sh;
+            STATE.with(|s| {
+                if which == 1 {
+                    s.anim.scrub_shade(val);
+                } else {
+                    s.anim.scrub_notif(val);
+                }
+                s.dirty = true;
+            });
             return true;
         }
 
@@ -817,12 +932,14 @@ impl GestureTracker {
             return true;
         }
 
-        // Priority 1b: Left-edge iOS Back Swipe pops active `<Navigator>` sub-screen first, else returns Home.
-        if left_edge_zone && dx >= 48 && dx.abs() > dy.abs() * 2 && !is_active_app("launcher") {
-            if !runtime::fabric::nav_pop_if_any() {
-                open_home();
-            }
+        // Priority 1b: Interactive left-edge iOS Back Swipe (screen tracks thumb, commits pop/home on release).
+        if left_edge_zone && dx >= 14 && dx.abs() > dy.abs() * 2 && !is_active_app("launcher") {
+            self.edge_back_drag = true;
             self.triggered = true;
+            STATE.with(|s| {
+                s.anim.edge_drag_dx = dx.clamp(0, (width as i32) / 2);
+                s.dirty = true;
+            });
             return true;
         }
 

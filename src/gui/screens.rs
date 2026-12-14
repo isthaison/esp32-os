@@ -528,6 +528,29 @@ pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
     }
 }
 
+/// Return the notification index under `(x, y)` inside Notification Center, if any.
+pub fn notif_card_index_at(x: i32, y: i32, width: i32, height: i32) -> Option<usize> {
+    let layout = notif_geometry(width, height);
+    let (px, py, pw, _) = layout.panel;
+    if x < px + 14 || x > px + pw - 14 {
+        return None;
+    }
+    let compact = height < 240;
+    let list_top = py + if compact { 36 } else { 54 };
+    let list_bottom = layout.close_btn.1 - 8;
+    if y < list_top || y >= list_bottom {
+        return None;
+    }
+    let card_h = if compact { 34 } else { 52 };
+    let gap = if compact { 6 } else { 8 };
+    let step = card_h + gap;
+    let rel = y - list_top;
+    if rel % step >= card_h {
+        return None;
+    }
+    Some((rel / step) as usize)
+}
+
 fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();

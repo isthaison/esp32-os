@@ -156,13 +156,8 @@ fn main() -> ! {
     kernel::executor::spawn("heartbeat", apps::heartbeat());
     kernel::executor::spawn("housekeeping", apps::housekeeping());
 
-    // Bring up board-specific peripherals (display, touch, audio, wireless...)
-    // after the console so failures are reported over serial.
-    if let Some(led) = board::BOARD.led {
-        drivers::led::init(led);
-    }
-    board::bring_up_board(flush_console);
-
+    // Mount Flash filesystems (/home and /apps) BEFORE bringing up MIPI-DSI
+    // display VDMA so SPI Flash ROM cache pauses cannot starve the DPI FIFO.
     kernel::storage::init();
     kernel::service::register(
         "espfs",
@@ -177,6 +172,13 @@ fn main() -> ! {
         kernel::service::ServiceState::Running,
         "/apps 16 pkgs",
     );
+
+    // Bring up board-specific peripherals (display, touch, audio, wireless...)
+    // after the console and Flash mount so failures are reported over serial.
+    if let Some(led) = board::BOARD.led {
+        drivers::led::init(led);
+    }
+    board::bring_up_board(flush_console);
 
     shell::prompt();
 

@@ -37,7 +37,7 @@ VALID_OPCODES = {
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "pkg:", "power:", "sys:", "nav:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
@@ -540,6 +540,14 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
+    m = re.match(r'^Notifications\.send\(\s*["\']([^"\']+)["\']\s*,\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    if m:
+        body_arg = m.group(2) if m.group(2) is not None else m.group(3)
+        return f"notify:push:{m.group(1)}:{body_arg}"
+    m = re.match(r'^NativeModules\.Power\.setPin\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    if m:
+        pin_arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"power:pin:{pin_arg}"
     m = re.match(r'^NativeModules\.Net\.connect\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"net:connect:{m.group(1)}:{m.group(2)}"
@@ -618,6 +626,10 @@ def _compile_js_stmt(
         "NativeModules.Net.openBle()": "net:ble",
         "NativeModules.Net.openStore()": "net:store",
         "NativeModules.Power.reboot()": "power:reboot",
+        "NativeModules.Power.lock()": "power:lock",
+        "NativeModules.Power.toggleBootLock()": "power:lock_toggle",
+        "Notifications.clear()": "notify:clear",
+        "Notifications.open()": "notify:open",
         "NativeModules.Sys.openTasks()": "sys:tasks",
         "NativeModules.Sys.openDashboard()": "sys:dashboard",
         "NativeModules.Sys.openSettings()": "sys:settings",
@@ -2007,6 +2019,12 @@ export default function FetchDtApp() {
         <TouchableOpacity variant="secondary" onPress={() => DateTime.toggleAlarm()}>
           <Text>Alarm {alarm_time}</Text>
         </TouchableOpacity>
+        <TouchableOpacity variant="secondary" onPress={() => Notifications.send("OS", "Hello")}>
+          <Text>Notify</Text>
+        </TouchableOpacity>
+        <TouchableOpacity variant="danger" onPress={() => NativeModules.Power.lock()}>
+          <Text>Lock</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -2022,6 +2040,8 @@ export default function FetchDtApp() {
         "BTN|Set 9:30|locale:set_time:9:30|secondary|1",
         "BTN|Set Date|locale:set_date:2026:12:14|secondary|1",
         "BTN|Alarm {alarm_time}|locale:alarm_toggle|secondary|1",
+        "BTN|Notify|notify:push:OS:Hello|secondary|1",
+        "BTN|Lock|power:lock|danger|1",
     ]
     ffailed = [s for s in fetch_dt_expected if s not in fout]
     if ffailed:

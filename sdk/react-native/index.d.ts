@@ -70,6 +70,12 @@ export declare const DateTime: {
   alarmMinDown(): void;
 };
 
+export declare const Notifications: {
+  send(title: string, bodyOrStateKey: string): void;
+  clear(): void;
+  open(): void;
+};
+
 export declare const Alert: {
   alert(message: string): void;
 };
@@ -142,6 +148,9 @@ export declare const NativeModules: {
   };
   Power: {
     reboot(): void;
+    lock(): void;
+    toggleBootLock(): void;
+    setPin(pinOrStateKey: string): void;
   };
   Sys: {
     openTasks(): void;
@@ -328,6 +337,10 @@ declare global {
   const pkg_remote: string;
   const pkg_repo: string;
   const battery: string;
+  const lock_state: string;
+  const notif_count: string;
+  const notif_unread: string;
+  const notif_latest: string;
   const board: string;
   const uptime: string;
   const heap: string;

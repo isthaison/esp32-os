@@ -1,8 +1,8 @@
-//! Power & board telemetry OS service (`power:*`, `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`).
+//! Power, lock screen & board telemetry OS service (`power:*`, `{battery}`, `{board}`, `{uptime}`, `{heap}`, `{ip}`, `{lock_state}`).
 
 use core::fmt::Write;
 
-use crate::kernel::{heap, time};
+use crate::kernel::{app_vm, config, heap, time};
 
 use super::OsService;
 
@@ -18,7 +18,7 @@ impl OsService for PowerService {
     }
 
     fn detail(&self) -> &'static str {
-        "Battery, uptime & reboot"
+        "Battery, uptime, lock & reboot"
     }
 
     fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
@@ -46,6 +46,11 @@ impl OsService for PowerService {
                 let _ = write!(out, "{} / {} B", st.used, st.total);
                 true
             }
+            "lock_state" => {
+                let cfg = config::current();
+                let _ = out.write_str(if cfg.lock_enabled != 0 { "Enabled" } else { "Off" });
+                true
+            }
             "ip" => {
                 #[cfg(feature = "drv-net-c6")]
                 let ip = crate::drivers::net_c6::ip_addr();
@@ -65,7 +70,33 @@ impl OsService for PowerService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(raw_pin) = cmd.strip_prefix("pin:") {
+            let mut pbuf = [0u8; app_vm::MAX_STR_LEN];
+            let pin_s = match app_vm::read_str(raw_pin.trim(), &mut pbuf) {
+                Some(pl) => core::str::from_utf8(&pbuf[..pl]).unwrap_or("").trim(),
+                None => raw_pin.trim(),
+            };
+            let pb = pin_s.as_bytes();
+            if pb.len() == 4 && pb.iter().all(|b| b.is_ascii_digit()) {
+                let cfg = config::current();
+                let pin = [pb[0] - b'0', pb[1] - b'0', pb[2] - b'0', pb[3] - b'0'];
+                config::set_lock(cfg.lock_enabled != 0, pin);
+                return Some("PIN updated");
+            }
+            return Some("Enter 4 digits");
+        }
         match cmd {
+            "lock" => {
+                #[cfg(feature = "has-display")]
+                crate::gui::set_locked(true);
+                None
+            }
+            "lock_toggle" => {
+                let cfg = config::current();
+                let next = cfg.lock_enabled == 0;
+                config::set_lock(next, cfg.pin);
+                Some(if next { "Boot lock enabled" } else { "Boot lock off" })
+            }
             "reboot" => crate::platform::reboot(),
             _ => None,
         }

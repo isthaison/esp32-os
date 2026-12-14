@@ -57,6 +57,16 @@ pub struct Frame {
     pub toast_anim: i32,
     /// Active screen/navigation transition offset `(dx, dy)` in pixels.
     pub trans_offset: (i32, i32),
+    /// Whether the OS Lock / PIN Login Screen is currently active.
+    pub locked: bool,
+    /// Number of entered PIN digits (0..=4).
+    pub pin_len: u8,
+    /// Whether a wrong-PIN error banner is currently visible.
+    pub pin_error: bool,
+    /// Whether the Notification Center shade is currently open.
+    pub notif_shade: bool,
+    /// Number of unread OS notifications (for top-bar badge).
+    pub notif_unread: u8,
 }
 
 /// Draw the current screen plus the persistent chrome (top bar, footer, toast).
@@ -65,6 +75,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if (frame.now_ms / 1000) % 2 == 0 {
         let _ = crate::drivers::power::sample();
     }
+    if frame.locked {
+        draw_lock_screen(canvas, frame);
+        return;
+    }
     // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
     if !is_home_screen() {
         canvas.fill(theme::bg());
@@ -72,7 +86,9 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
     footer(canvas, frame);
-    if frame.shade_anim > 0 {
+    if frame.notif_shade {
+        draw_notif_shade(canvas, frame);
+    } else if frame.shade_anim > 0 {
         draw_control_shade(canvas, frame);
     }
     if frame.toast_len > 0 && frame.toast_anim > 0 {
@@ -138,6 +154,19 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let clk_y = (bar_h - 8 * clk_scale) / 2;
     let clk_col = if on_home { theme::rgb(255, 255, 255) } else { theme::text() };
     canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, clk_col);
+
+    // Unread Notification Center badge pill right next to the clock
+    if frame.notif_unread > 0 {
+        let clk_w = Canvas::text_width(clock.as_str(), clk_scale);
+        let bx = MARGIN + clk_w + 8;
+        let bh = if bar_h >= 30 { 20 } else { 16 };
+        let by = (bar_h - bh) / 2;
+        let mut nbuf = FmtBuf::<8>::new();
+        let _ = write!(nbuf, "{}", frame.notif_unread);
+        let bw = (Canvas::text_width(nbuf.as_str(), 1) + 14).max(22);
+        canvas.round_rect(bx, by, bw, bh, bh / 2, theme::RED);
+        canvas.text_center(bx + bw / 2, by + (bh - 8) / 2, nbuf.as_str(), 1, theme::rgb(255, 255, 255));
+    }
 
     // Right: Wi-Fi, Bluetooth, and iOS Battery Icon synced with drivers::power
     #[cfg(feature = "chip-esp32p4")]
@@ -461,4 +490,287 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         ButtonStyle::Secondary,
         components::is_pressed(frame.press_pos, layout.close, 3),
     );
+}
+
+#[derive(Clone, Copy)]
+pub struct NotifLayout {
+    pub panel: (i32, i32, i32, i32),
+    pub clear_btn: (i32, i32, i32, i32),
+    pub lock_btn: (i32, i32, i32, i32),
+    pub close_btn: (i32, i32, i32, i32),
+}
+
+pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
+    let compact = height < 240;
+    let pw = if width >= 700 { 440 } else { (width - 16).max(260) };
+    let ph = (height - if compact { 16 } else { 56 }).min(if compact { 200 } else { 420 });
+    let px = (width - pw) / 2;
+    let py = if compact { 8 } else { top_bar_h(height) + 8 };
+    let btn_h = if compact { 24 } else { 32 };
+    let clear_btn = (px + pw - 166, py + if compact { 6 } else { 10 }, 74, btn_h);
+    let lock_btn = (px + pw - 86, py + if compact { 6 } else { 10 }, 74, btn_h);
+    let close_btn = (px + 14, py + ph - btn_h - 10, pw - 28, btn_h);
+    NotifLayout {
+        panel: (px, py, pw, ph),
+        clear_btn,
+        lock_btn,
+        close_btn,
+    }
+}
+
+fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
+    let cw = canvas.width();
+    let ch = canvas.height();
+    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 115);
+
+    let layout = notif_geometry(cw, ch);
+    let (px, py, pw, ph) = layout.panel;
+    let compact = ch < 240;
+    canvas.liquid_glass(px, py, pw, ph, 24, theme::surface(), 234);
+
+    canvas.text(
+        px + 16,
+        py + if compact { 10 } else { 16 },
+        "Notifications",
+        if compact { 1 } else { 2 },
+        theme::text(),
+    );
+    components::button(
+        canvas,
+        layout.clear_btn,
+        "Clear",
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.clear_btn, 3),
+    );
+    components::button(
+        canvas,
+        layout.lock_btn,
+        "Lock",
+        ButtonStyle::Primary,
+        components::is_pressed(frame.press_pos, layout.lock_btn, 3),
+    );
+
+    let (items, count) = crate::services::notify::snapshot();
+    let list_top = py + if compact { 36 } else { 54 };
+    let list_bottom = layout.close_btn.1 - 8;
+    let card_h = if compact { 34 } else { 52 };
+    let gap = if compact { 6 } else { 8 };
+
+    if count == 0 {
+        canvas.text_center(
+            px + pw / 2,
+            (list_top + list_bottom) / 2 - 4,
+            "No notifications",
+            1,
+            theme::text_dim(),
+        );
+    } else {
+        let mut cy = list_top;
+        for item in &items[..count] {
+            if cy + card_h > list_bottom {
+                break;
+            }
+            canvas.round_rect(px + 14, cy, pw - 28, card_h, 14, theme::surface_hi());
+            canvas.text(px + 24, cy + if compact { 6 } else { 10 }, item.title_str(), 1, theme::accent());
+            canvas.text_right(
+                px + pw - 24,
+                cy + if compact { 6 } else { 10 },
+                item.time_str(),
+                1,
+                theme::text_faint(),
+            );
+            let max_ch = ((pw - 48) / 8).max(16) as usize;
+            canvas.text(
+                px + 24,
+                cy + if compact { 19 } else { 28 },
+                super::canvas::truncate(item.body_str(), max_ch),
+                1,
+                theme::text(),
+            );
+            cy += card_h + gap;
+        }
+    }
+
+    components::button(
+        canvas,
+        layout.close_btn,
+        i18n::tr(Key::Close),
+        ButtonStyle::Secondary,
+        components::is_pressed(frame.press_pos, layout.close_btn, 3),
+    );
+}
+
+#[derive(Clone, Copy)]
+pub struct LockLayout {
+    pub keys: [(i32, i32, i32, i32); 12],
+}
+
+pub fn lock_geometry(width: i32, height: i32) -> LockLayout {
+    let compact = height < 240;
+    let wide = width >= 640 && height >= 360;
+    let pad_w = if compact { 180 } else if wide { 280 } else { (width - 48).min(270) };
+    let key_gap = if compact { 6 } else { 10 };
+    let key_w = (pad_w - key_gap * 2) / 3;
+    let key_h = if compact { 26 } else { 52 };
+    let pad_x = if wide {
+        width / 2 + 24
+    } else {
+        (width - pad_w) / 2
+    };
+    let pad_y = if compact {
+        62
+    } else if wide {
+        (height - (key_h * 4 + key_gap * 3)) / 2 + 24
+    } else {
+        (height - (key_h * 4 + key_gap * 3) - 18).max(150)
+    };
+    let mut keys = [(0, 0, 0, 0); 12];
+    for i in 0..12 {
+        let col = (i % 3) as i32;
+        let row = (i / 3) as i32;
+        keys[i] = (
+            pad_x + col * (key_w + key_gap),
+            pad_y + row * (key_h + key_gap),
+            key_w,
+            key_h,
+        );
+    }
+    LockLayout { keys }
+}
+
+fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame) {
+    let cw = canvas.width();
+    let ch = canvas.height();
+    let compact = ch < 240;
+    let wide = cw >= 640 && ch >= 360;
+
+    // Rich full-screen aurora gradient backdrop (matching Home Lock Screen aesthetic)
+    let is_light = theme::mode() == theme::ThemeMode::Light;
+    let (c_top, c_mid, c_bot) = if is_light {
+        (theme::rgb(52, 118, 232), theme::rgb(122, 98, 224), theme::rgb(78, 168, 224))
+    } else {
+        (theme::rgb(8, 16, 46), theme::rgb(34, 18, 76), theme::rgb(10, 44, 78))
+    };
+    let half = (ch / 2).max(1);
+    for row in 0..ch {
+        let col = if row < half {
+            Canvas::lerp_color(c_top, c_mid, ((row * 255) / half) as u8)
+        } else {
+            Canvas::lerp_color(c_mid, c_bot, (((row - half) * 255) / (ch - half).max(1)) as u8)
+        };
+        canvas.fill_rect(0, row, cw, 1, col);
+    }
+
+    let white = theme::rgb(255, 255, 255);
+    let dim_white = theme::rgb(210, 225, 248);
+
+    // Live clock & date
+    let mut clk = FmtBuf::<16>::new();
+    match crate::kernel::time::wall_hms() {
+        Some((h, m, _)) => crate::kernel::time::format_clock(&mut clk, h, m, None),
+        None => {
+            let s = frame.now_ms / 1000;
+            let _ = write!(clk, "{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60);
+        }
+    }
+    let mut dstr = FmtBuf::<24>::new();
+    if let Some(dt) = crate::kernel::time::wall_datetime() {
+        crate::kernel::time::format_date(&mut dstr, &dt);
+    } else {
+        let _ = write!(dstr, "ESP32-OS Locked");
+    }
+
+    let left_cx = if wide { cw / 4 + 12 } else { cw / 2 };
+    let clk_y = if compact { 8 } else if wide { 76 } else { 28 };
+    canvas.text_center(left_cx, clk_y, dstr.as_str(), 1, dim_white);
+    canvas.text_center(
+        left_cx,
+        clk_y + if compact { 12 } else { 22 },
+        clk.as_str(),
+        if compact { 2 } else { 4 },
+        white,
+    );
+
+    // On wide displays, show up to 3 frosted notification preview cards on the left half
+    if wide {
+        let (items, count) = crate::services::notify::snapshot();
+        let card_w = (cw / 2 - 48).min(360);
+        let card_x = left_cx - card_w / 2;
+        let mut cy = clk_y + 84;
+        for item in &items[..count.min(3)] {
+            canvas.liquid_glass(card_x, cy, card_w, 58, 16, theme::surface(), 210);
+            canvas.text(card_x + 14, cy + 10, item.title_str(), 1, theme::accent());
+            canvas.text_right(card_x + card_w - 14, cy + 10, item.time_str(), 1, theme::text_faint());
+            let max_ch = ((card_w - 28) / 8).max(16) as usize;
+            canvas.text(
+                card_x + 14,
+                cy + 30,
+                super::canvas::truncate(item.body_str(), max_ch),
+                1,
+                theme::text(),
+            );
+            cy += 68;
+        }
+        if count == 0 {
+            canvas.text_center(left_cx, cy + 14, "No notifications", 1, dim_white);
+        }
+    }
+
+    // PIN Login Header & 4-dot indicator above keypad
+    let layout = lock_geometry(cw, ch);
+    let pad_x = layout.keys[0].0;
+    let pad_w = layout.keys[2].0 + layout.keys[2].2 - pad_x;
+    let pad_cx = pad_x + pad_w / 2;
+    let hdr_y = layout.keys[0].1 - if compact { 24 } else { 54 };
+
+    let prompt = if frame.pin_error {
+        "Wrong PIN - Try Again"
+    } else {
+        "Enter Passcode"
+    };
+    canvas.text_center(
+        pad_cx,
+        hdr_y,
+        prompt,
+        1,
+        if frame.pin_error { theme::RED } else { white },
+    );
+
+    // 4 PIN dots
+    let dot_r = if compact { 4 } else { 7 };
+    let dot_step = if compact { 18 } else { 28 };
+    let dot_y = hdr_y + if compact { 14 } else { 28 };
+    let dot_x0 = pad_cx - (dot_step * 3) / 2;
+    for i in 0..4 {
+        let cx = dot_x0 + i * dot_step;
+        let dot_col = if (i as u8) < frame.pin_len { white } else { theme::rgb(80, 100, 145) };
+        canvas.round_rect(cx - dot_r, dot_y - dot_r, dot_r * 2, dot_r * 2, dot_r, dot_col);
+    }
+
+    // 3x4 Liquid Glass Keypad
+    const LABELS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "DEL"];
+    for (idx, &rect) in layout.keys.iter().enumerate() {
+        let pressed = components::is_pressed(frame.press_pos, rect, 2);
+        let tint = if pressed { theme::surface_hi() } else { theme::surface() };
+        let rad = (rect.3 / 2).min(20);
+        canvas.liquid_glass(rect.0, rect.1, rect.2, rect.3, rad, tint, if pressed { 245 } else { 215 });
+        let scale = if compact || idx == 9 || idx == 11 { 1 } else { 2 };
+        canvas.text_center(
+            rect.0 + rect.2 / 2,
+            rect.1 + (rect.3 - 8 * scale) / 2,
+            LABELS[idx],
+            scale,
+            theme::text(),
+        );
+    }
+
+    if !compact {
+        let cfg = crate::kernel::config::current();
+        let hint = if cfg.pin == [1, 2, 3, 4] {
+            "Default PIN: 1234"
+        } else {
+            "Enter 4-digit PIN"
+        };
+        canvas.text_center(pad_cx, layout.keys[11].1 + layout.keys[11].3 + 12, hint, 1, dim_white);
+    }
 }

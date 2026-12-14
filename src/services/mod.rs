@@ -13,6 +13,7 @@ pub mod display;
 pub mod fs;
 pub mod locale;
 pub mod net;
+pub mod notify;
 pub mod pkg;
 pub mod power;
 pub mod sys;
@@ -57,6 +58,7 @@ pub static SERVICES: &[&dyn OsService] = &[
     &fs::FsService,
     &locale::LocaleService,
     &net::NetService,
+    &notify::NotifyService,
     &pkg::PkgService,
     &power::PowerService,
     &sys::SysService,

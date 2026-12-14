@@ -3,29 +3,9 @@
 use crate::kernel::sync::Mutex;
 
 const MAGIC: u32 = 0x4553_5033; // "ESP3"
-const VERSION: u16 = 2;
+const VERSION: u16 = 1;
 #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
 const FLASH_OFFSET: u32 = 0x0000_E000;
-
-#[repr(C, align(4))]
-#[derive(Clone, Copy)]
-struct OsConfigV1 {
-    magic: u32,
-    version: u16,
-    wifi_enabled: u8,
-    wifi_auto: u8,
-    wifi_ssid_len: u8,
-    wifi_pass_len: u8,
-    ble_enabled: u8,
-    ble_discoverable: u8,
-    theme_mode: u8,
-    accent: u8,
-    brightness: u8,
-    lang: u8,
-    wifi_ssid: [u8; 32],
-    wifi_pass: [u8; 64],
-    checksum: u32,
-}
 
 #[repr(C, align(4))]
 #[derive(Clone, Copy)]
@@ -49,7 +29,9 @@ pub struct OsConfig {
     pub alarm_enabled: u8,
     pub alarm_hour: u8,
     pub alarm_min: u8,
-    pub _pad: [u8; 3],
+    pub lock_enabled: u8,
+    pub pin: [u8; 4],
+    pub _pad: [u8; 2],
     pub checksum: u32,
 }
 
@@ -75,7 +57,9 @@ impl OsConfig {
             alarm_enabled: 0,
             alarm_hour: 7,
             alarm_min: 0,
-            _pad: [0; 3],
+            lock_enabled: 0,
+            pin: [1, 2, 3, 4],
+            _pad: [0; 2],
             checksum: 0,
         }
     }
@@ -141,28 +125,6 @@ pub fn load() -> OsConfig {
                 crate::kernel::time::set_use_24h(cfg.use_24h != 0);
                 CONFIG.with(|c| *c = cfg);
                 return cfg;
-            }
-            // Migrate v1 config cleanly without losing saved Wi-Fi / BLE / Theme settings.
-            let v1 = unsafe { core::ptr::read_unaligned(raw.as_ptr() as *const OsConfigV1) };
-            if v1.magic == MAGIC && v1.version == 1 {
-                let mut migrated = OsConfig::default_cfg();
-                migrated.wifi_enabled = v1.wifi_enabled;
-                migrated.wifi_auto = v1.wifi_auto;
-                migrated.wifi_ssid_len = v1.wifi_ssid_len;
-                migrated.wifi_pass_len = v1.wifi_pass_len;
-                migrated.ble_enabled = v1.ble_enabled;
-                migrated.ble_discoverable = v1.ble_discoverable;
-                migrated.theme_mode = v1.theme_mode;
-                migrated.accent = v1.accent;
-                migrated.brightness = v1.brightness;
-                migrated.lang = v1.lang;
-                migrated.wifi_ssid = v1.wifi_ssid;
-                migrated.wifi_pass = v1.wifi_pass;
-                save_inner(&mut migrated);
-                crate::kernel::time::set_tz_offset_hours(migrated.tz_offset_hours);
-                crate::kernel::time::set_use_24h(migrated.use_24h != 0);
-                CONFIG.with(|c| *c = migrated);
-                return migrated;
             }
         }
     }
@@ -264,6 +226,14 @@ pub fn set_alarm(enabled: bool, hour: u8, min: u8) {
         c.alarm_enabled = if enabled { 1 } else { 0 };
         c.alarm_hour = hour % 24;
         c.alarm_min = min % 60;
+        save_inner(c);
+    });
+}
+
+pub fn set_lock(enabled: bool, pin: [u8; 4]) {
+    CONFIG.with(|c| {
+        c.lock_enabled = if enabled { 1 } else { 0 };
+        c.pin = [pin[0] % 10, pin[1] % 10, pin[2] % 10, pin[3] % 10];
         save_inner(c);
     });
 }

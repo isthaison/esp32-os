@@ -111,6 +111,11 @@ struct UiState {
     /// Smooth spring-interpolated volume for silky 60 FPS slider animation.
     disp_volume: u8,
     control_shade: bool,
+    notif_shade: bool,
+    locked: bool,
+    pin_buf: [u8; 4],
+    pin_len: u8,
+    pin_error_until_ms: u64,
     brightness: u8,
     anim: anim::AnimState,
 }
@@ -143,6 +148,11 @@ impl UiState {
             disp_brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
             disp_volume: 70,
             control_shade: false,
+            notif_shade: false,
+            locked: false,
+            pin_buf: [0; 4],
+            pin_len: 0,
+            pin_error_until_ms: 0,
             brightness: if cfg!(feature = "chip-esp32p4") { 50 } else { 100 },
             anim: anim::AnimState::new(),
         }
@@ -166,8 +176,44 @@ pub(self) fn show_toast(msg: &str) {
 pub(self) fn set_control_shade(open: bool) {
     let now = time::millis();
     STATE.with(|state| {
+        if open {
+            state.notif_shade = false;
+        }
         state.control_shade = open;
         state.anim.set_shade_open(open, now);
+        state.dirty = true;
+    });
+}
+
+/// Open or close the OS Notification Center sheet.
+pub fn set_notif_shade(open: bool) {
+    if open {
+        crate::services::notify::mark_all_read();
+    }
+    let now = time::millis();
+    STATE.with(|state| {
+        if open && state.control_shade {
+            state.control_shade = false;
+            state.anim.set_shade_open(false, now);
+        }
+        state.notif_shade = open;
+        state.dirty = true;
+    });
+}
+
+/// Lock or unlock the OS Lock / PIN Login Screen.
+pub fn set_locked(locked: bool) {
+    let now = time::millis();
+    STATE.with(|state| {
+        state.locked = locked;
+        state.pin_len = 0;
+        state.pin_buf = [0; 4];
+        state.pin_error_until_ms = 0;
+        if locked {
+            state.control_shade = false;
+            state.notif_shade = false;
+            state.anim.set_shade_open(false, now);
+        }
         state.dirty = true;
     });
 }
@@ -273,7 +319,9 @@ pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>
         state.ble_enabled = cfg.ble_enabled != 0;
         state.brightness = cfg.brightness.clamp(10, 100);
         state.disp_brightness = state.brightness;
+        state.locked = cfg.lock_enabled != 0;
     });
+    crate::services::notify::push("ESP32-OS", "System ready - swipe top-left for alerts");
     let _ = crate::kernel::pkg::launch("launcher");
     if let Some(driver) = touch {
         let _ = executor::spawn("touch", touch_task(driver, width, height));
@@ -618,6 +666,10 @@ impl GestureTracker {
             self.last_x = x;
             self.last_y = y;
             self.smooth_x = x;
+            // Lock Screen and Notification Center own 100% of touch-down events (zero background conflict).
+            if STATE.with(|s| s.locked || s.notif_shade) {
+                return false;
+            }
             // Immediately latch onto a slider on touch-down so both taps and
             // drags track the finger from the very first frame.
             if STATE.with(|s| s.control_shade) {
@@ -657,7 +709,12 @@ impl GestureTracker {
         };
         self.last_x = x;
         self.last_y = y;
-        let shade_open = STATE.with(|s| s.control_shade);
+        let (shade_open, notif_open, is_locked) =
+            STATE.with(|s| (s.control_shade, s.notif_shade, s.locked));
+
+        if is_locked {
+            return false;
+        }
 
         if self.triggered {
             if self.dragging_slider {
@@ -669,8 +726,8 @@ impl GestureTracker {
                     try_drag_slider(self.start_x, self.start_y, self.smooth_x, width as i32, height as i32);
                 return changed;
             }
-            // Strictly isolate modal Control Center: never scroll background app while shade is open!
-            if !shade_open && step_dy != 0 {
+            // Strictly isolate modal Control Center / Notification Center: never scroll background app!
+            if !shade_open && !notif_open && step_dy != 0 {
                 self.scrolling = true;
                 self.scroll_vel_y = (self.scroll_vel_y * 2 + step_dy * 3) / 5;
                 let _ = try_scroll_list(self.start_x, self.start_y, step_dy, width as i32, height as i32);
@@ -681,6 +738,15 @@ impl GestureTracker {
 
         let dx = x - self.start_x;
         let dy = y - self.start_y;
+
+        if notif_open {
+            if dy <= -40 && dy.abs() > dx.abs() {
+                set_notif_shade(false);
+                self.triggered = true;
+                return true;
+            }
+            return false;
+        }
 
         // If slide-down Control Center is open, it owns 100% of touch events (zero background conflict).
         if shade_open {
@@ -719,9 +785,15 @@ impl GestureTracker {
         let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;
 
-        // Priority 0: Swipe down from top Status Bar opens iOS Control Center with slide animation.
+        // Priority 0: Split top Status Bar swipe down (iOS style):
+        // - Left half -> Notification Center
+        // - Right half -> Control Center
         if top_bar_zone && dy >= 32 && dy.abs() * 3 >= dx.abs() * 2 {
-            set_control_shade(true);
+            if self.start_x < (width as i32) / 2 {
+                set_notif_shade(true);
+            } else {
+                set_control_shade(true);
+            }
             self.triggered = true;
             return true;
         }
@@ -984,6 +1056,10 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         shade_anim,
         toast_anim,
         trans_offset,
+        locked,
+        pin_len,
+        pin_error,
+        notif_shade,
     ) = STATE.with(|state| {
         // Sample twice a second; the sparkline then covers ~24 seconds.
         if state.history_len == 0 || now_ms.saturating_sub(state.last_sample_ms) >= 500 {
@@ -1022,6 +1098,10 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
             state.anim.shade_val,
             state.anim.toast_progress(now_ms, state.toast_until_ms),
             state.anim.transition_offset(width as i32, height as i32),
+            state.locked,
+            state.pin_len,
+            now_ms < state.pin_error_until_ms,
+            state.notif_shade,
         )
     });
 
@@ -1063,10 +1143,100 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         shade_anim,
         toast_anim,
         trans_offset,
+        locked,
+        pin_len,
+        pin_error,
+        notif_shade,
+        notif_unread: crate::services::notify::unread_count().min(99) as u8,
+    }
+}
+
+fn lock_screen_touch(x: i32, y: i32, width: i32, height: i32) {
+    let layout = screens::lock_geometry(width, height);
+    for (idx, &rect) in layout.keys.iter().enumerate() {
+        if !in_rect(x, y, rect) {
+            continue;
+        }
+        let now = time::millis();
+        enum PinAction {
+            None,
+            Unlocked,
+            WrongPin,
+        }
+        let res = STATE.with(|s| {
+            s.pin_error_until_ms = 0;
+            if idx == 9 {
+                // CLR
+                s.pin_len = 0;
+                return PinAction::None;
+            }
+            if idx == 11 {
+                // DEL
+                if s.pin_len > 0 {
+                    s.pin_len -= 1;
+                }
+                return PinAction::None;
+            }
+            let digit = if idx == 10 { 0u8 } else { (idx + 1) as u8 };
+            if (s.pin_len as usize) < 4 {
+                s.pin_buf[s.pin_len as usize] = digit;
+                s.pin_len += 1;
+            }
+            if s.pin_len == 4 {
+                let target = crate::kernel::config::current().pin;
+                if s.pin_buf == target {
+                    s.locked = false;
+                    s.pin_len = 0;
+                    s.pin_buf = [0; 4];
+                    return PinAction::Unlocked;
+                } else {
+                    s.pin_len = 0;
+                    s.pin_buf = [0; 4];
+                    s.pin_error_until_ms = now + 1500;
+                    return PinAction::WrongPin;
+                }
+            }
+            PinAction::None
+        });
+        match res {
+            PinAction::Unlocked => {
+                let _ = crate::services::dispatch("beep:1047:60");
+                show_toast("Unlocked");
+            }
+            PinAction::WrongPin => {
+                let _ = crate::services::dispatch("beep:240:120");
+            }
+            PinAction::None => {}
+        }
+        return;
+    }
+}
+
+fn notif_shade_touch(x: i32, y: i32, width: i32, height: i32) {
+    let layout = screens::notif_geometry(width, height);
+    if !in_rect(x, y, layout.panel) || in_rect(x, y, layout.close_btn) {
+        set_notif_shade(false);
+        return;
+    }
+    if in_rect(x, y, layout.clear_btn) {
+        crate::services::notify::clear_all();
+        show_toast("Notifications cleared");
+        return;
+    }
+    if in_rect(x, y, layout.lock_btn) {
+        set_locked(true);
     }
 }
 
 fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
+    if STATE.with(|s| s.locked) {
+        lock_screen_touch(x, y, width as i32, height as i32);
+        return;
+    }
+    if STATE.with(|s| s.notif_shade) {
+        notif_shade_touch(x, y, width as i32, height as i32);
+        return;
+    }
     if STATE.with(|s| s.control_shade) {
         control_shade_touch(x, y, width as i32, height as i32);
         return;
@@ -1078,6 +1248,12 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
     if y >= footer_y {
         // Tapping the iPhone/HyperOS Home Indicator returns cleanly to React Native Launcher Home.
         open_home();
+        return;
+    }
+
+    // Tapping top-left clock / notification badge opens Notification Center.
+    if y < screens::top_bar_h(height as i32) + 4 && x < (width as i32 / 3) {
+        set_notif_shade(true);
         return;
     }
 

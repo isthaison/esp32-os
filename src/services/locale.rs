@@ -29,6 +29,7 @@ pub fn poll_alarm() -> bool {
     if h == cfg.alarm_hour && m == cfg.alarm_min {
         if LAST_ALARM_FIRED_MIN.swap(cur_min, Ordering::Relaxed) != cur_min {
             let _ = super::dispatch("beep:880:250");
+            super::notify::push("Alarm", "Daily alarm time is up!");
             return true;
         }
     } else if LAST_ALARM_FIRED_MIN.load(Ordering::Relaxed) == cur_min {

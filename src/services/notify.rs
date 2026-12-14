@@ -1,0 +1,216 @@
+//! OS Notification Center service (`notify:*`, `{notif_count}`, `{notif_unread}`, `{notif_latest}`).
+//!
+//! Zero-heap fixed-capacity ring buffer storing up to [`MAX_NOTIFS`] notifications
+//! for the Notification Center shade, Lock Screen preview cards, React Native apps,
+//! and the serial shell (`svc call notify push:Title:Body`).
+
+use core::fmt::Write;
+
+use crate::kernel::sync::Mutex;
+use crate::kernel::{app_vm, time};
+
+use super::OsService;
+
+pub const MAX_NOTIFS: usize = 8;
+
+#[derive(Clone, Copy)]
+pub struct Notification {
+    pub used: bool,
+    pub read: bool,
+    pub title: [u8; 24],
+    pub title_len: usize,
+    pub body: [u8; 48],
+    pub body_len: usize,
+    pub time_str: [u8; 8],
+    pub time_len: usize,
+}
+
+impl Notification {
+    pub const fn empty() -> Self {
+        Self {
+            used: false,
+            read: false,
+            title: [0; 24],
+            title_len: 0,
+            body: [0; 48],
+            body_len: 0,
+            time_str: [0; 8],
+            time_len: 0,
+        }
+    }
+
+    pub fn title_str(&self) -> &str {
+        core::str::from_utf8(&self.title[..self.title_len]).unwrap_or("")
+    }
+
+    pub fn body_str(&self) -> &str {
+        core::str::from_utf8(&self.body[..self.body_len]).unwrap_or("")
+    }
+
+    pub fn time_str(&self) -> &str {
+        core::str::from_utf8(&self.time_str[..self.time_len]).unwrap_or("")
+    }
+}
+
+struct NotifyStore {
+    items: [Notification; MAX_NOTIFS],
+    count: usize,
+}
+
+impl NotifyStore {
+    const fn new() -> Self {
+        Self {
+            items: [Notification::empty(); MAX_NOTIFS],
+            count: 0,
+        }
+    }
+}
+
+static STORE: Mutex<NotifyStore> = Mutex::new(NotifyStore::new());
+
+fn format_now_hhmm(out: &mut [u8; 8]) -> usize {
+    struct Buf<'a>(&'a mut [u8], usize);
+    impl<'a> Write for Buf<'a> {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            for &b in s.as_bytes() {
+                if self.1 < self.0.len() {
+                    self.0[self.1] = b;
+                    self.1 += 1;
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut b = Buf(out, 0);
+    if let Some((h, m, _)) = time::wall_hms() {
+        let _ = write!(b, "{:02}:{:02}", h, m);
+    } else {
+        let s = time::seconds();
+        let _ = write!(b, "{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60);
+    }
+    b.1
+}
+
+/// Push a new notification to the top of the Notification Center (newest first).
+pub fn push(title: &str, body: &str) {
+    let mut item = Notification::empty();
+    item.used = true;
+    item.read = false;
+    let tb = title.trim().as_bytes();
+    let tl = tb.len().min(item.title.len());
+    item.title[..tl].copy_from_slice(&tb[..tl]);
+    item.title_len = tl;
+
+    let bb = body.trim().as_bytes();
+    let bl = bb.len().min(item.body.len());
+    item.body[..bl].copy_from_slice(&bb[..bl]);
+    item.body_len = bl;
+
+    item.time_len = format_now_hhmm(&mut item.time_str);
+
+    STORE.with(|st| {
+        let limit = st.count.min(MAX_NOTIFS - 1);
+        for i in (0..limit).rev() {
+            st.items[i + 1] = st.items[i];
+        }
+        st.items[0] = item;
+        if st.count < MAX_NOTIFS {
+            st.count += 1;
+        }
+    });
+
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+pub fn clear_all() {
+    STORE.with(|st| {
+        for it in &mut st.items {
+            *it = Notification::empty();
+        }
+        st.count = 0;
+    });
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+pub fn mark_all_read() {
+    STORE.with(|st| {
+        for it in &mut st.items[..st.count] {
+            it.read = true;
+        }
+    });
+}
+
+pub fn unread_count() -> usize {
+    STORE.with(|st| st.items[..st.count].iter().filter(|it| it.used && !it.read).count())
+}
+
+pub fn snapshot() -> ([Notification; MAX_NOTIFS], usize) {
+    STORE.with(|st| (st.items, st.count))
+}
+
+pub struct NotifyService;
+
+impl OsService for NotifyService {
+    fn name(&self) -> &'static str {
+        "notify"
+    }
+
+    fn kind(&self) -> &'static str {
+        "system"
+    }
+
+    fn detail(&self) -> &'static str {
+        "OS Notification Center"
+    }
+
+    fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
+        match tag {
+            "notif_count" => {
+                let n = STORE.with(|st| st.count);
+                let _ = write!(out, "{}", n);
+                true
+            }
+            "notif_unread" => {
+                let _ = write!(out, "{}", unread_count());
+                true
+            }
+            "notif_latest" => {
+                let (items, count) = snapshot();
+                if count > 0 {
+                    let _ = write!(out, "{}: {}", items[0].title_str(), items[0].body_str());
+                } else {
+                    let _ = out.write_str("No notifications");
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(rest) = cmd.strip_prefix("push:") {
+            let (title, raw_body) = rest.split_once(':').unwrap_or(("Notice", rest));
+            let mut bbuf = [0u8; app_vm::MAX_STR_LEN];
+            let body = match app_vm::read_str(raw_body.trim(), &mut bbuf) {
+                Some(bl) => core::str::from_utf8(&bbuf[..bl]).unwrap_or(raw_body),
+                None => raw_body,
+            };
+            push(title, body);
+            return Some("Notification sent");
+        }
+        match cmd {
+            "clear" => {
+                clear_all();
+                Some("Notifications cleared")
+            }
+            "open" => {
+                #[cfg(feature = "has-display")]
+                crate::gui::set_notif_shade(true);
+                None
+            }
+            _ => None,
+        }
+    }
+}

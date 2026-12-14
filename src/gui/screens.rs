@@ -59,7 +59,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
     if (frame.now_ms / 1000) % 2 == 0 {
         let _ = crate::drivers::power::sample();
     }
-    canvas.fill(theme::bg());
+    // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
+    if !is_home_screen() {
+        canvas.fill(theme::bg());
+    }
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
     footer(canvas, frame);
@@ -83,7 +86,10 @@ pub fn splash(canvas: &mut Canvas) {
     let cx = canvas.width() / 2;
     let cy = canvas.height() / 2;
     let compact = canvas.height() < 240;
-    canvas.fill(theme::bg());
+    // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
+    if !is_home_screen() {
+        canvas.fill(theme::bg());
+    }
     if compact {
         icons::draw_os_logo(canvas, cx - 26, cy - 52, 52);
         let wordmark_w = Canvas::text_width("esp32-os", 2);

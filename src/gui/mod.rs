@@ -757,7 +757,8 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
             }
         });
 
-        time::sleep_ms(10).await;
+        let poll_ms = if gesture.active { 5 } else { 10 };
+        time::sleep_ms(poll_ms).await;
     }
 }
 
@@ -816,7 +817,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
         }
 
         tick = (tick + 1) % 50;
-        time::sleep_ms(10).await;
+        let still_dirty = STATE.with(|s| s.dirty);
+        time::sleep_ms(if still_dirty { 1 } else { 10 }).await;
     }
 }
 

@@ -29,10 +29,16 @@ ROW|8|0|42|0|10|card|14
 TEXT|I2C0 ({i2c_summary})|1|accent||1
 TEXT|{dev}|1|muted|right|0|150
 END
+ROW|8|0|42|0|10|card|14
+TEXT|Reg Readout|1|accent||1
+TEXT|{i2c_last}|1|muted|right|0|150
+END
 L|i2c_devs|dev|1
 ROW|6|0|40
-BTN|Scan I2C0 Bus|i2c:scan|primary|1
-BTN|Back to GPIO|nav:back|secondary|1
+BTN|Scan Bus|i2c:scan|primary|1
+BTN|Reg 0x00|i2c:read:dev:0x00|secondary|1
+BTN|ID 0xFD|i2c:read:dev:0xFD|secondary|1
+BTN|GPIO|nav:back|secondary|1
 END
 END
 ENDSCR

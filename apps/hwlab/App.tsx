@@ -82,13 +82,23 @@ export default function HwLabApp() {
             <Text style={styles.title}>I2C0 ({i2c_summary})</Text>
             <Text style={styles.val}>{dev}</Text>
           </View>
+          <View style={styles.card}>
+            <Text style={styles.title}>Reg Readout</Text>
+            <Text style={styles.val}>{i2c_last}</Text>
+          </View>
           <List source="i2c_devs" onSelect="dev" flex={1} />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.I2c.scan()}>
-              <Text>Scan I2C0 Bus</Text>
+              <Text>Scan Bus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.I2c.readReg("dev", 0x00)}>
+              <Text>Reg 0x00</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={() => NativeModules.I2c.readReg("dev", 0xFD)}>
+              <Text>ID 0xFD</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
-              <Text>Back to GPIO</Text>
+              <Text>GPIO</Text>
             </TouchableOpacity>
           </View>
         </View>

@@ -920,6 +920,14 @@ def _compile_js_stmt(
         op = "adc" if m.group(1) == "readAnalog" else m.group(1)
         arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"gpio:{op}:{arg}"
+    m = re.match(r'^NativeModules\.I2c\.readReg\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(0x[0-9a-fA-F]+|\d+))\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"i2c:read:{arg}:{m.group(3)}"
+    m = re.match(r'^NativeModules\.I2c\.writeReg\(\s*(?:["\']([a-zA-Z0-9_]+)["\']|(0x[0-9a-fA-F]+|\d+))\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"i2c:write:{arg}:{m.group(3)}:{m.group(4)}"
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
@@ -3801,6 +3809,8 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Gpio.readAnalog("msg")}><Text>GpioAdc</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Gpio.allOff()}><Text>GpioOff</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.I2c.scan()}><Text>I2cScan</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.I2c.readReg("msg", 0)}><Text>I2cRd</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.I2c.writeReg(0x20, 1, 0xFF)}><Text>I2cWr</Text></TouchableOpacity>'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3819,6 +3829,8 @@ export default function FlowPipeApp() {
         "BTN|GpioAdc|gpio:adc:msg|primary|1",
         "BTN|GpioOff|gpio:all_off|primary|1",
         "BTN|I2cScan|i2c:scan|primary|1",
+        "BTN|I2cRd|i2c:read:msg:0|primary|1",
+        "BTN|I2cWr|i2c:write:0x20:1:0xFF|primary|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

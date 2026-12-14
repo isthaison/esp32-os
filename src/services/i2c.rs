@@ -3,6 +3,7 @@
 use core::fmt::Write;
 
 use crate::drivers::i2c_bus;
+use crate::kernel::app_vm;
 use crate::kernel::sync::Mutex;
 
 use super::OsService;
@@ -13,13 +14,65 @@ struct I2cCache {
     addrs: [u8; MAX_I2C_DEVS],
     count: usize,
     scanned: bool,
+    last_reg: Option<(u8, u8, u8)>,
 }
 
 static CACHE: Mutex<I2cCache> = Mutex::new(I2cCache {
     addrs: [0; MAX_I2C_DEVS],
     count: 0,
     scanned: false,
+    last_reg: None,
 });
+
+/// Parse a 7-bit I2C address or 8-bit register/value (accepts `0x18`, `24`, or `"0x18 ES8311"`).
+fn parse_u8_token(s: &str) -> Option<u8> {
+    let tok = s.trim().split_whitespace().next()?;
+    if let Some(hex) = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")) {
+        u8::from_str_radix(hex, 16).ok()
+    } else {
+        tok.parse::<u8>().ok()
+    }
+}
+
+/// Resolve an I2C address from a literal (`"0x18"`, `"24"`) or an `app_vm` state key.
+fn resolve_addr(arg: &str) -> Option<u8> {
+    let mut buf = [0u8; app_vm::MAX_STR_LEN];
+    let raw = match app_vm::read_str(arg.trim(), &mut buf) {
+        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        None => arg.trim(),
+    };
+    let addr = parse_u8_token(raw)?;
+    if (0x08..=0x77).contains(&addr) {
+        Some(addr)
+    } else {
+        None
+    }
+}
+
+/// Read a single 8-bit register from a 7-bit I2C device and cache `(addr, reg, val)`.
+pub fn read_reg(addr: u8, reg: u8) -> Result<u8, &'static str> {
+    if !i2c_bus::is_ready() {
+        return Err("I2C0 bus not ready");
+    }
+    let mut out = [0u8; 1];
+    i2c_bus::write_read(addr, &[reg], &mut out).map_err(|_| "I2C read NACK/timeout")?;
+    CACHE.with(|c| c.last_reg = Some((addr, reg, out[0])));
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+    Ok(out[0])
+}
+
+/// Write a single 8-bit register value to a 7-bit I2C device.
+pub fn write_reg(addr: u8, reg: u8, val: u8) -> Result<(), &'static str> {
+    if !i2c_bus::is_ready() {
+        return Err("I2C0 bus not ready");
+    }
+    i2c_bus::write(addr, &[reg, val]).map_err(|_| "I2C write NACK/timeout")?;
+    CACHE.with(|c| c.last_reg = Some((addr, reg, val)));
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+    Ok(())
+}
 
 /// Identify well-known onboard and expansion I2C chips by 7-bit address.
 pub fn identify(addr: u8) -> &'static str {
@@ -118,11 +171,50 @@ impl OsService for I2cService {
                 }
                 true
             }
+            "i2c_last" => {
+                match CACHE.with(|c| c.last_reg) {
+                    Some((addr, reg, val)) => {
+                        let _ = write!(out, "0x{:02X}[0x{:02X}] = 0x{:02X} ({})", addr, reg, val, val);
+                    }
+                    None => {
+                        let _ = out.write_str("Select device & Read Reg");
+                    }
+                }
+                true
+            }
             _ => false,
         }
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        if let Some(rest) = cmd.strip_prefix("read:") {
+            let mut parts = rest.split(':');
+            let addr_arg = parts.next().unwrap_or("");
+            let reg_arg = parts.next().unwrap_or("0");
+            let Some(addr) = resolve_addr(addr_arg) else {
+                return Some("Select an I2C device");
+            };
+            let reg = parse_u8_token(reg_arg).unwrap_or(0);
+            return match read_reg(addr, reg) {
+                Ok(_) => Some("I2C reg read OK"),
+                Err(e) => Some(e),
+            };
+        }
+        if let Some(rest) = cmd.strip_prefix("write:") {
+            let mut parts = rest.split(':');
+            let addr_arg = parts.next().unwrap_or("");
+            let reg_arg = parts.next().unwrap_or("0");
+            let val_arg = parts.next().unwrap_or("0");
+            let Some(addr) = resolve_addr(addr_arg) else {
+                return Some("Select an I2C device");
+            };
+            let reg = parse_u8_token(reg_arg).unwrap_or(0);
+            let val = parse_u8_token(val_arg).unwrap_or(0);
+            return match write_reg(addr, reg, val) {
+                Ok(()) => Some("I2C reg written"),
+                Err(e) => Some(e),
+            };
+        }
         match cmd {
             "scan" => {
                 if !i2c_bus::is_ready() {

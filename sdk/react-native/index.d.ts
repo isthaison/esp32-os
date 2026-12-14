@@ -139,6 +139,8 @@ export declare const NativeModules: {
   };
   I2c: {
     scan(): void;
+    readReg(addrOrStateKey: string | number, reg: number): void;
+    writeReg(addrOrStateKey: string | number, reg: number, val: number): void;
   };
   Locale: {
     setLang(lang: "en" | "vi" | "zh"): void;
@@ -376,6 +378,7 @@ declare global {
   const gpio_adc_pct: string;
   const i2c_count: string;
   const i2c_summary: string;
+  const i2c_last: string;
   const fs_files: string;
   const fs_free: string;
   const int_storage: string;

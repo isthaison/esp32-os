@@ -148,5 +148,5 @@ const styles = StyleSheet.create({
   previewCard: { height: 92, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 16 },
   previewHdr: { color: "accent" },
   previewBody: { flex: 1 },
-  actions: { flexDirection: "row", gap: 8, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

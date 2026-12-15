@@ -80,17 +80,17 @@ END
 ENDSCR
 SCR|display|Display & Sound|
 COL|6|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Appearance|1|||1
 TEXT|{theme}|1|muted|right|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|Light / Dark|display:theme|primary|1
 BTN|Accent Color|display:accent|secondary|1
 END
 SLD|Brightness %|bright|10|100|display:bright
 SLD|Speaker Volume %|vol|0|100|beep:vol
-ROW|8|0|42
+ROW|8|0|44
 BTN|Test Beep|beep:880:160|primary|1
 BTN|Mute / Unmute|beep:mute|secondary|1
 END
@@ -98,26 +98,26 @@ END
 ENDSCR
 SCR|security|Security & Alerts|
 COL|6|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Boot Passcode|1|||1
 TEXT|{lock_state}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Auto-Lock Timeout|1|||1
 TEXT|{auto_lock}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Alerts / DND|1|||1
 TEXT|{notif_count} ({notif_unread} new) - DND {dnd_state}|1|muted|right|1
 END
 INP|4-Digit Lock PIN|pin|Default 1234
-ROW|8|0|42
+ROW|8|0|44
 BTN|Save PIN|power:pin:pin|primary|1
 BTN|Auto-Lock|power:autolock_cycle|secondary|1
 BTN|Boot Lock|power:lock_toggle|secondary|1
 BTN|Lock Now|power:lock|danger|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|Open Alerts|notify:open|primary|1
 BTN|Toggle DND|notify:dnd|secondary|1
 BTN|Clear|notify:clear|secondary|1
@@ -126,24 +126,24 @@ END
 ENDSCR
 SCR|language|Language & Time|
 COL|6|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Language|1|||1
 TEXT|{lang}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Date & Sync|1|||1
 TEXT|{date} · {time_synced}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Clock|1|||1
 TEXT|{clock} ({tz})|1|muted|right|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|English|locale:en|secondary|1
 BTN|Tieng Viet|locale:vi|secondary|1
 BTN|Zhongwen|locale:zh|secondary|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|UTC -1h|locale:tz-|secondary|1
 BTN|Sync Net|locale:sync|primary|1
 BTN|12h / 24h|locale:24h|secondary|1
@@ -153,19 +153,19 @@ END
 ENDSCR
 SCR|storage|Storage|
 COL|6|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Internal Flash|1|||1
 TEXT|{int_storage}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|External SD|1|||1
 TEXT|{sd_storage}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Kernel Heap|1|||1
 TEXT|{heap}|1|muted|right|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|Open Files|sys:app:files|primary|1
 BTN|App Store|net:store|secondary|1
 END

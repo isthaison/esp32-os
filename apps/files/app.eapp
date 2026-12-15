@@ -27,7 +27,7 @@ TEXT|Quick Notes|1|||1
 TEXT|/home/note.txt|1|muted|right|0|170
 TEXT|>|1|faint|center|0|14
 END
-ROW|8|0|40
+ROW|8|0|44
 BTN|Mount / Refresh SD|fs:mount_sd|primary|1
 END
 END
@@ -36,7 +36,7 @@ SCR|internal|On My ESP32|
 COL|8|1|0
 L|fs_files|fname|1
 INP|File Name|fname|Tap file or type new name
-ROW|8|0|40
+ROW|8|0|44
 BTN|Open / Edit|ev1|primary|1
 BTN|Delete|fs:rm:fname|danger|1
 END
@@ -49,7 +49,7 @@ TEXT|/home/{fname}|1|accent
 TEXT|{content}|1|||1
 END
 INP|Content|content|Tap to edit file contents...
-ROW|8|0|40
+ROW|8|0|44
 BTN|Save Flash|fs:save:fname:content|primary|1
 BTN|Reload|fs:load:fname:content|secondary|1
 END
@@ -58,7 +58,7 @@ ENDSCR
 SCR|sdcard|SD Card|
 COL|8|1|0
 L|sd_files|fname|1
-ROW|8|0|40
+ROW|8|0|44
 BTN|Read|ev2|primary|1
 BTN|Play WAV|beep:wav_state:fname|secondary|1
 BTN|Copy|fs:sd_import:fname|secondary|1
@@ -72,7 +72,7 @@ COL|6|0|92|0|14|card|16
 TEXT|/sd/{fname}|1|accent
 TEXT|{content}|1|||1
 END
-ROW|8|0|40
+ROW|8|0|44
 BTN|Copy to Flash|fs:sd_import:fname|primary|1
 BTN|Play WAV|beep:wav_state:fname|secondary|1
 BTN|Reload SD|fs:sd_load:fname:content|secondary|1

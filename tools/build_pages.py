@@ -213,10 +213,10 @@ BOARDS: list[dict[str, str]] = [
 
 
 def _svg_mini_ui(sx: int, sy: int, sw: int, sh: int, accent: str, cols: int = 5) -> str:
-    """Render a crisp Liquid Glass mini UI inside a board's display screen."""
+    """Render a crisp Tactile Slate mini UI inside a board's display screen."""
     icons = ["#0A84FF", "#30D158", "#FF9F0A", "#BF5AF2", "#FF453A", "#30B0C7", "#5E5CE6", "#FFD60A"]
     pad = max(10, sw // 22)
-    bar_h = max(12, sh // 12)
+    bar_h = max(14, sh // 11)
     dock_h = max(18, sh // 6)
     dock_w = int(sw * 0.68)
     dock_x = sx + (sw - dock_w) // 2
@@ -245,8 +245,7 @@ def _svg_mini_ui(sx: int, sy: int, sw: int, sh: int, accent: str, cols: int = 5)
             col = icons[idx % len(icons)]
             rad = max(4, icon_sz // 4)
             sq.append(
-                f'<rect x="{ix}" y="{iy}" width="{icon_sz}" height="{icon_sz}" rx="{rad}" fill="{col}" opacity="0.92"/>'
-                f'<rect x="{ix + 1}" y="{iy + 1}" width="{icon_sz - 2}" height="{max(3, icon_sz // 3)}" rx="{max(2, rad - 1)}" fill="#ffffff" opacity="0.22"/>'
+                f'<rect x="{ix}" y="{iy}" width="{icon_sz}" height="{icon_sz}" rx="{rad}" fill="{col}"/>'
             )
             idx += 1
 
@@ -262,18 +261,13 @@ def _svg_mini_ui(sx: int, sy: int, sw: int, sh: int, accent: str, cols: int = 5)
         )
 
     return f"""
-  <defs>
-    <linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#131a29"/>
-      <stop offset="55%" stop-color="#1c2a42"/>
-      <stop offset="100%" stop-color="{accent}" stop-opacity="0.42"/>
-    </linearGradient>
-  </defs>
-  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="10" fill="url(#wp)"/>
-  <text x="{sx + pad}" y="{sy + bar_h}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="{max(8, bar_h - 2)}" font-weight="600" opacity="0.9">09:41</text>
-  <rect x="{sx + sw - pad - 18}" y="{sy + 4}" width="18" height="8" rx="3" fill="#30D158" opacity="0.9"/>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="10" fill="#0E1117"/>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{bar_h + 2}" rx="4" fill="#13171F"/>
+  <line x1="{sx}" y1="{sy + bar_h + 2}" x2="{sx + sw}" y2="{sy + bar_h + 2}" stroke="#222A38" stroke-width="1"/>
+  <text x="{sx + pad}" y="{sy + bar_h - 2}" fill="#F2F5FA" font-family="system-ui,sans-serif" font-size="{max(8, bar_h - 4)}" font-weight="600">09:41</text>
+  <rect x="{sx + sw - pad - 18}" y="{sy + 4}" width="18" height="8" rx="3" fill="{accent}"/>
   {''.join(sq)}
-  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1"/>
+  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#181E28" stroke="#2C3646" stroke-width="1"/>
   {''.join(dock_icons)}"""
 
 
@@ -375,7 +369,7 @@ def render_board_svg(board: dict[str, str]) -> str:
 
 
 def render_board_ui_svg(board: dict[str, str]) -> str:
-    """Render a native-aspect Liquid Glass OS UI showcase SVG tailored to each board."""
+    """Render a native-aspect Tactile Slate OS UI showcase SVG tailored to each board."""
     accent = board["accent"]
     name = html.escape(board["name"])
     disp = html.escape(board["display"])
@@ -416,18 +410,18 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
         dock_x = sx + (sw - dock_w) // 2
         dock_y = sy + sh - dock_h - 12
 
-        # Top smoked status widget card
+        # Top Tactile Slate status widget cards (opaque matte surface)
         w_y = sy + bar_h + 10
         w_h = 54 if sh >= 280 else 0
         widget_svg = ""
         if w_h:
             w_w = (sw - pad * 2 - 12) // 2
             widget_svg = f"""
-  <rect x="{sx + pad}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
-  <text x="{sx + pad + 14}" y="{w_y + 22}" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">DEVICE · {chip}</text>
-  <text x="{sx + pad + 14}" y="{w_y + 42}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="13" font-weight="700">{disp}</text>
-  <rect x="{sx + pad + w_w + 12}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
-  <text x="{sx + pad + w_w + 26}" y="{w_y + 22}" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">OFFICIAL STORE</text>
+  <rect x="{sx + pad}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#181E28"/>
+  <text x="{sx + pad + 14}" y="{w_y + 22}" fill="#9CA8BA" font-family="system-ui,sans-serif" font-size="11" font-weight="600">DEVICE · {chip}</text>
+  <text x="{sx + pad + 14}" y="{w_y + 42}" fill="#F2F5FA" font-family="system-ui,sans-serif" font-size="13" font-weight="700">{disp}</text>
+  <rect x="{sx + pad + w_w + 12}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#181E28"/>
+  <text x="{sx + pad + w_w + 26}" y="{w_y + 22}" fill="#9CA8BA" font-family="system-ui,sans-serif" font-size="11" font-weight="600">OFFICIAL STORE · 20MS UI</text>
   <text x="{sx + pad + w_w + 26}" y="{w_y + 42}" fill="#30D158" font-family="system-ui,sans-serif" font-size="13" font-weight="700">30 Apps · TLS 1.3</text>"""
 
         grid_top = w_y + (w_h + 14 if w_h else 4)
@@ -449,8 +443,7 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
                 rad = max(8, icon_sz // 4)
                 sq.append(
                     f'<rect x="{ix}" y="{iy}" width="{icon_sz}" height="{icon_sz}" rx="{rad}" fill="{col}"/>'
-                    f'<rect x="{ix + 1}" y="{iy + 1}" width="{icon_sz - 2}" height="{icon_sz // 3}" rx="{max(4, rad - 2)}" fill="#ffffff" opacity="0.24"/>'
-                    f'<text x="{ix + icon_sz // 2}" y="{iy + icon_sz + 13}" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">{lbl}</text>'
+                    f'<text x="{ix + icon_sz // 2}" y="{iy + icon_sz + 13}" text-anchor="middle" fill="#F2F5FA" font-family="system-ui,sans-serif" font-size="10">{lbl}</text>'
                 )
                 idx += 1
 
@@ -463,19 +456,14 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
         )
 
         body = f"""
-  <defs>
-    <linearGradient id="scrwp" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#121926"/>
-      <stop offset="55%" stop-color="#1d2c46"/>
-      <stop offset="100%" stop-color="{accent}" stop-opacity="0.5"/>
-    </linearGradient>
-  </defs>
-  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="18" fill="url(#scrwp)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
-  <text x="{sx + pad}" y="{sy + 20}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">09:41</text>
-  <text x="{sx + sw - pad}" y="{sy + 20}" text-anchor="end" fill="#30D158" font-family="system-ui,sans-serif" font-size="11" font-weight="600">Wi-Fi · 100%</text>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="16" fill="#0E1117" stroke="#2C3646" stroke-width="1.5"/>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{bar_h + 2}" rx="12" fill="#13171F"/>
+  <line x1="{sx}" y1="{sy + bar_h + 2}" x2="{sx + sw}" y2="{sy + bar_h + 2}" stroke="#222A38" stroke-width="1"/>
+  <text x="{sx + pad}" y="{sy + 19}" fill="#F2F5FA" font-family="system-ui,sans-serif" font-size="12" font-weight="700">09:41</text>
+  <text x="{sx + sw - pad}" y="{sy + 19}" text-anchor="end" fill="#30D158" font-family="system-ui,sans-serif" font-size="11" font-weight="600">Wi-Fi · 100%</text>
   {widget_svg}
   {''.join(sq)}
-  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.34" stroke-width="1.2"/>
+  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#181E28" stroke="#2C3646" stroke-width="1.2"/>
   {dock_icons}"""
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="{name} UI Showcase">

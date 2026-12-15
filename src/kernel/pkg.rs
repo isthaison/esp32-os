@@ -714,15 +714,27 @@ pub fn icon_hint(id: &str) -> Option<&'static str> {
                                 "volume" | "audio" | "music" => Some("volume"),
                                 "bell" | "alarm" | "clock" => Some("bell"),
                                 "brightness" | "theme" => Some("brightness"),
+                                "lock" => Some("lock"),
+                                "chip" => Some("chip"),
+                                "play" => Some("play"),
+                                "stop" => Some("stop"),
+                                "info" => Some("info"),
+                                "trash" => Some("trash"),
+                                "check" => Some("check"),
                                 "globe" | "language" => Some("globe"),
                                 "power" | "battery" => Some("power"),
                                 "control" | "switches" => Some("control"),
                                 "map" | "maps" => Some("map"),
-                                "search" | "notes" => Some("search"),
+                                "search" => Some("search"),
                                 "oslogo" | "about" => Some("oslogo"),
                                 "dashboard" | "sysmon" => Some("dashboard"),
                                 "wifi" => Some("wifi"),
                                 "bluetooth" => Some("bluetooth"),
+                                "tasks" => Some("tasks"),
+                                "folder" => Some("folder"),
+                                "gear" => Some("gear"),
+                                "calc" => Some("calc"),
+                                "note" | "notes" => Some("note"),
                                 _ => None,
                             };
                         }
@@ -778,40 +790,61 @@ fn parse_index_json(body: &[u8]) -> usize {
         return 0;
     };
     let mut parsed = alloc::vec::Vec::new();
-    let mut rest = text;
-    while parsed.len() < MAX_REMOTE_CATALOG {
-        let Some(open) = rest.find('{') else { break };
-        let after = &rest[open + 1..];
-        let Some(close) = after.find('}') else { break };
-        let obj = &after[..close];
-        if let (Some(id), Some(title), Some(entry)) = (
-            json_str_field(obj, "id"),
-            json_str_field(obj, "title"),
-            json_str_field(obj, "entry"),
-        ) {
-            if valid_id(id) {
-                let mut item = RemoteApp::empty();
-                let il = id.len().min(MAX_ID_LEN);
-                item.id[..il].copy_from_slice(&id.as_bytes()[..il]);
-                item.id_len = il as u8;
-                let tl = title.len().min(MAX_TITLE_LEN);
-                item.title[..tl].copy_from_slice(&title.as_bytes()[..tl]);
-                item.title_len = tl as u8;
-                if let Some(desc) = json_str_field(obj, "description") {
-                    let dl = desc.len().min(MAX_DESC_LEN);
-                    item.desc[..dl].copy_from_slice(&desc.as_bytes()[..dl]);
-                    item.desc_len = dl as u8;
+    let bytes = text.as_bytes();
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut leaf_open: Option<usize> = None;
+
+    for (idx, &b) in bytes.iter().enumerate() {
+        if parsed.len() >= MAX_REMOTE_CATALOG {
+            break;
+        }
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+        } else if b == b'{' {
+            leaf_open = Some(idx);
+        } else if b == b'}' {
+            if let Some(open) = leaf_open.take() {
+                let obj = &text[open + 1..idx];
+                if let (Some(id), Some(title), Some(entry)) = (
+                    json_str_field(obj, "id"),
+                    json_str_field(obj, "title"),
+                    json_str_field(obj, "entry"),
+                ) {
+                    if valid_id(id) {
+                        let mut item = RemoteApp::empty();
+                        let il = id.len().min(MAX_ID_LEN);
+                        item.id[..il].copy_from_slice(&id.as_bytes()[..il]);
+                        item.id_len = il as u8;
+                        let tl = title.len().min(MAX_TITLE_LEN);
+                        item.title[..tl].copy_from_slice(&title.as_bytes()[..tl]);
+                        item.title_len = tl as u8;
+                        if let Some(desc) = json_str_field(obj, "description") {
+                            let dl = desc.len().min(MAX_DESC_LEN);
+                            item.desc[..dl].copy_from_slice(&desc.as_bytes()[..dl]);
+                            item.desc_len = dl as u8;
+                        }
+                        let el = entry.len().min(MAX_ENTRY_LEN);
+                        item.entry[..el].copy_from_slice(&entry.as_bytes()[..el]);
+                        item.entry_len = el as u8;
+                        if let Some(col) = json_str_field(obj, "color") {
+                            item.color = parse_hex_color(col);
+                        }
+                        parsed.push(item);
+                    }
                 }
-                let el = entry.len().min(MAX_ENTRY_LEN);
-                item.entry[..el].copy_from_slice(&entry.as_bytes()[..el]);
-                item.entry_len = el as u8;
-                if let Some(col) = json_str_field(obj, "color") {
-                    item.color = parse_hex_color(col);
-                }
-                parsed.push(item);
             }
         }
-        rest = &after[close + 1..];
     }
     let count = parsed.len();
     PKG.with(|st| {
@@ -970,8 +1003,10 @@ fn spawn_fetch_colored(
             }
         };
         if !ok {
+            PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
             return Err("network offline or HTTP busy");
         }
+        PKG.with(|st| st.sync_msg = "Downloading app...");
         let id_s = String::from(id);
         let title_s = String::from(title);
         let _ = crate::kernel::executor::spawn("pkg-fetch", async move {
@@ -999,6 +1034,7 @@ fn spawn_fetch_colored(
                     let body = crate::drivers::net_s3::take_http_body();
                     match install(&id_s, &title_s, color, &body) {
                         Ok(()) => {
+                            PKG.with(|st| st.sync_msg = "App installed");
                             #[cfg(feature = "has-display")]
                             crate::gui::mark_dirty();
                             crate::kprintln!(
@@ -1007,7 +1043,12 @@ fn spawn_fetch_colored(
                                 body.len()
                             );
                         }
-                        Err(e) => crate::kprintln!("pkg: install '{}' failed: {}", id_s, e),
+                        Err(e) => {
+                            PKG.with(|st| st.sync_msg = e);
+                            #[cfg(feature = "has-display")]
+                            crate::gui::mark_dirty();
+                            crate::kprintln!("pkg: install '{}' failed: {}", id_s, e);
+                        }
                     }
                     return;
                 }
@@ -1016,10 +1057,17 @@ fn spawn_fetch_colored(
                     let msg = crate::drivers::net_c6::http_error();
                     #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
                     let msg = crate::drivers::net_s3::http_error();
-                    crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, msg);
+                    let label = if msg.is_empty() { "Download failed" } else { msg };
+                    PKG.with(|st| st.sync_msg = label);
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, label);
                     return;
                 }
             }
+            PKG.with(|st| st.sync_msg = "Download timed out");
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
             crate::kprintln!("pkg: fetch '{}' timed out", id_s);
         });
         Ok(())

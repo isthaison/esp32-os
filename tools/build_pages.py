@@ -622,72 +622,68 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {{
-      --bg: #141820;
-      --bg-mid: #1c222e;
-      --glass: rgba(40, 46, 60, 0.72);
-      --smoked: rgba(34, 39, 50, 0.78);
-      --text: #f5f7fb;
-      --muted: #9ba5b8;
-      --accent: #0a84ff;
-      --green: #30d158;
-      --orange: #ff9f0a;
+      --bg: #0E1117;
+      --bg-mid: #13171F;
+      --chrome: #13171F;
+      --surface: #181E28;
+      --surface-hi: #242C3A;
+      --border: #2C3646;
+      --divider: #222A38;
+      --glass: #181E28;
+      --smoked: #181E28;
+      --text: #F2F5FA;
+      --muted: #9CA8BA;
+      --accent: #0A84FF;
+      --green: #30D158;
+      --orange: #FF9F0A;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     html, body {{ overflow-x: hidden; scroll-behavior: smooth; }}
     body {{
       font-family: "Prompt", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
       color: var(--text);
-      background: linear-gradient(160deg, #121722 0%, #1c2436 48%, #122132 100%);
+      background: var(--bg);
       min-height: 100vh;
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }}
     .wrap {{ max-width: 1180px; margin: 0 auto; padding: 24px 18px 72px; }}
     .glass-card {{
-      background: var(--glass);
-      backdrop-filter: blur(22px) saturate(140%);
-      -webkit-backdrop-filter: blur(22px) saturate(140%);
-      border-radius: 22px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-top-color: rgba(255, 255, 255, 0.36);
-      border-left-color: rgba(255, 255, 255, 0.24);
-      border-bottom-color: rgba(255, 255, 255, 0.22);
-      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      background: var(--surface);
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
     }}
     .smoked-card {{
-      background: var(--smoked);
-      border-radius: 16px;
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-top-color: rgba(255, 255, 255, 0.18);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26);
+      background: var(--surface);
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
     }}
     .glass-pill {{
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      min-height: 40px;
+      min-height: 44px;
       padding: 8px 16px;
-      border-radius: 999px;
-      background: rgba(44, 50, 64, 0.78);
+      border-radius: 12px;
+      background: var(--surface-hi);
       color: var(--text);
       text-decoration: none;
       font-size: 14px;
       font-weight: 500;
       white-space: nowrap;
       cursor: pointer;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-top-color: rgba(255, 255, 255, 0.42);
-      border-left-color: rgba(255, 255, 255, 0.28);
-      border-bottom-color: rgba(255, 255, 255, 0.26);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
-      transition: transform 0.16s ease, background 0.16s ease;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
     }}
-    .glass-pill.sm {{ min-height: 36px; padding: 6px 14px; font-size: 13px; }}
-    .glass-pill:hover {{ transform: translateY(-1px); background: rgba(56, 64, 82, 0.88); }}
+    .glass-pill.sm {{ min-height: 44px; padding: 6px 14px; font-size: 13px; }}
+    .glass-pill:hover {{ transform: translateY(-1px); background: #2B3545; border-color: #3C4A60; }}
     .glass-pill.primary, .glass-pill.active {{
-      background: linear-gradient(180deg, #1f93ff 0%, #0a84ff 100%);
-      border-color: rgba(255, 255, 255, 0.34);
+      background: var(--accent);
+      border-color: #2994FF;
       color: #fff;
     }}
     header.nav {{
@@ -949,7 +945,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
         <div class="glass-card stat-box"><div class="stat-val">{len(BOARDS)}</div><div class="stat-lbl">Supported ESP32 Boards</div></div>
         <div class="glass-card stat-box"><div class="stat-val">{len(apps)}</div><div class="stat-lbl">React Native TSX Apps</div></div>
         <div class="glass-card stat-box"><div class="stat-val">{total_eapp_kb:.1f} KiB</div><div class="stat-lbl">Total .eapp Ecosystem</div></div>
-        <div class="glass-card stat-box"><div class="stat-val">60 FPS</div><div class="stat-lbl">Zero-Drift DSI &amp; RGB DMA</div></div>
+        <div class="glass-card stat-box"><div class="stat-val">20ms</div><div class="stat-lbl">Tactile Slate Frame Draw</div></div>
       </div>
     </section>
 

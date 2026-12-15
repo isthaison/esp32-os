@@ -884,13 +884,14 @@ fn draw_alarm_overlay(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
     let compact = ch < 240;
-    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(4, 8, 16), 210);
+    // Fast 1-instruction 50% bit-shift scrim (avoids slow SWAR pixel loop)
+    canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 140);
 
     let layout = alarm_overlay_geometry(cw, ch);
     let (x, y, w, h) = layout.card;
     let pulse = ((frame.now_ms / 500) & 1) == 0;
     let rim = if pulse { theme::AMBER } else { theme::RED };
-    canvas.liquid_glass(x, y, w, h, 28, theme::surface(), 242);
+    canvas.liquid_glass(x, y, w, h, 20, theme::surface(), 255);
     canvas.round_rect_stroke(x, y, w, h, 28, rim);
 
     let cx = x + w / 2;

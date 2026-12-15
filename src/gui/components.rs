@@ -159,20 +159,14 @@ pub fn button(
         }
     };
 
-    // WWDC 2025 Capsule geometry (r = h / 2):
-    // Secondary uses floating Liquid Glass capsule; Primary/Danger/Success use vibrant filled glass pills.
+    // Tactile Slate Capsule geometry (r = h / 2):
+    // Secondary uses surface_hi + border hairline; Primary/Danger/Success use vibrant solid pills.
     let rad = (h / 2).max(8);
     if matches!(style, ButtonStyle::Secondary) || matches!(style, ButtonStyle::Toggle(false)) {
-        let glass_tint = if pressed {
-            p.border
-        } else if theme::mode() == theme::ThemeMode::Light {
-            theme::rgb(255, 255, 255)
-        } else {
-            theme::rgb(42, 47, 59)
-        };
-        canvas.liquid_glass(x, y, w, h, rad, glass_tint, 198);
+        let btn_tint = if pressed { p.border } else { p.surface_hi };
+        canvas.liquid_glass(x, y, w, h, rad, btn_tint, 255);
     } else {
-        canvas.liquid_glass(x, y, w, h, rad, fill, 232);
+        canvas.liquid_glass(x, y, w, h, rad, fill, 255);
     }
     let dy = if pressed { 1 } else { 0 };
     let label = truncate_px(label, (w - 12).max(8), 1);
@@ -262,7 +256,7 @@ pub fn text_field(
     }
 }
 
-/// Flat surface card with `onpress` border & surface highlight (no drop shadow).
+/// Flat matte surface card with `onpress` highlight (Tactile Slate r = 16).
 pub fn card(
     canvas: &mut Canvas,
     x: i32,
@@ -274,19 +268,12 @@ pub fn card(
     pressed: bool,
 ) {
     let p = theme::current();
-    let tint = if pressed {
-        p.surface_hi
-    } else if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(255, 255, 255)
-    } else {
-        theme::rgb(36, 42, 54)
-    };
-    // WWDC 2025 Liquid Glass card (smoked translucent body + 45-degree specular rim)
-    canvas.liquid_glass(x, y, w, h, 20, tint, 178);
+    let tint = if pressed { p.surface_hi } else { p.surface };
+    canvas.smoked_card(x, y, w, h, 16, tint, 255);
     canvas.text_tracked(
-        x + 16,
+        x + 14,
         y + 12,
-        truncate(title, ((w - 32) / 6).max(1) as usize),
+        truncate_px(title, (w - 28).max(8), 1),
         1,
         accent,
         1,
@@ -398,14 +385,9 @@ pub fn list_row(
     let fg = if pressed { theme::rgb(255, 255, 255) } else { p.text };
     let r_col = if pressed { theme::rgb(255, 255, 255) } else { right_color };
     if pressed {
-        canvas.smoked_card(x, y, w, h, 14, p.accent, 230);
+        canvas.smoked_card(x, y, w, h, 14, p.accent, 255);
     } else {
-        let card_tint = if theme::mode() == theme::ThemeMode::Light {
-            theme::rgb(255, 255, 255)
-        } else {
-            theme::rgb(38, 43, 54)
-        };
-        canvas.smoked_card(x, y, w, h, 14, card_tint, 205);
+        canvas.smoked_card(x, y, w, h, 14, p.surface, 255);
     }
     let rw = Canvas::text_width(right, 1).min((w / 2).max(24));
     let right_fit = truncate_px(right, rw, 1);
@@ -467,15 +449,18 @@ pub fn slider(
     let fill_w = (knob_x - x + knob_w / 2).clamp(track_h, w);
     canvas.round_rect(x, track_y, fill_w, track_h, track_h / 2, accent);
 
-    // WWDC 2025 Liquid Glass capsule thumb
+    // Tactile Slate high-contrast capsule thumb
     let thumb_tint = if active {
-        theme::rgb(235, 242, 255)
+        accent
     } else if theme::mode() == theme::ThemeMode::Light {
         theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(72, 80, 96)
+        theme::rgb(236, 240, 248)
     };
-    canvas.liquid_glass(knob_x, knob_y, knob_w, knob_h, knob_h / 2, thumb_tint, if active { 230 } else { 190 });
+    canvas.round_rect(knob_x, knob_y, knob_w, knob_h, knob_h / 2, thumb_tint);
+    if !active {
+        canvas.round_rect_stroke(knob_x, knob_y, knob_w, knob_h, knob_h / 2, p.border);
+    }
 }
 
 /// Map a touch X coordinate inside `rect` to `[min, max]`.

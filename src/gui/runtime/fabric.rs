@@ -1212,15 +1212,11 @@ fn draw_script(
             let (x, y, w, h) = tree.layout.nodes[hi].rect;
             if w > 0 && h > 0 {
                 if scroll > 0 {
-                    let bar_tint = if theme::mode() == theme::ThemeMode::Light {
-                        theme::rgb(232, 240, 252)
-                    } else {
-                        theme::rgb(12, 22, 46)
-                    };
-                    canvas.fill_rect_alpha(0, vp.1 - 12, width, h + 14, bar_tint, 210);
+                    canvas.fill_rect(0, vp.1 - 4, width, h + 6, theme::bg());
+                    canvas.hline(0, vp.1 + h + 1, width, theme::divider());
                 }
                 let compact = height < 240;
-                // WWDC 2025 Floating Liquid Glass Capsule Back/Home Pill
+                // Tactile Slate Back/Home Capsule Pill
                 let pill_w = if compact { 64 } else { 78 };
                 let pill_h = if compact { 22 } else { 30 };
                 let pill_y = y + (h - pill_h) / 2;
@@ -1228,12 +1224,10 @@ fn draw_script(
                 let back_pressed = components::is_pressed(frame.press_pos, pill_rect, 4);
                 let pill_tint = if back_pressed {
                     theme::surface_hi()
-                } else if theme::mode() == theme::ThemeMode::Light {
-                    theme::rgb(255, 255, 255)
                 } else {
-                    theme::rgb(42, 48, 60)
+                    theme::surface()
                 };
-                canvas.liquid_glass(x, pill_y, pill_w, pill_h, pill_h / 2, pill_tint, 196);
+                canvas.liquid_glass(x, pill_y, pill_w, pill_h, pill_h / 2, pill_tint, 255);
                 let back_col = if back_pressed { theme::text() } else { theme::BLUE };
                 let back_lbl = if nav_depth() > 0 { "< Back" } else { "< Home" };
                 canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
@@ -1264,12 +1258,12 @@ fn draw_script(
         }
     }
 
-    // Modern iOS 18 on-screen touch QWERTY keyboard overlay with frosted dark backdrop
+    // Tactile Slate on-screen touch QWERTY keyboard overlay (1-instruction 50% dim scrim)
     if has_focused_input() {
         let (kb_top, kb_bottom) = kb_bounds(height);
         let panel_top = kb_top - 34;
-        canvas.fill_rect_alpha(0, 0, width, panel_top, theme::rgb(0, 0, 0), 110);
-        canvas.liquid_glass(4, panel_top, width - 8, kb_bottom - panel_top + 4, 24, theme::surface(), 240);
+        canvas.fill_rect_alpha(0, 0, width, panel_top, theme::rgb(0, 0, 0), 128);
+        canvas.liquid_glass(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::surface(), 255);
 
         let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
         let klen = FOCUS.with(|f| {

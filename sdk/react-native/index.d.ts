@@ -101,6 +101,7 @@ export declare const NativeModules: {
   };
   Camera: {
     capture(): void;
+    clear(): void;
     cycleFilter(): void;
     toggleZoom(): void;
     evUp(): void;
@@ -294,7 +295,7 @@ export declare function Switch(props: {
 
 export declare function NativeView(props: {
   key?: string | number;
-  provider: "cam";
+  provider: "cam" | "photo";
   style?: ViewStyle;
   flex?: number;
 }): any;
@@ -378,6 +379,8 @@ export declare function FlatList<T = any>(props: {
 declare global {
   // OS Service template variables resolved at runtime by src/services/*.rs
   const cam: string;
+  const cam_sensor: string;
+  const cam_last: string;
   const volume: string;
   const ble: string;
   const ble_state: string;

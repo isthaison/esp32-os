@@ -39,6 +39,7 @@ VALID_OPCODES = {
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "i2c:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins", "i2c_devs"}
+VALID_VIEW_PROVIDERS = {"cam", "photo"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -167,6 +168,10 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             if len(parts) < 2 or parts[1] not in VALID_LIST_SOURCES:
                 src = parts[1] if len(parts) >= 2 else ""
                 errors.append(f"{app_name}:app.eapp:{lineno}: unknown List source '{src}'")
+        elif op in ("V", "VIEW"):
+            if len(parts) < 2 or parts[1] not in VALID_VIEW_PROVIDERS:
+                prov = parts[1] if len(parts) >= 2 else ""
+                errors.append(f"{app_name}:app.eapp:{lineno}: unknown NativeView provider '{prov}'")
         elif op == "TOG":
             if len(parts) < 3 or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: TOG requires TOG|label|state_key|[action]")
@@ -996,6 +1001,7 @@ def _compile_js_stmt(
         return f"fs:rm:{m.group(1)}"
     rn_map = {
         "NativeModules.Camera.capture()": "cam:capture",
+        "NativeModules.Camera.clear()": "cam:clear",
         "NativeModules.Camera.cycleFilter()": "cam:filter",
         "NativeModules.Camera.toggleZoom()": "cam:zoom",
         "NativeModules.Camera.evUp()": "cam:ev+",
@@ -3850,6 +3856,7 @@ export default function FlowPipeApp() {
         ("stray_endif", any("stray ENDIF" in e for e in validate_eapp_text("bad", "H|T|S\nENDIF\n"))),
         ("unclosed_while", any("unclosed 'while'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|while x>0;set x=x-1\n"))),
         ("stray_end", any("stray 'end'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|set x=1;end\n"))),
+        ("bad_view_provider", any("unknown NativeView provider" in e for e in validate_eapp_text("bad", "H|T|S\nVIEW|unknown|1\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:
@@ -3882,6 +3889,8 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Audio.testMic()}><Text>Mic</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.echoTest()}><Text>Echo</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Pkg.install("msg")}><Text>PkgInst</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Camera.clear()}><Text>CamClr</Text></TouchableOpacity>'
+        '<NativeView provider="photo" />'
         '</SafeAreaView>);\n'
         '}\n'
     )
@@ -3906,6 +3915,8 @@ export default function FlowPipeApp() {
         "BTN|Mic|beep:mic|primary|1",
         "BTN|Echo|beep:echo|primary|1",
         "BTN|PkgInst|pkg:install:msg|primary|1",
+        "BTN|CamClr|cam:clear|primary|1",
+        "VIEW|photo|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]
     if avfailed:

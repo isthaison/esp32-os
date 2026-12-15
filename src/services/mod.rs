@@ -114,6 +114,7 @@ pub fn draw_view(
 ) -> bool {
     match kind {
         "cam" => camera::draw_view(canvas, rect, now_ms),
+        "photo" => camera::draw_photo_view(canvas, rect),
         _ => false,
     }
 }

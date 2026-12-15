@@ -180,6 +180,11 @@ impl VdmaChannel {
         Self { channel_id }
     }
 
+    /// Re-attach to an already configured VDMA channel for halt recovery.
+    pub(super) const fn from_id(channel_id: u8) -> Self {
+        Self { channel_id }
+    }
+
     /// Points the channel's LLP at `item` and enables the channel.
     pub(super) fn start(&mut self, item: &VdmaLinkItem) {
         let addr = item as *const VdmaLinkItem as u32;

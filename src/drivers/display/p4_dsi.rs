@@ -195,14 +195,14 @@ impl Display {
     ) -> Result<Self, &'static str> {
         let delay = Delay::new();
 
-        // Panel reset is active-low; hold it for 10 ms, then let the panel
+        // Panel reset is active-low; hold it for 20 ms, then let the panel
         // settle before the DSI link starts.
         let mut reset = Output::new(
             unsafe { AnyPin::steal(profile.reset) },
             Level::Low,
             OutputConfig::default(),
         );
-        delay.delay_millis(10);
+        delay.delay_millis(20);
         reset.set_high();
         delay.delay_millis(120);
 
@@ -286,6 +286,9 @@ impl Display {
         };
         {
             let mut dbi = bus.dbi(0);
+            // Software reset clears any stale BIST / blue-screen state on warm resets.
+            let _ = dbi.write_cmd(0x01, &[]);
+            delay.delay_millis(120);
             for &(cmd, params) in panel_init {
                 dbi.write_cmd(cmd, params)
                     .map_err(|_| "panel init command failed")?;

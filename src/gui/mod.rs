@@ -1188,7 +1188,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                 || anim_active
                 || scroll_job.is_some()
                 || periodic;
-            if draw && state.enabled {
+            if draw && state.enabled && !first_frame {
                 state.dirty = false;
             }
             (

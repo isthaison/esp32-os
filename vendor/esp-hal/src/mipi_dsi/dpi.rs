@@ -481,6 +481,13 @@ impl<'d> DsiDpi<'d> {
                 lli.rearm();
             }
             storage.writeback();
+
+            // Auto-restart VDMA if a long critical section / Flash write drained the LLI ring.
+            let ch_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed);
+            if (VDMA::regs().chen0().read().bits() & (1 << ch_id)) == 0 {
+                let mut vdma_ch = VdmaChannel::from_id(ch_id);
+                vdma_ch.start(&storage[0]);
+            }
         });
 
         self.current_fb = back;

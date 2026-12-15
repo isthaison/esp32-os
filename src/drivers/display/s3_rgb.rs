@@ -5,7 +5,7 @@ use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, DpiTransfer, Format, FrameTiming};
 use esp_hal::lcd_cam::lcd::{ClockMode, Phase, Polarity};
-use esp_hal::peripherals::{DMA_CH0, LCD_CAM, PSRAM};
+use esp_hal::peripherals::{DMA, DMA_CH0, LCD_CAM, PSRAM};
 use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
 use esp_hal::time::Rate;
 
@@ -165,17 +165,21 @@ impl S3RgbDisplay {
         let fb_len = fb.len() / BYTES_PER_PIXEL;
         let descriptors = unsafe { &mut *core::ptr::addr_of_mut!(DMA_DESCRIPTORS) };
         let tx_buf = PsramFrameBuf { descriptors, fb };
-        // Match ESP-IDF: continuous RGB output + low AFIFO refill threshold (11) so GDMA refills
-        // early before FIFO can ever underrun and shift the image.
+        let xfer = dpi
+            .send(true, tx_buf)
+            .map_err(|_| "LCD_CAM DPI continuous send failed")?;
+        // Raise GDMA CH0 TX priority above CPU/Flash cache fetches on shared Octal SPI0/PSRAM.
+        DMA::regs()
+            .ch(0)
+            .out_pri()
+            .write(|w| unsafe { w.tx_pri().bits(9) });
+        // Apply continuous RGB output + AFIFO refill threshold (11) AFTER Dpi::send() resets LCD_CAM.
         LCD_CAM::regs()
             .lcd_misc()
             .modify(|_, w| unsafe { w.lcd_afifo_threshold_num().bits(11) });
         LCD_CAM::regs()
             .lcd_user()
-            .modify(|_, w| w.lcd_always_out_en().set_bit());
-        let xfer = dpi
-            .send(true, tx_buf)
-            .map_err(|_| "LCD_CAM DPI continuous send failed")?;
+            .modify(|_, w| w.lcd_always_out_en().set_bit().lcd_update().set_bit());
 
         let backlight = profile.backlight.map(|pin| {
             Output::new(

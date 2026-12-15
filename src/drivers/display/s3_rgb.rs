@@ -1,11 +1,14 @@
 //! 16-bit RGB565 parallel LCD (`LCD_CAM` DPI) driver for ESP32-S3 boards.
 
-use esp_hal::dma::{BurstConfig, DmaDescriptor, DmaTxBuffer, ExternalBurstConfig, Preparation};
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use esp_hal::dma::{BurstConfig, DmaDescriptor, DmaTxBuffer, Preparation};
 use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig};
+use esp_hal::interrupt::{self, Priority};
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::dpi::{self, Dpi, DpiTransfer, Format, FrameTiming};
 use esp_hal::lcd_cam::lcd::{ClockMode, Phase, Polarity};
-use esp_hal::peripherals::{DMA, DMA_CH0, LCD_CAM, PSRAM};
+use esp_hal::peripherals::{DMA, DMA_CH0, Interrupt, LCD_CAM, PSRAM};
 use esp_hal::psram::{Psram, PsramConfig, SpiRamFreq};
 use esp_hal::time::Rate;
 
@@ -15,43 +18,104 @@ use crate::drivers::ch422g;
 
 pub const BYTES_PER_PIXEL: usize = 2;
 
-/// Number of DMA descriptors needed for an 800x480 RGB565 frame (768 KiB / 4092 B = 188).
-const DMA_DESC_COUNT: usize = 200;
+/// Number of scanlines per ping-pong internal SRAM bounce buffer (4 lines = 6.4 KiB at 800px;
+/// divides 480 evenly into 120 chunks and leaves full stack headroom alongside Wi-Fi/BLE DRAM).
+const BOUNCE_LINES: usize = 4;
+const MAX_WIDTH: usize = 800;
+const MAX_BOUNCE_WORDS: usize = (MAX_WIDTH * BOUNCE_LINES * BYTES_PER_PIXEL) / 4;
+
+/// Ping-pong internal DRAM bounce buffers: GDMA reads 100% from internal SRAM (zero SPI0/PSRAM
+/// contention with Flash instruction cache), eliminating RGB LCD image drift completely.
+static mut BOUNCE_A: [u32; MAX_BOUNCE_WORDS] = [0; MAX_BOUNCE_WORDS];
+static mut BOUNCE_B: [u32; MAX_BOUNCE_WORDS] = [0; MAX_BOUNCE_WORDS];
+
+/// 4 descriptors per half (4 × 4000 B = 16,000 B for 800×10 RGB565), 8 descriptors in a ring.
+const DESC_PER_HALF: usize = 4;
+const DMA_DESC_COUNT: usize = DESC_PER_HALF * 2;
 static mut DMA_DESCRIPTORS: [DmaDescriptor; DMA_DESC_COUNT] =
     [DmaDescriptor::EMPTY; DMA_DESC_COUNT];
 
-const DMA_CHUNK_SIZE: usize = 4032;
+static BOUNCE_SRC_ADDR: AtomicUsize = AtomicUsize::new(0);
+static BOUNCE_FB_BYTES: AtomicUsize = AtomicUsize::new(0);
+static BOUNCE_CHUNK_BYTES: AtomicUsize = AtomicUsize::new(0);
+static BOUNCE_OFFSET: AtomicUsize = AtomicUsize::new(0);
+static BOUNCE_EOF_A_ADDR: AtomicUsize = AtomicUsize::new(0);
 
-struct PsramFrameBuf {
-    descriptors: &'static mut [DmaDescriptor],
-    fb: &'static mut [u8],
+#[esp_hal::ram]
+#[esp_hal::handler(priority = Priority::Priority3)]
+fn dma_out_ch0_isr() {
+    let ch0 = DMA::regs().ch(0);
+    ch0.out_int().clr().write(|w| w.out_eof().clear_bit_by_one());
+
+    let eof_addr = ch0.out_eof_des_addr().read().out_eof_des_addr().bits() as usize;
+    let src_base = BOUNCE_SRC_ADDR.load(Ordering::Relaxed);
+    let fb_bytes = BOUNCE_FB_BYTES.load(Ordering::Relaxed);
+    let chunk = BOUNCE_CHUNK_BYTES.load(Ordering::Relaxed);
+    if src_base == 0 || fb_bytes == 0 || chunk == 0 {
+        return;
+    }
+
+    let mut off = BOUNCE_OFFSET.load(Ordering::Relaxed);
+    let dst_ptr = if eof_addr == BOUNCE_EOF_A_ADDR.load(Ordering::Relaxed) {
+        core::ptr::addr_of_mut!(BOUNCE_A) as *mut u32
+    } else {
+        core::ptr::addr_of_mut!(BOUNCE_B) as *mut u32
+    };
+
+    let src_ptr = (src_base + off) as *const u32;
+    let words = chunk / 4;
+    unsafe {
+        core::ptr::copy_nonoverlapping(src_ptr, dst_ptr, words);
+    }
+
+    off += chunk;
+    if off >= fb_bytes {
+        off = 0;
+    }
+    BOUNCE_OFFSET.store(off, Ordering::Relaxed);
 }
 
-unsafe impl DmaTxBuffer for PsramFrameBuf {
+struct BounceRingBuf {
+    descriptors: &'static mut [DmaDescriptor],
+    chunk_bytes: usize,
+}
+
+unsafe impl DmaTxBuffer for BounceRingBuf {
     type View = ();
     type Final = ();
 
     fn prepare(&mut self) -> Preparation {
-        let count = self.fb.len().div_ceil(DMA_CHUNK_SIZE);
-        for i in 0..count {
-            let offset = i * DMA_CHUNK_SIZE;
-            let len = (self.fb.len() - offset).min(DMA_CHUNK_SIZE);
-            let is_last = i + 1 == count;
-            let next_ptr = &raw mut self.descriptors[(i + 1) % count];
-            let desc = &mut self.descriptors[i];
-            desc.buffer = unsafe { self.fb.as_mut_ptr().add(offset) };
-            desc.set_size(len);
-            desc.set_length(len);
-            desc.reset_for_tx(is_last);
-            desc.next = next_ptr;
+        let base_a = core::ptr::addr_of_mut!(BOUNCE_A) as *mut u8;
+        let base_b = core::ptr::addr_of_mut!(BOUNCE_B) as *mut u8;
+        let part = self.chunk_bytes / DESC_PER_HALF;
+        for half in 0..2 {
+            let base = if half == 0 { base_a } else { base_b };
+            for i in 0..DESC_PER_HALF {
+                let idx = half * DESC_PER_HALF + i;
+                let is_last = i + 1 == DESC_PER_HALF;
+                let offset = i * part;
+                let len = if is_last {
+                    self.chunk_bytes - offset
+                } else {
+                    part
+                };
+                let next_ptr = &raw mut self.descriptors[(idx + 1) % DMA_DESC_COUNT];
+                let desc = &mut self.descriptors[idx];
+                desc.buffer = unsafe { base.add(offset) };
+                desc.set_size(len);
+                desc.set_length(len);
+                desc.reset_for_tx(is_last);
+                desc.next = next_ptr;
+            }
         }
+        BOUNCE_EOF_A_ADDR.store(
+            &raw const self.descriptors[DESC_PER_HALF - 1] as usize,
+            Ordering::Relaxed,
+        );
         Preparation {
             start: self.descriptors.as_mut_ptr(),
-            accesses_psram: true,
-            burst_transfer: BurstConfig {
-                external_memory: ExternalBurstConfig::Size64,
-                ..BurstConfig::DEFAULT
-            },
+            accesses_psram: false,
+            burst_transfer: BurstConfig::DEFAULT,
             check_owner: Some(false),
             auto_write_back: false,
         }
@@ -63,7 +127,7 @@ unsafe impl DmaTxBuffer for PsramFrameBuf {
 
 /// Initialised ESP32-S3 RGB565 parallel LCD panel streaming continuously from PSRAM.
 pub struct S3RgbDisplay {
-    _xfer: DpiTransfer<'static, PsramFrameBuf, esp_hal::Blocking>,
+    _xfer: DpiTransfer<'static, BounceRingBuf, esp_hal::Blocking>,
     front_ptr: *mut u16,
     back_ptr: *mut u16,
     fb_len: usize,
@@ -99,7 +163,6 @@ impl S3RgbDisplay {
         let back_fb = unsafe { core::slice::from_raw_parts_mut(raw.add(fb_bytes), fb_bytes) };
         fb.fill(0);
         back_fb.fill(0);
-        writeback_dcache(raw as u32, (fb_bytes * 2) as u32);
         crate::kernel::heap::register_psram(raw as usize, size, fb_bytes * 2);
         kprintln!(
             "psram: {} KiB mapped at {:#010x}",
@@ -163,23 +226,36 @@ impl S3RgbDisplay {
         let front_ptr = fb.as_mut_ptr() as *mut u16;
         let back_ptr = back_fb.as_mut_ptr() as *mut u16;
         let fb_len = fb.len() / BYTES_PER_PIXEL;
+        let chunk_bytes = (profile.width as usize) * BOUNCE_LINES * BYTES_PER_PIXEL;
+        BOUNCE_SRC_ADDR.store(fb.as_ptr() as usize, Ordering::Relaxed);
+        BOUNCE_FB_BYTES.store(fb_bytes, Ordering::Relaxed);
+        BOUNCE_CHUNK_BYTES.store(chunk_bytes, Ordering::Relaxed);
+        BOUNCE_OFFSET.store((chunk_bytes * 2) % fb_bytes, Ordering::Relaxed);
+        unsafe {
+            let words = chunk_bytes / 4;
+            core::ptr::write_bytes(core::ptr::addr_of_mut!(BOUNCE_A) as *mut u32, 0, words);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!(BOUNCE_B) as *mut u32, 0, words);
+        }
+
         let descriptors = unsafe { &mut *core::ptr::addr_of_mut!(DMA_DESCRIPTORS) };
-        let tx_buf = PsramFrameBuf { descriptors, fb };
-        let xfer = dpi
-            .send(true, tx_buf)
-            .map_err(|_| "LCD_CAM DPI continuous send failed")?;
-        // Raise GDMA CH0 TX priority above CPU/Flash cache fetches on shared Octal SPI0/PSRAM.
-        DMA::regs()
-            .ch(0)
-            .out_pri()
-            .write(|w| unsafe { w.tx_pri().bits(9) });
-        // Apply continuous RGB output + AFIFO refill threshold (11) AFTER Dpi::send() resets LCD_CAM.
+        let tx_buf = BounceRingBuf {
+            descriptors,
+            chunk_bytes,
+        };
+        // Set Async TX FIFO refill threshold to 11 (ESP-IDF recommendation) before starting DMA.
         LCD_CAM::regs()
             .lcd_misc()
             .modify(|_, w| unsafe { w.lcd_afifo_threshold_num().bits(11) });
-        LCD_CAM::regs()
-            .lcd_user()
-            .modify(|_, w| w.lcd_always_out_en().set_bit().lcd_update().set_bit());
+        interrupt::bind_handler(Interrupt::DMA_OUT_CH0, dma_out_ch0_isr);
+        let ch0 = DMA::regs().ch(0);
+        ch0.out_int().clr().write(|w| w.out_eof().clear_bit_by_one());
+        ch0.out_int().ena().modify(|_, w| w.out_eof().set_bit());
+
+        let xfer = dpi
+            .send(true, tx_buf)
+            .map_err(|_| "LCD_CAM DPI continuous send failed")?;
+        // Raise GDMA CH0 TX priority above CPU/Flash cache fetches.
+        ch0.out_pri().write(|w| unsafe { w.tx_pri().bits(9) });
 
         let backlight = profile.backlight.map(|pin| {
             Output::new(
@@ -217,9 +293,9 @@ impl S3RgbDisplay {
         unsafe { core::slice::from_raw_parts_mut(ptr, self.fb_len) }
     }
 
-    /// Copy the backbuffer to the DMA frontbuffer (when double-buffered) and flush D-cache.
+    /// Copy the backbuffer to the frontbuffer (when double-buffered); the SRAM bounce-buffer ISR
+    /// reads through the CPU D-cache so no slow PSRAM cache writeback stall is needed.
     pub fn present(&mut self) {
-        let fb_bytes = self.fb_len * BYTES_PER_PIXEL;
         if !cfg!(feature = "drv-ch422g") {
             unsafe {
                 let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);
@@ -238,7 +314,6 @@ impl S3RgbDisplay {
                 }
             }
         }
-        writeback_dcache(self.front_ptr as u32, fb_bytes as u32);
     }
 
     pub fn set_brightness(&mut self, pct: u8) {
@@ -282,29 +357,5 @@ impl crate::drivers::DisplayDevice for S3RgbDisplay {
 
     fn set_brightness(&mut self, pct: u8) {
         S3RgbDisplay::set_brightness(self, pct);
-    }
-}
-
-fn writeback_dcache(addr: u32, size: u32) {
-    unsafe extern "C" {
-        fn rom_Cache_WriteBack_Addr(addr: u32, size: u32);
-        fn Cache_Suspend_DCache_Autoload() -> u32;
-        fn Cache_Resume_DCache_Autoload(value: u32);
-    }
-    // Flush in 32 KiB slices with brief yields so LCD_CAM GDMA never starves on Octal PSRAM.
-    let delay = esp_hal::delay::Delay::new();
-    let chunk: u32 = 32 * 1024;
-    let mut off: u32 = 0;
-    while off < size {
-        let len = (size - off).min(chunk);
-        unsafe {
-            let autoload = Cache_Suspend_DCache_Autoload();
-            rom_Cache_WriteBack_Addr(addr + off, len);
-            Cache_Resume_DCache_Autoload(autoload);
-        }
-        off += len;
-        if off < size {
-            delay.delay_micros(200);
-        }
     }
 }

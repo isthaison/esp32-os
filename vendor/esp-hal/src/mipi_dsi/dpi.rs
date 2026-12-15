@@ -29,6 +29,12 @@ use crate::{
 /// capture runtime state. A single MIPI-DSI instance is the only VDMA user, so
 /// this value is stable for the lifetime of `DsiDpi`.
 static VDMA_ISR_CHANNEL: atomic::AtomicU8 = atomic::AtomicU8::new(0);
+static VDMA_ISR_COUNT: atomic::AtomicU32 = atomic::AtomicU32::new(0);
+
+/// Number of completed VDMA frame blocks serviced by the block-done ISR.
+pub fn vdma_isr_count() -> u32 {
+    VDMA_ISR_COUNT.load(atomic::Ordering::Relaxed)
+}
 
 const MAX_FBS: usize = 3;
 /// LLIs in the circular DMA ring.  The ISR re-arms each one immediately after
@@ -151,6 +157,8 @@ fn vdma_block_done_isr() {
         return;
     }
 
+    VDMA_ISR_COUNT.fetch_add(1, atomic::Ordering::Relaxed);
+
     LLI_STORAGE.with(|storage| {
         let mut storage = storage.get_mut();
         for lli in storage.iter() {
@@ -187,6 +195,8 @@ pub struct DsiDpi<'d> {
     fb_size: usize,
     num_fbs: usize,
     current_fb: usize,
+    last_isr_count: u32,
+    commits: u32,
     _phantom: PhantomData<&'d mut [u8]>,
 }
 
@@ -440,6 +450,8 @@ impl<'d> DsiDpi<'d> {
             fb_size,
             num_fbs,
             current_fb: 0,
+            last_isr_count: 0,
+            commits: 0,
             _phantom: PhantomData,
         })
     }
@@ -482,12 +494,43 @@ impl<'d> DsiDpi<'d> {
             }
             storage.writeback();
 
-            // Auto-restart VDMA if a long critical section / Flash write drained the LLI ring.
+            // Auto-restart VDMA + DSI Bridge if VDMA stopped (chen0 == 0) or stalled (isr_cnt frozen).
             let ch_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed);
-            if (VDMA::regs().chen0().read().bits() & (1 << ch_id)) == 0 {
+            let isr_now = VDMA_ISR_COUNT.load(atomic::Ordering::Relaxed);
+            let stalled = (VDMA::regs().chen0().read().bits() & (1 << ch_id)) == 0
+                || (self.commits >= 2 && isr_now == self.last_isr_count);
+            if stalled {
+                let bridge = MIPI_DSI_BRIDGE::regs();
+                bridge
+                    .dpi_misc_config()
+                    .modify(|_, w| w.dpi_en().clear_bit());
+                bridge
+                    .dpi_config_update()
+                    .write(|w| w.dpi_config_update().set_bit());
+                let shift = ch_id as u32;
+                unsafe {
+                    VDMA::regs().chen0().write(|w| w.bits(0x0100 << shift));
+                }
+                for _ in 0..10_000 {
+                    if (VDMA::regs().chen0().read().bits() & (1 << ch_id)) == 0 {
+                        break;
+                    }
+                    core::hint::spin_loop();
+                }
+                bridge
+                    .raw_num_cfg()
+                    .modify(|_, w| w.raw_num_total_set().set_bit());
                 let mut vdma_ch = VdmaChannel::from_id(ch_id);
                 vdma_ch.start(&storage[0]);
+                bridge
+                    .dpi_misc_config()
+                    .modify(|_, w| w.dpi_en().set_bit());
+                bridge
+                    .dpi_config_update()
+                    .write(|w| w.dpi_config_update().set_bit());
             }
+            self.last_isr_count = isr_now;
+            self.commits = self.commits.saturating_add(1);
         });
 
         self.current_fb = back;

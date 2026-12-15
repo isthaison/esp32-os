@@ -1064,12 +1064,25 @@ fn cmd_ui(args: &[&str]) {
             {
                 let h = esp_hal::peripherals::MIPI_DSI_HOST::regs();
                 let b = esp_hal::peripherals::MIPI_DSI_BRIDGE::regs();
+                let v = esp_hal::peripherals::VDMA::regs();
+                let c0 = v.ch(0);
                 console::print_fmt(format_args!(
-                    "dsi: int_st0={:#010x} int_st1={:#010x} phy_st={:#010x} brg_raw={:#010x}\r\n",
+                    "dsi: int_st0={:#010x} int_st1={:#010x} phy_st={:#010x} brg_raw={:#010x}\r\n\
+                     dsi2: mode={:#x} vid={:#x} brg_en={:#x} dpi_misc={:#x}\r\n\
+                     vdma0: chen0={:#x} sar={:#010x} bts={:#x} ist={:#x} isr_cnt={}\r\n",
                     h.int_st0().read().bits(),
                     h.int_st1().read().bits(),
                     h.phy_status().read().bits(),
                     b.int_raw().read().bits(),
+                    h.mode_cfg().read().bits(),
+                    h.vid_mode_cfg().read().bits(),
+                    b.en().read().bits(),
+                    b.dpi_misc_config().read().bits(),
+                    v.chen0().read().bits(),
+                    c0.sar0().read().bits(),
+                    c0.block_ts0().read().bits(),
+                    c0.intstatus0().read().bits(),
+                    esp_hal::mipi_dsi::dpi::vdma_isr_count(),
                 ));
             }
         }
@@ -1081,6 +1094,16 @@ fn cmd_ui(args: &[&str]) {
             gui::set_enabled(false);
             console::print_fmt(format_args!(
                 "ui: rendering paused (the panel keeps the last frame)\r\n"
+            ));
+        }
+        #[cfg(feature = "chip-esp32p4")]
+        "testbar" => {
+            let h = esp_hal::peripherals::MIPI_DSI_HOST::regs();
+            let now_on = !h.vid_mode_cfg().read().vpg_en().bit_is_set();
+            h.vid_mode_cfg().modify(|_, w| w.vpg_en().bit(now_on));
+            console::print_fmt(format_args!(
+                "dsi: hardware color-bar test pattern {}\r\n",
+                if now_on { "ON" } else { "OFF" }
             ));
         }
         "next" | "cycle" => {

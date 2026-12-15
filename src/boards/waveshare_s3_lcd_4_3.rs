@@ -18,8 +18,8 @@ pub const BOARD: Board = Board {
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
-        // 10 MHz exact integer divider (160 MHz / 16) + GDMA prio=9 + AFIFO=11 prevents Octal PSRAM drift.
-        pclk_mhz: 10,
+        // 14 MHz + official ST7262 porches + GDMA prio=9 + AFIFO=11.
+        pclk_mhz: 14,
         vsync: 3,
         hsync: 46,
         de: 5,
@@ -27,11 +27,11 @@ pub const BOARD: Board = Board {
         // B3..B7, G2..G7, R3..R7 per Waveshare ESP32-S3-Touch-LCD-4.3 schematic.
         data: [14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 21, 1, 2, 42, 41, 40],
         hsw: 4,
-        hbp: 40,
+        hbp: 88,
         hfp: 40,
         vsw: 4,
-        vbp: 16,
-        vfp: 16,
+        vbp: 32,
+        vfp: 13,
         backlight: None,
     }),
     touch: Some(TouchProfile {

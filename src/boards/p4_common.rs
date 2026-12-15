@@ -52,58 +52,7 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
         }
     }
 
-    // 2. MIPI-DSI panel + GT911 touch + GUI compositor (if this board has a display).
-    #[cfg(feature = "has-display")]
-    if let Some(profile) = board.display {
-        kprintln!(
-            "display: initialising {}x{} MIPI-DSI panel...",
-            profile.width,
-            profile.height
-        );
-        flush_console();
-
-        let disp_res = drivers::display::Display::init(
-            unsafe { PSRAM::steal() },
-            unsafe { MIPI_DSI::steal() },
-            unsafe { VDMA_CH0::steal() },
-            profile,
-        );
-        report_service("display", "driver", "MIPI-DSI 1024x600", &disp_res);
-        match disp_res {
-            Ok(display) => {
-                let touch: Option<Box<dyn drivers::TouchDevice>> = match board.touch {
-                    Some(tcfg) => {
-                        let t_res = drivers::touch::Touch::init(tcfg);
-                        report_service("touch", "input", "GT911 I2C0", &t_res);
-                        match t_res {
-                            Ok(touch) => {
-                                kprintln!(
-                                    "touch: GT911 ready on I2C GPIO{}/GPIO{}",
-                                    tcfg.sda,
-                                    tcfg.scl
-                                );
-                                Some(Box::new(touch))
-                            }
-                            Err(reason) => {
-                                kprintln!("touch: unavailable ({})", reason);
-                                None
-                            }
-                        }
-                    }
-                    None => None,
-                };
-                gui::start(Box::new(display), touch);
-                kprintln!("display: video streaming from PSRAM framebuffers");
-            }
-            Err(reason) => kprintln!(
-                "display: unavailable ({}); continuing with the serial console",
-                reason
-            ),
-        }
-        flush_console();
-    }
-
-    // 3. Onboard ES8311 I2S audio codec.
+    // 2. Onboard ES8311 I2S audio codec.
     if let Some(audio_cfg) = board.audio {
         let res = drivers::audio::init(
             unsafe { I2S0::steal() },
@@ -220,6 +169,57 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
             sd.file_count
         ),
         Err(reason) => kprintln!("sdcard: {} (insert card & run 'svc call fs mount_sd')", reason),
+    }
+
+    // 6. MIPI-DSI panel + GT911 touch + GUI compositor (brought up LAST so C6 SDIO / audio /
+    //    camera / SD bring-up never stalls the DSI VDMA ring before the GUI loop starts).
+    #[cfg(feature = "has-display")]
+    if let Some(profile) = board.display {
+        kprintln!(
+            "display: initialising {}x{} MIPI-DSI panel...",
+            profile.width,
+            profile.height
+        );
+        flush_console();
+
+        let disp_res = drivers::display::Display::init(
+            unsafe { PSRAM::steal() },
+            unsafe { MIPI_DSI::steal() },
+            unsafe { VDMA_CH0::steal() },
+            profile,
+        );
+        report_service("display", "driver", "MIPI-DSI 1024x600", &disp_res);
+        match disp_res {
+            Ok(display) => {
+                let touch: Option<Box<dyn drivers::TouchDevice>> = match board.touch {
+                    Some(tcfg) => {
+                        let t_res = drivers::touch::Touch::init(tcfg);
+                        report_service("touch", "input", "GT911 I2C0", &t_res);
+                        match t_res {
+                            Ok(touch) => {
+                                kprintln!(
+                                    "touch: GT911 ready on I2C GPIO{}/GPIO{}",
+                                    tcfg.sda,
+                                    tcfg.scl
+                                );
+                                Some(Box::new(touch))
+                            }
+                            Err(reason) => {
+                                kprintln!("touch: unavailable ({})", reason);
+                                None
+                            }
+                        }
+                    }
+                    None => None,
+                };
+                gui::start(Box::new(display), touch);
+                kprintln!("display: video streaming from PSRAM framebuffers");
+            }
+            Err(reason) => kprintln!(
+                "display: unavailable ({}); continuing with the serial console",
+                reason
+            ),
+        }
     }
 
     flush_console();

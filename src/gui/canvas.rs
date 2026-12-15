@@ -37,6 +37,12 @@ impl<'a> Canvas<'a> {
         self.width
     }
 
+    /// Fill the entire framebuffer in a single tight `slice::fill` pass.
+    #[inline]
+    pub fn clear(&mut self, color: Color) {
+        self.buf.fill(color.0);
+    }
+
     #[inline]
     pub fn height(&self) -> i32 {
         self.height
@@ -240,10 +246,11 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// WWDC 2025 Apple Liquid Glass floating surface:
-    /// two-layer soft elevation shadow + uniform smoked translucent body +
-    /// 45-degree diagonal specular lensing rim (bright top-left & bottom-right,
-    /// zero Web 2.0 glossy bar).
+    /// Elevated floating tactile surface (Dock, Pills, Toasts, Floating Controls).
+    ///
+    /// MCU-first opaque fill (`round_rect`, zero PSRAM read-modify-write) with a
+    /// clean 1px structural hairline on neutral surfaces so frame redraws stay
+    /// ultra-fast on both ESP32-P4 and ESP32-S3.
     pub fn liquid_glass(
         &mut self,
         x: i32,
@@ -252,97 +259,27 @@ impl<'a> Canvas<'a> {
         h: i32,
         radius: i32,
         tint: Color,
-        alpha: u8,
+        _alpha: u8,
     ) {
         if w <= 0 || h <= 0 {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Soft feathered bottom drop-shadow strips only (avoids 2x full-rect PSRAM overdraw!)
-        let sh_x = x + (r / 2).max(2);
-        let sh_w = (w - r.max(4)).max(0);
-        if sh_w > 0 {
-            self.fill_rect_alpha(sh_x, y + h, sh_w, 3, Color(0x0000), 54);
-            self.fill_rect_alpha(sh_x + 2, y + h + 3, (sh_w - 4).max(0), 3, Color(0x0000), 24);
-        }
-        // 2. Uniform smoked translucent glass body (no plastic top-half sheen)
-        self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Subtle 45-degree specular rim (cool-slate in Dark mode, pearl in Light mode;
-        //    never harsh pure-white chalky borders).
-        let is_light = theme::mode() == ThemeMode::Light;
-        let rim_hi = if is_light {
-            theme::rgb(255, 255, 255)
-        } else {
-            theme::rgb(176, 194, 224)
-        };
-        let rim_lo = if is_light {
-            theme::rgb(174, 184, 200)
-        } else {
-            theme::rgb(148, 166, 196)
-        };
-        for row in 0..h {
-            let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            if row == 0 || row == h - 1 {
-                let inner_x = x + dx + 1;
-                let inner_w = w - 2 * (dx + 1);
-                let rim_c = if row == 0 { rim_hi } else { rim_lo };
-                if inner_w > 0 {
-                    let segs: [u8; 4] = if row == 0 {
-                        [62, 40, 24, 14]
-                    } else {
-                        [12, 20, 32, 46]
-                    };
-                    let seg_w = (inner_w / 4).max(1);
-                    for (si, &sa) in segs.iter().enumerate() {
-                        let sx = inner_x + si as i32 * seg_w;
-                        let sw = if si == 3 {
-                            (inner_x + inner_w) - sx
-                        } else {
-                            seg_w
-                        };
-                        if sw > 0 {
-                            self.fill_rect_alpha(sx, y + row, sw, 1, rim_c, sa);
-                        }
-                    }
-                }
-                let left_a = if row == 0 { 62u32 } else { 12u32 };
-                let right_a = if row == 0 { 14u32 } else { 46u32 };
-                let laa = ((edge_a as u32 * left_a) >> 8) as u8;
-                let raa = ((edge_a as u32 * right_a) >> 8) as u8;
-                if laa > 0 {
-                    self.pixel_alpha(x + dx, y + row, rim_c, laa);
-                }
-                if raa > 0 && w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, rim_c, raa);
-                }
-            } else {
-                let left_rim: u32 = if row < r {
-                    48
-                } else if row < h / 2 {
-                    24
-                } else {
-                    10
-                };
-                let right_rim: u32 = if row >= h - r {
-                    40
-                } else if row >= h / 2 {
-                    20
-                } else {
-                    10
-                };
-                let laa = ((edge_a as u32 * left_rim) >> 8) as u8;
-                let raa = ((edge_a as u32 * right_rim) >> 8) as u8;
-                if laa > 0 {
-                    self.pixel_alpha(x + dx, y + row, rim_hi, laa);
-                }
-                if raa > 0 && w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, rim_lo, raa);
-                }
-            }
+        self.round_rect(x, y, w, h, r, tint);
+        // Subtle 1px structural border only on neutral dark/light panels (not saturated accent fills)
+        let r5 = (tint.0 >> 11) & 0x1F;
+        let g5 = (tint.0 >> 6) & 0x1F;
+        let b5 = tint.0 & 0x1F;
+        let chroma = r5.max(g5).max(b5) - r5.min(g5).min(b5);
+        if chroma <= 6 {
+            self.round_rect_stroke(x, y, w, h, r, theme::border());
         }
     }
 
-    /// Quiet smoked-glass content surface (Content Layer rows/cards under floating Liquid Glass).
+    /// Flat opaque tactile card surface (Content Layer rows, cards, tiles).
+    ///
+    /// Pure single-pass write (`round_rect`, zero alpha-blend read-modify-write,
+    /// zero drop-shadow overdraw, zero chalky border).
     pub fn smoked_card(
         &mut self,
         x: i32,
@@ -351,51 +288,15 @@ impl<'a> Canvas<'a> {
         h: i32,
         radius: i32,
         tint: Color,
-        alpha: u8,
+        _alpha: u8,
     ) {
         if w <= 0 || h <= 0 {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // Subtle bottom contact shadow strip only (avoids full-rect PSRAM overdraw)
-        let sh_x = x + (r / 2).max(2);
-        let sh_w = (w - r.max(4)).max(0);
-        if sh_w > 0 {
-            self.fill_rect_alpha(sh_x, y + h, sh_w, 2, Color(0x0000), 22);
-        }
-        self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // Whisper-quiet top-only hairline (cool slate in Dark mode, soft gray in Light mode)
-        // so cards blend smoothly without a chalky white outline.
-        let rim = if theme::mode() == ThemeMode::Light {
-            theme::rgb(184, 192, 206)
-        } else {
-            theme::rgb(132, 146, 172)
-        };
-        let top_rows = r.max(1).min(h);
-        for row in 0..top_rows {
-            let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            let rim_a: u32 = if row == 0 {
-                26
-            } else {
-                // Fade out smoothly around the upper corner arc
-                ((18 * (top_rows - row)) / top_rows).max(0) as u32
-            };
-            if rim_a == 0 {
-                continue;
-            }
-            if row == 0 {
-                let inner_w = w - 2 * (dx + 1);
-                if inner_w > 0 {
-                    self.fill_rect_alpha(x + dx + 1, y, inner_w, 1, rim, rim_a as u8);
-                }
-            }
-            let aa = ((edge_a as u32 * rim_a) >> 8) as u8;
-            if aa > 0 {
-                self.pixel_alpha(x + dx, y + row, rim, aa);
-                if w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, rim, aa);
-                }
-            }
+        self.round_rect(x, y, w, h, r, tint);
+        if theme::mode() == ThemeMode::Light {
+            self.round_rect_stroke(x, y, w, h, r, theme::divider());
         }
     }
 

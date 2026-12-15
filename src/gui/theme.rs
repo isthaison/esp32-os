@@ -111,32 +111,32 @@ pub fn current() -> Palette {
     };
 
     if is_light {
-        // iOS 18 Light Grouped Palette
+        // ESP32-OS Paper Slate (Light Mode, MCU-First opaque high-contrast)
         Palette {
-            bg: rgb(242, 242, 247),
-            chrome: rgb(242, 242, 247),
+            bg: rgb(241, 244, 248),
+            chrome: rgb(255, 255, 255),
             surface: rgb(255, 255, 255),
-            surface_hi: rgb(229, 229, 234),
-            border: rgb(198, 198, 200),
-            divider: rgb(229, 229, 234),
-            text: rgb(0, 0, 0),
-            text_dim: rgb(99, 99, 102),
-            text_faint: rgb(142, 142, 147),
+            surface_hi: rgb(226, 232, 240),
+            border: rgb(206, 214, 226),
+            divider: rgb(222, 228, 238),
+            text: rgb(15, 23, 42),
+            text_dim: rgb(71, 85, 105),
+            text_faint: rgb(120, 134, 154),
             accent,
             accent_dark,
         }
     } else {
-        // iPhone / iOS 18 Dark OLED Palette (#000000 / #1C1C1E / #2C2C2E)
+        // ESP32-OS Obsidian Slate (Dark Mode, MCU-First opaque high-contrast)
         Palette {
-            bg: rgb(0, 0, 0),
-            chrome: rgb(0, 0, 0),
-            surface: rgb(28, 28, 30),
-            surface_hi: rgb(44, 44, 46),
-            border: rgb(56, 56, 58),
-            divider: rgb(44, 44, 46),
-            text: rgb(255, 255, 255),
-            text_dim: rgb(174, 174, 178),
-            text_faint: rgb(142, 142, 147),
+            bg: rgb(14, 17, 23),
+            chrome: rgb(19, 23, 31),
+            surface: rgb(24, 30, 40),
+            surface_hi: rgb(36, 44, 58),
+            border: rgb(44, 54, 70),
+            divider: rgb(34, 42, 56),
+            text: rgb(242, 245, 250),
+            text_dim: rgb(156, 168, 186),
+            text_faint: rgb(108, 120, 138),
             accent,
             accent_dark,
         }
@@ -149,6 +149,7 @@ pub fn chrome() -> Color { current().chrome }
 pub fn surface() -> Color { current().surface }
 pub fn surface_hi() -> Color { current().surface_hi }
 pub fn border() -> Color { current().border }
+pub fn divider() -> Color { current().divider }
 pub fn text() -> Color { current().text }
 pub fn text_dim() -> Color { current().text_dim }
 pub fn text_faint() -> Color { current().text_faint }

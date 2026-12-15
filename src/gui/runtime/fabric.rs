@@ -1020,17 +1020,9 @@ fn draw_script(
                     }
                     let r = radius.clamp(0, (h / 2).min(w / 2));
                     if bg == "card" || bg == "surface" {
-                        // Quiet smoked-glass content surface (Content Layer, no heavy glossy glare)
                         draw_smoked_surface(canvas, x, y, w, h, r, pressed);
-                    } else if w <= 48 && h <= 48 && r >= 4 {
-                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 45);
-                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
-                        canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
                     } else {
-                        canvas.round_rect_alpha(x, y + 3, w, h, r, theme::rgb(0, 0, 0), 28);
-                        let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 20);
-                        let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 16);
-                        canvas.round_rect_gradient(x, y, w, h, r, top_c, bot_c);
+                        canvas.round_rect(x, y, w, h, r, col);
                     }
                 }
             }
@@ -1115,7 +1107,6 @@ fn draw_script(
                 let track_col = if on { theme::GREEN } else { theme::surface_hi() };
                 canvas.round_rect(sw_rect.0, sw_rect.1, sw_rect.2, sw_rect.3, 13, track_col);
                 let knob_x = if on { sw_rect.0 + sw_rect.2 - 24 } else { sw_rect.0 + 2 };
-                canvas.round_rect_alpha(knob_x, sw_rect.1 + 3, 22, 22, 11, theme::rgb(0, 0, 0), 36);
                 canvas.round_rect(knob_x, sw_rect.1 + 2, 22, 22, 11, theme::rgb(255, 255, 255));
             }
             NodeKind::Progress {
@@ -1172,9 +1163,7 @@ fn draw_script(
                 canvas.smoked_card(x, track_y, w, 14, 7, theme::surface_hi(), 185);
                 let fill_w = (w * val / max_val).clamp(0, w);
                 if fill_w > 0 {
-                    let top_c = Canvas::lerp_color(bar_col, theme::rgb(255, 255, 255), 30);
-                    let bot_c = Canvas::lerp_color(bar_col, theme::rgb(0, 0, 0), 20);
-                    canvas.round_rect_gradient(x, track_y, fill_w.max(14), 14, 7, top_c, bot_c);
+                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, bar_col);
                 }
             }
             NodeKind::Slider {
@@ -1705,34 +1694,9 @@ fn icon_from_hint(hint: Option<&str>) -> Icon {
     }
 }
 
-fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
-    let usable_h = height.max(1);
-    let is_light = theme::mode() == theme::ThemeMode::Light;
-    // Clean, smooth Apple Dark Slate-Sapphire / Soft Sky gradient (zero hard-edged orbs)
-    let (c_top, c_mid, c_bot) = if is_light {
-        (
-            theme::rgb(107, 155, 242),
-            theme::rgb(159, 184, 248),
-            theme::rgb(126, 200, 240),
-        )
-    } else {
-        (
-            theme::rgb(18, 24, 38),
-            theme::rgb(30, 38, 62),
-            theme::rgb(17, 36, 54),
-        )
-    };
-    let half = (usable_h / 2).max(1);
-    for row in 0..usable_h {
-        let col = if row < half {
-            let t = ((row * 255) / half) as u8;
-            Canvas::lerp_color(c_top, c_mid, t)
-        } else {
-            let t = (((row - half) * 255) / (usable_h - half).max(1)) as u8;
-            Canvas::lerp_color(c_mid, c_bot, t)
-        };
-        canvas.fill_rect(0, row, width, 1, col);
-    }
+fn draw_ios_wallpaper(canvas: &mut Canvas, _width: i32, _height: i32) {
+    // MCU-first solid Obsidian/Paper Slate canvas (single fast memset, high contrast)
+    canvas.clear(theme::bg());
 }
 
 fn draw_ios_squircle(
@@ -1746,37 +1710,22 @@ fn draw_ios_squircle(
     max_ch: usize,
     pressed: bool,
 ) {
-    // Tactile iOS press-in micro-scale: shrink 4px (2px each side) & dim slightly while held
+    // Crisp tactile press-in feedback (shrink 4px & dim slightly, zero drop-shadow/gradient overhead)
     let (draw_size, draw_y) = if pressed { ((size - 4).max(24), y + 2) } else { (size, y) };
     let x = cx - draw_size / 2;
-    let r = (draw_size / 4).clamp(11, 18);
+    let r = (draw_size / 4).clamp(10, 16);
     let base = if pressed {
         Canvas::lerp_color(fill, theme::rgb(0, 0, 0), 42)
     } else {
         fill
     };
-    // Soft iOS drop shadow underneath squircle (tighter when pressed down)
-    canvas.round_rect_alpha(
-        x,
-        draw_y + if pressed { 2 } else { 5 },
-        draw_size,
-        draw_size,
-        r,
-        theme::rgb(0, 0, 0),
-        if pressed { 40 } else { 60 },
-    );
-    // Glossy vertical gradient inside squircle (smooth sub-pixel AA, no harsh white top bar)
-    let top_col = Canvas::lerp_color(base, theme::rgb(255, 255, 255), 48);
-    let bot_col = Canvas::lerp_color(base, theme::rgb(0, 0, 0), 32);
-    canvas.round_rect_gradient(x, draw_y, draw_size, draw_size, r, top_col, bot_col);
+    canvas.round_rect(x, draw_y, draw_size, draw_size, r, base);
     let iscale = if draw_size >= 50 { 2 } else { 1 };
     let g = 16 * iscale;
     icons::draw(canvas, cx - g / 2, draw_y + (draw_size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
     if let Some(txt) = label {
         let t = truncate(txt, max_ch);
-        // Subtle text shadow for legibility over any wallpaper
-        canvas.text_center(cx, y + size + 7, t, 1, theme::rgb(0, 0, 0));
-        canvas.text_center(cx, y + size + 6, t, 1, theme::rgb(255, 255, 255));
+        canvas.text_center(cx, y + size + 6, t, 1, theme::text());
     }
 }
 
@@ -1931,14 +1880,9 @@ fn draw_ios_dock(
     let (rx, ry, rw, rh) = rect;
     let dock_w = rw.min(if rh >= 72 { 440 } else { 280 });
     let dx = rx + (rw - dock_w) / 2;
-    let dock_bg = if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(255, 255, 255)
-    } else {
-        theme::rgb(38, 44, 58)
-    };
-    let rad = (rh / 2).clamp(24, 40);
-    // WWDC 2025 Liquid Glass Floating Capsule Dock (45-degree diagonal specular rim)
-    canvas.liquid_glass(dx, ry, dock_w, rh, rad, dock_bg, 182);
+    let dock_bg = theme::surface();
+    let rad = (rh / 2).clamp(18, 28);
+    canvas.liquid_glass(dx, ry, dock_w, rh, rad, dock_bg, 255);
 
     let mut ids = [""; 6];
     let mut n = 0usize;
@@ -2006,12 +1950,10 @@ fn draw_smoked_surface(
 ) {
     let tint = if pressed {
         theme::surface_hi()
-    } else if theme::mode() == theme::ThemeMode::Light {
-        theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(38, 43, 54)
+        theme::surface()
     };
-    canvas.smoked_card(x, y, w, h, r, tint, 205);
+    canvas.smoked_card(x, y, w, h, r, tint, 255);
 }
 
 fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {

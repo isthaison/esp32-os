@@ -147,43 +147,20 @@ fn is_home_screen() -> bool {
 }
 
 fn draw_app_backdrop(canvas: &mut Canvas) {
-    let w = canvas.width();
-    let h = canvas.height().max(1);
-    let is_light = theme::mode() == theme::ThemeMode::Light;
-    // Smooth Apple Dark Slate Charcoal / Soft Silver backdrop (zero hard-edged shapes)
-    let (c_top, c_mid, c_bot) = if is_light {
-        (
-            theme::rgb(233, 237, 245),
-            theme::rgb(242, 244, 249),
-            theme::rgb(228, 233, 242),
-        )
-    } else {
-        (
-            theme::rgb(22, 26, 34),
-            theme::rgb(30, 35, 46),
-            theme::rgb(20, 24, 32),
-        )
-    };
-    let half = (h / 2).max(1);
-    for row in 0..h {
-        let col = if row < half {
-            let t = ((row * 255) / half) as u8;
-            Canvas::lerp_color(c_top, c_mid, t)
-        } else {
-            let t = (((row - half) * 255) / (h - half).max(1)) as u8;
-            Canvas::lerp_color(c_mid, c_bot, t)
-        };
-        canvas.fill_rect(0, row, w, 1, col);
-    }
+    // MCU-first solid Obsidian/Paper Slate backdrop (single fast memset, zero gradient overdraw)
+    canvas.clear(theme::bg());
 }
 
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
     let bar_h = top_bar_h(height);
-    let on_home = is_home_screen();
 
-    // Left: iPhone-style live clock (HH:MM or hh:MM AM/PM)
+    // Clean, solid status bar with 1px structural hairline
+    canvas.fill_rect(0, 0, width, bar_h, theme::chrome());
+    canvas.hline(0, bar_h - 1, width, theme::divider());
+
+    // Left: live clock (HH:MM or hh:MM AM/PM)
     let mut clock = FmtBuf::<16>::new();
     match crate::kernel::time::wall_hms() {
         Some((h, m, _)) => crate::kernel::time::format_clock(&mut clock, h, m, None),
@@ -194,8 +171,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     };
     let clk_scale = if width >= 420 && bar_h >= 30 { 2 } else { 1 };
     let clk_y = (bar_h - 8 * clk_scale) / 2;
-    let clk_col = if on_home { theme::rgb(255, 255, 255) } else { theme::text() };
-    canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, clk_col);
+    canvas.text(MARGIN, clk_y, clock.as_str(), clk_scale, theme::text());
 
     // Unread Notification Center badge pill & optional DND indicator right next to the clock
     let clk_w = Canvas::text_width(clock.as_str(), clk_scale);
@@ -226,19 +202,14 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
     let wifi_connected = false;
 
-    let white = theme::rgb(255, 255, 255);
-    let wifi_col = if on_home {
-        if wifi_connected || frame.wifi_enabled { white } else { theme::rgb(200, 215, 240) }
-    } else if wifi_connected {
+    let wifi_col = if wifi_connected {
         theme::GREEN
     } else if frame.wifi_enabled {
         theme::accent()
     } else {
         theme::text_faint()
     };
-    let bt_col = if on_home {
-        if frame.ble_enabled { white } else { theme::rgb(200, 215, 240) }
-    } else if frame.ble_enabled {
+    let bt_col = if frame.ble_enabled {
         theme::BLUE
     } else {
         theme::text_faint()
@@ -254,23 +225,17 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     } else {
         theme::RED
     };
-    let bat_chrome = if on_home { white } else { bat_col };
-
     // Draw battery icon (body + positive nub + proportional fill)
     let bat_w = 24;
     let bat_h = 12;
     let bat_x = width - MARGIN - bat_w - 2;
     let bat_y = (bar_h - bat_h) / 2;
-    if on_home {
-        canvas.round_rect_alpha(bat_x, bat_y, bat_w, bat_h, 3, white, 50);
-    } else {
-        canvas.round_rect(bat_x, bat_y, bat_w, bat_h, 3, theme::surface_hi());
-    }
-    canvas.round_rect_stroke(bat_x, bat_y, bat_w, bat_h, 3, bat_chrome);
-    canvas.fill_rect(bat_x + bat_w, bat_y + 3, 2, bat_h - 6, bat_chrome);
+    canvas.round_rect(bat_x, bat_y, bat_w, bat_h, 3, theme::surface_hi());
+    canvas.round_rect_stroke(bat_x, bat_y, bat_w, bat_h, 3, bat_col);
+    canvas.fill_rect(bat_x + bat_w, bat_y + 3, 2, bat_h - 6, bat_col);
     let fill_max = bat_w - 4;
     let fill_w = ((fill_max * pst.battery_pct.min(100) as i32) / 100).max(2);
-    canvas.fill_rect(bat_x + 2, bat_y + 2, fill_w, bat_h - 4, if on_home && pst.battery_pct >= 20 { white } else { bat_col });
+    canvas.fill_rect(bat_x + 2, bat_y + 2, fill_w, bat_h - 4, bat_col);
 
     // Show % text to the left of battery icon
     let mut pct_txt = FmtBuf::<8>::new();
@@ -280,7 +245,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
         let _ = write!(pct_txt, "{}%", pst.battery_pct);
     }
     let pct_x = bat_x - 4;
-    canvas.text_right(pct_x, (bar_h - 8) / 2, pct_txt.as_str(), 1, bat_chrome);
+    canvas.text_right(pct_x, (bar_h - 8) / 2, pct_txt.as_str(), 1, bat_col);
 
     let pct_w = Canvas::text_width(pct_txt.as_str(), 1);
     let ico_y = (bar_h - 16) / 2;
@@ -290,8 +255,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     icons::draw(canvas, wx, ico_y, Icon::Wifi, 1, wifi_col);
     if crate::services::locale::is_alarm_armed() {
         let ax = wx - 22;
-        let bell_col = if on_home { white } else { theme::AMBER };
-        icons::draw(canvas, ax, ico_y, Icon::Bell, 1, bell_col);
+        icons::draw(canvas, ax, ico_y, Icon::Bell, 1, theme::AMBER);
     }
 }
 

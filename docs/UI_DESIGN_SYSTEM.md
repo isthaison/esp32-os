@@ -1,64 +1,61 @@
-# ESP32-OS UI Design System — Liquid Glass Specification
+# ESP32-OS UI Design System — Tactile Slate (MCU-First)
 
-> **Canonical Reference**: Apple WWDC 2025 Session 356 — *"Get to know the new design system"* (`https://developer.apple.com/videos/play/wwdc2025/356/`) & *"Meet Liquid Glass"* (Session 219).
+> **Design Identity**: Purpose-built, fast, high-contrast embedded OS UI designed specifically for **ESP32-P4** (1024×600) and **ESP32-S3** (800×480 / 480×480 / 320×240) software-rendered RGB565 displays without a GPU.
 >
-> This document is the **single source of truth** for redesigning and building all UI in **ESP32-OS** across every supported display (1024×600 ESP32-P4, 480×480 ESP32-S3, and compact 320×240 / 320×170 panels).
+> Instead of heavy translucent glass shaders or full-screen alpha-blended gradients that bottleneck PSRAM bandwidth, ESP32-OS uses **Tactile Slate**: solid opaque matte surfaces, crisp anti-aliased **Prompt** typography, smooth SDF vector icons, and clear visual hierarchy.
 
 ---
 
 ## 1. Three Foundational Pillars
 
-Every screen, control, and React Native app in ESP32-OS must obey the three pillars of Apple's WWDC 2025 design system:
-
-1. **Hierarchy** — Establish a clear separation between the **Content Layer** (app data, lists, camera feed, wallpaper) and the **Liquid Glass Control Layer** (floating navigation bars, Dock, Control Center, sliders, toolbars). Controls float *above* content without heavy opaque boxes or harsh 1px borders.
-2. **Harmony (Concentricity & Shape Rhythm)** — Every nested container, badge, icon, and button follows strict mathematical **concentricity** so corners align harmoniously with their parent container and screen edges.
-3. **Consistency** — One unified React Native primitive & `StyleSheet` design language across all 24+ apps and all hardware form factors (landscape 1024×600, square 480×480, compact 320×170).
+1. **MCU-First Performance (Zero Unnecessary Overdraw)** — Every background, card, button, icon tile, slider, and keyboard key is a single-pass opaque `round_rect` / `fill_rect` write (`slice::fill()`). **Zero** PSRAM read-modify-write alpha blending for cards, **zero** drop-shadow passes, and **zero** per-row gradient loops. Anti-aliasing is reserved strictly for edges where it matters most: 4-bit **Prompt** glyph edges, sub-pixel rounded corners, and Q4 SDF vector icons.
+2. **Clarity & Practical Ergonomics** — Clear visual separation via surface luminance steps (`bg` → `surface` → `surface_hi`), generous `>= 44 px` touch targets, a persistent solid top status bar with 1px hairline, and instant tactile press-in feedback.
+3. **Consistency** — One unified React Native primitive & `StyleSheet` design language across all apps and all hardware form factors (1024×600, 800×480, 480×480, 320×240, 320×170).
 
 ---
 
-## 2. Two-Layer Optical Architecture (Content vs. Liquid Glass)
+## 2. Two-Layer Surface Architecture (Opaque Matte)
 
-### Layer 1: Content Layer (Edge-to-Edge)
-- Content fills the screen cleanly from edge to edge (wallpaper bleeds behind Status Bar and Home Indicator on the Home Screen; `ScrollView` content slides smoothly underneath the floating Navigation Bar).
-- Grouped data rows and cards use soft opaque/high-alpha **Surface Cards** (`backgroundColor: "card"`) — **never** heavy outlines, **never** nested Glass-on-Glass.
-- Hierarchy inside content is achieved via **typography scale, color contrast, and generous spacing**, not 1px horizontal divider lines.
+### Layer 1: Content Layer (Flat Matte Surfaces)
+- Screen canvas is a clean solid fill (`theme::bg()` — single fast `canvas.clear()`).
+- Grouped rows and cards (`smoked_card()` / `backgroundColor: "card"`) are solid `theme::surface()` rounded rectangles with zero chalky borders in Dark mode (and subtle `theme::divider()` hairline in Light mode).
+- Hierarchy inside content is achieved via **typography scale, luminance contrast, and generous spacing**.
 
-### Layer 2: Liquid Glass Control Layer (Floating Controls)
-Because ESP32-P4/S3 renders in RGB565 without a GPU fragment shader, ESP32-OS approximates Liquid Glass optically in real time (`src/gui/canvas.rs`) using four primitives:
-1. **Alpha-Blended Translucent Body**: `round_rect_alpha` (`alpha = 210..235`) so underlying wallpaper/content softly tints the control.
-2. **Specular Top Rim Highlight**: Subtle 1px bright specular edge (`alpha = 60..90`) along the top/outer glass contour to create crisp lensing separation.
-3. **Soft Elevation Shadow**: `round_rect_alpha(..., black, 55..90)` offset `+4..+6 px` vertically beneath floating glass panels (Dock, Control Center, Squircle icons, Slider knobs).
-4. **Glossy Vertical Gradient**: `round_rect_gradient` on vibrant icon squircles & badges (lighter top `+45..55`, richer bottom `-30..38`).
-
-> **CRITICAL RULE (WWDC25/356 — No Glass-on-Glass)**: Never stack two translucent glass panels on top of each other. Inside a floating Liquid Glass panel (e.g., Control Center), inner controls use solid/crisp Capsule fills (`#007AFF`, `#FF9500`, `surface_hi`) for maximum legibility.
+### Layer 2: Chrome & Floating Controls (Tactile Elevated)
+- Persistent Top Status Bar uses solid `theme::chrome()` with a 1px `theme::divider()` bottom hairline for clean separation from app content.
+- Floating controls (`liquid_glass()` — Dock, `< Home` / `< Back` pill, Toasts, Keyboard panel) use solid opaque `theme::surface()` + a crisp 1px `theme::border()` structural hairline (and pure solid fill with no border on saturated accent buttons).
+- Modal overlays (Control Shade, Notification Shade) use a single 1-instruction 50% bit-shift scrim (`(*px >> 1) & 0x7BEF`).
 
 ---
 
 ## 3. Shape System & Concentricity Math
 
-Session 356 defines exactly **three shape families**. Every `borderRadius` in ESP32-OS must belong to one of these:
+Every `borderRadius` in ESP32-OS belongs to one of three clean shape families:
 
 | Shape Family | Rule / Formula | Mandatory Usage in ESP32-OS |
 |---|---|---|
-| **Capsule** | `borderRadius = height / 2` | All touch buttons, primary/secondary pills, switches, Control Center chunky sliders (`48px` tall → `r = 24`), Home Indicator, Dock (`r = 26`). |
-| **Concentric** | `r_inner = max(r_outer - padding, 4)` | Any element nested inside a rounded parent! Example: a `28×28` icon badge inside a `row` with `borderRadius: 14, padding: 8` → `r_inner = max(14 - 8, 4) = 6..7`. A Dock icon inside a `r = 26, pad = 10` Dock → `r_inner = 16`. |
-| **Fixed** | Constant radius (`12`, `14`, `16`, `28`) | Grouped Settings/About rows (`14`), full cards (`16`), floating glass sheets like Control Center (`28`). |
+| **Capsule** | `borderRadius = height / 2` | Action buttons, primary/secondary pills, switches, Control Center sliders (`48px` tall → `r = 24`), Home Indicator, Dock (`r = 18..28`). |
+| **Concentric** | `r_inner = max(r_outer - padding, 4)` | Any element nested inside a rounded parent (e.g., `28×28` icon badge inside a `r = 14` row → `r = 7`). |
+| **Fixed** | Constant radius (`12`, `14`, `16`) | Grouped Settings/About rows (`14`), full cards & hero tiles (`16`), app launcher tiles (`10..16`). |
 
 ---
 
-## 4. Color Tokens & Adaptive Light / Dark Palette
+## 4. Color Tokens & Adaptive Light / Dark Palette (Tactile Slate)
 
-All apps use semantic tokens or official Apple iOS system colors — never raw retro teal/cyan defaults:
+All apps use semantic tokens — never hardcoded hex backgrounds for cards:
 
-| Token | Light Mode (iOS Grouped) | Dark Mode (OLED) | Role |
+| Token | Light Mode (Paper Slate) | Dark Mode (Obsidian Slate) | Role |
 |---|---|---|---|
-| `bg` | `#F2F2F7` | `#000000` | Screen canvas background |
-| `card` / `surface` | `#FFFFFF` | `#1C1C1E` | Grouped rows, list cards |
-| `surface_hi` | `#E5E5EA` | `#2C2C2E` | Secondary pills, slider tracks, pressed state |
-| `text` | `#000000` | `#FFFFFF` | Primary labels & titles |
-| `muted` | `#636366` | `#AEAEB2` | Secondary values, subtitles |
-| `faint` | `#8E8E93` | `#636366` | Chevrons (`>`), placeholders |
-| `accent` (default) | `#007AFF` (iOS Blue) | `#0A84FF` | Primary actions, `< Back` / `< Home`, active sliders |
+| `bg` | `#F1F4F8` | `#0E1117` | Screen canvas background |
+| `chrome` | `#FFFFFF` | `#13171F` | Top status bar |
+| `card` / `surface` | `#FFFFFF` | `#181E28` | Grouped rows, list cards, dock |
+| `surface_hi` | `#E2E8F0` | `#242C3A` | Secondary pills, slider tracks, pressed state |
+| `border` | `#CED6E2` | `#2C3646` | Structural hairline for floating panels |
+| `divider` | `#DEE4EE` | `#222A38` | Top bar hairline / light-mode card edge |
+| `text` | `#0F172A` | `#F2F5FA` | Primary labels & titles |
+| `muted` | `#475569` | `#9CA8BA` | Secondary values, subtitles |
+| `faint` | `#78869A` | `#6C788A` | Chevrons (`>`), placeholders |
+| `accent` (default) | `#007AFF` | `#0A84FF` | Primary actions, `< Back` / `< Home`, active sliders |
 | `green` / `success` | `#34C759` | `#30D158` | Connected Wi-Fi, Battery, Switches ON |
 | `orange` / `amber` | `#FF9500` | `#FF9F0A` | Brightness slider, Calculator operators |
 | `red` / `danger` | `#FF3B30` | `#FF453A` | Disconnect, Delete, Reboot, Remove |

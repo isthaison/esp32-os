@@ -17,6 +17,7 @@ pub mod apps;
 pub mod canvas;
 pub mod cjk_font;
 pub mod components;
+pub mod font_prompt;
 pub mod i18n;
 pub mod icons;
 pub mod log;

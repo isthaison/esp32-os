@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#141820" />
   <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Liquid Glass React Native UI</title>
   <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #141820;
@@ -21,7 +24,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { overflow-x: hidden; scroll-behavior: smooth; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      font-family: "Prompt", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
       color: var(--text);
       background: linear-gradient(160deg, #121722 0%, #1c2436 48%, #122132 100%);
       min-height: 100vh;
@@ -145,6 +148,30 @@
       border: 1px solid rgba(10, 132, 255, 0.34);
       white-space: nowrap;
       flex-shrink: 0;
+    }
+    .pill-badge.live {
+      background: rgba(48, 209, 88, 0.18);
+      color: #63e284;
+      border-color: rgba(48, 209, 88, 0.36);
+    }
+    .showcase-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .showcase-select {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(24, 30, 44, 0.88);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-size: 13.5px;
+      font-weight: 500;
+      outline: none;
+      max-width: 100%;
     }
     .shot-board { font-size: 12.5px; color: var(--green); margin-bottom: 6px; font-weight: 500; }
     .shot-desc { font-size: 13px; color: var(--muted); }
@@ -381,6 +408,7 @@
             <p class="shot-desc">GT911 Touch, ES8311 Audio, SC2336 Camera, C6 Wi-Fi/BLE</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('p4-function-ev')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('p4-function-ev')">UI Showcase</button>
               <button class="glass-pill sm" onclick="openLightbox('screenshots/home-p4.png', 'ESP32-P4-Function-EV — Live Hardware Capture (7&quot; 1024×600 MIPI-DSI)')">Live Photo</button>
             </div>
           </div>
@@ -398,6 +426,7 @@
             <p class="shot-desc">GT911 Touch, CH422G, MicroSD, SRAM Bounce Buffer</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('waveshare-s3-lcd-4-3')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('waveshare-s3-lcd-4-3')">UI Showcase</button>
               <button class="glass-pill sm" onclick="openLightbox('screenshots/home-s3.png', 'Waveshare ESP32-S3-Touch-LCD-4.3 — Live Hardware Capture (4.3&quot; 800×480 RGB565)')">Live Photo</button>
             </div>
           </div>
@@ -415,6 +444,7 @@
             <p class="shot-desc">FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('s3-lcd-ev-v1-5')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('s3-lcd-ev-v1-5')">UI Showcase</button>
               
             </div>
           </div>
@@ -432,6 +462,7 @@
             <p class="shot-desc">EK79007, GT911 Touch, ES8311 Audio, C6 SDIO</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('p4-7b')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('p4-7b')">UI Showcase</button>
               
             </div>
           </div>
@@ -449,6 +480,7 @@
             <p class="shot-desc">JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('jc1060p470')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('jc1060p470')">UI Showcase</button>
               
             </div>
           </div>
@@ -466,6 +498,7 @@
             <p class="shot-desc">GT911 Touch, CH422G, 8MB Octal PSRAM</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('s3-lcd-7')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('s3-lcd-7')">UI Showcase</button>
               
             </div>
           </div>
@@ -483,6 +516,7 @@
             <p class="shot-desc">CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('t-display-s3-touch')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('t-display-s3-touch')">UI Showcase</button>
               
             </div>
           </div>
@@ -500,6 +534,7 @@
             <p class="shot-desc">ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('s3-box-3')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('s3-box-3')">UI Showcase</button>
               
             </div>
           </div>
@@ -517,6 +552,7 @@
             <p class="shot-desc">GT911 Touch, 8MB Octal PSRAM, MicroSD</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('s3-8048s043')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('s3-8048s043')">UI Showcase</button>
               
             </div>
           </div>
@@ -534,6 +570,7 @@
             <p class="shot-desc">GT911 Touch, Wi-Fi/BLE, UART/I2C Groves</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('crowpanel-s3-7')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('crowpanel-s3-7')">UI Showcase</button>
               
             </div>
           </div>
@@ -551,6 +588,7 @@
             <p class="shot-desc">USB-Serial, Dual Pin Headers, Flash /home &amp; /apps</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('s3-devkitc-1')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('s3-devkitc-1')">UI Showcase</button>
               
             </div>
           </div>
@@ -561,93 +599,216 @@
     <section id="showcase">
       <div class="sec-head">
         <div>
-          <h2>Live Hardware UI Showcase</h2>
-          <p>Captured directly from real ESP32-P4 (1024×600) &amp; Waveshare ESP32-S3 (800×480) framebuffers. Tap any screen to zoom.</p>
+          <h2>UI Showcase — Every Supported Board (15 Screens)</h2>
+          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Liquid Glass UI layouts for all 11 boards. Tap any screen to zoom.</p>
         </div>
-        <div class="filter-bar" style="margin-bottom:0">
-          <button class="glass-pill active" onclick="filterShots('all', this)">All Captures (6)</button>
-          <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4 (1024×600)</button>
-          <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3 (800×480)</button>
+      </div>
+      <div class="showcase-controls">
+        <div class="filter-bar" style="margin-bottom:0" id="shot-filter-bar">
+          <button class="glass-pill active" onclick="filterShots('all', this)">All (15)</button>
+          <button class="glass-pill" onclick="filterShots('live', this)">Live Hardware (6)</button>
+          <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4</button>
+          <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3</button>
         </div>
+        <select id="showcase-board-select" class="showcase-select" onchange="filterShotsByBoard(this.value)">
+          <option value="all">All 11 Boards (15 screens)</option><option value="p4-function-ev">ESP32-P4-Function-EV (4 · Live)</option><option value="waveshare-s3-lcd-4-3">Waveshare ESP32-S3-Touch-LCD-4.3 (2 · Live)</option><option value="s3-lcd-ev-v1-5">ESP32-S3-LCD-EV-Board v1.5 (1 · Preview)</option><option value="p4-7b">Waveshare ESP32-P4-Module-DEV-KIT 7B (1 · Preview)</option><option value="jc1060p470">Guition JC1060P470C (1 · Preview)</option><option value="s3-lcd-7">Waveshare ESP32-S3-Touch-LCD-7 (1 · Preview)</option><option value="t-display-s3-touch">LilyGO T-Display-S3 Touch (1 · Preview)</option><option value="s3-box-3">ESP32-S3-BOX-3 (1 · Preview)</option><option value="s3-8048s043">Sunton ESP32-8048S043 (1 · Preview)</option><option value="crowpanel-s3-7">Elecrow CrowPanel 7&quot; ESP32-S3 (1 · Preview)</option><option value="s3-devkitc-1">ESP32-S3-DevKitC-1 (Headless) (1 · Preview)</option>
+        </select>
       </div>
       <div class="shots-grid" id="shots-grid">
         
-        <article class="glass-card shot-card" data-board="p4" data-idx="0">
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="0">
           <div class="shot-frame" onclick="openLightbox('screenshots/home-p4.png', 'Home Screen &amp; Liquid Glass Dock — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
             <img src="screenshots/home-p4.png" alt="Home Screen &amp; Liquid Glass Dock" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>Home Screen &amp; Liquid Glass Dock</h3>
-              <span class="pill-badge">1024×600 MIPI-DSI</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">ESP32-P4-Function-EV</p>
+            <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
             <p class="shot-desc">6-column squircle AppGrid, smoked translucent Wi-Fi/Storage widgets, and a floating Capsule Liquid Glass Dock rendered in bare-metal Rust.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-board="p4" data-idx="1">
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="1">
           <div class="shot-frame" onclick="openLightbox('screenshots/control-p4.png', 'Control Center — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
             <img src="screenshots/control-p4.png" alt="Control Center" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>Control Center</h3>
-              <span class="pill-badge">1024×600 MIPI-DSI</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">ESP32-P4-Function-EV</p>
+            <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
             <p class="shot-desc">Real-time 60 FPS brightness &amp; ES8311 volume sliders, vibrant glass action tiles, and 45° diagonal-rim Capsule controls.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-board="p4" data-idx="2">
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="2">
           <div class="shot-frame" onclick="openLightbox('screenshots/settings-p4.png', 'Modular Settings — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
             <img src="screenshots/settings-p4.png" alt="Modular Settings" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>Modular Settings</h3>
-              <span class="pill-badge">1024×600 MIPI-DSI</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">ESP32-P4-Function-EV</p>
+            <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
             <p class="shot-desc">Multi-screen React Native Navigator with quiet smoked-glass content rows, Capsule &lt; Home pill, and live OS service telemetry.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-board="p4" data-idx="3">
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="3">
           <div class="shot-frame" onclick="openLightbox('screenshots/calc-p4.png', 'Calculator (React Native VM) — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
             <img src="screenshots/calc-p4.png" alt="Calculator (React Native VM)" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>Calculator (React Native VM)</h3>
-              <span class="pill-badge">1024×600 MIPI-DSI</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">ESP32-P4-Function-EV</p>
+            <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
             <p class="shot-desc">Compiled from TypeScript TSX into a 3.3 KiB .eapp bytecode package executed by the per-app Mini-VM &amp; Mini-Yoga Flexbox engine.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-board="s3" data-idx="4">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="waveshare-s3-lcd-4-3" data-live="1" data-idx="4">
           <div class="shot-frame" onclick="openLightbox('screenshots/home-s3.png', 'Waveshare 4.3&quot; Home Screen — Waveshare ESP32-S3-Touch-LCD-4.3 (800×480 RGB565)')">
             <img src="screenshots/home-s3.png" alt="Waveshare 4.3&quot; Home Screen" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>Waveshare 4.3&quot; Home Screen</h3>
-              <span class="pill-badge">800×480 RGB565</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-4.3</p>
+            <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-4.3 · 800×480 RGB565</p>
             <p class="shot-desc">Zero-drift 14 MHz RGB LCD driven by an IRAM ping-pong SRAM bounce buffer with GT911 capacitive touch and FAT32 MicroSD.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-board="s3" data-idx="5">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="waveshare-s3-lcd-4-3" data-live="1" data-idx="5">
           <div class="shot-frame" onclick="openLightbox('screenshots/store-s3.png', 'App Store &amp; SD Sideload — Waveshare ESP32-S3-Touch-LCD-4.3 (800×480 RGB565)')">
             <img src="screenshots/store-s3.png" alt="App Store &amp; SD Sideload" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>App Store &amp; SD Sideload</h3>
-              <span class="pill-badge">800×480 RGB565</span>
+              <span class="pill-badge live">Live Capture</span>
             </div>
-            <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-4.3</p>
+            <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-4.3 · 800×480 RGB565</p>
             <p class="shot-desc">Over-the-air HTTPS .eapp repository sync, Flash /apps package manager, and offline SD card sideloading.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-lcd-ev-v1-5" data-live="0" data-idx="6">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-s3-lcd-ev-v1-5.svg', 'ESP32-S3-LCD-EV-Board v1.5 UI Layout — ESP32-S3-LCD-EV-Board v1.5 (480×480 RGB565)')">
+            <img src="boards/ui-s3-lcd-ev-v1-5.svg" alt="ESP32-S3-LCD-EV-Board v1.5 UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>ESP32-S3-LCD-EV-Board v1.5 UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">ESP32-S3-LCD-EV-Board v1.5 · 480×480 RGB565</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 480×480 RGB565 — FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-7b" data-live="0" data-idx="7">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-p4-7b.svg', 'Waveshare ESP32-P4-Module-DEV-KIT 7B UI Layout — Waveshare ESP32-P4-Module-DEV-KIT 7B (7&quot; 1024×600 MIPI-DSI)')">
+            <img src="boards/ui-p4-7b.svg" alt="Waveshare ESP32-P4-Module-DEV-KIT 7B UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Waveshare ESP32-P4-Module-DEV-KIT 7B UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Waveshare ESP32-P4-Module-DEV-KIT 7B · 7&quot; 1024×600 MIPI-DSI</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 1024×600 MIPI-DSI — EK79007, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="jc1060p470" data-live="0" data-idx="8">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-jc1060p470.svg', 'Guition JC1060P470C UI Layout — Guition JC1060P470C (7&quot; 1024×600 MIPI-DSI)')">
+            <img src="boards/ui-jc1060p470.svg" alt="Guition JC1060P470C UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Guition JC1060P470C UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Guition JC1060P470C · 7&quot; 1024×600 MIPI-DSI</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 1024×600 MIPI-DSI — JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-lcd-7" data-live="0" data-idx="9">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-s3-lcd-7.svg', 'Waveshare ESP32-S3-Touch-LCD-7 UI Layout — Waveshare ESP32-S3-Touch-LCD-7 (7&quot; 800×480 RGB565)')">
+            <img src="boards/ui-s3-lcd-7.svg" alt="Waveshare ESP32-S3-Touch-LCD-7 UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Waveshare ESP32-S3-Touch-LCD-7 UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-7 · 7&quot; 800×480 RGB565</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 800×480 RGB565 — GT911 Touch, CH422G, 8MB Octal PSRAM.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="t-display-s3-touch" data-live="0" data-idx="10">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-t-display-s3-touch.svg', 'LilyGO T-Display-S3 Touch UI Layout — LilyGO T-Display-S3 Touch (1.9&quot; 320×170 I80)')">
+            <img src="boards/ui-t-display-s3-touch.svg" alt="LilyGO T-Display-S3 Touch UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>LilyGO T-Display-S3 Touch UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">LilyGO T-Display-S3 Touch · 1.9&quot; 320×170 I80</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 1.9&quot; 320×170 I80 — CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-box-3" data-live="0" data-idx="11">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-s3-box-3.svg', 'ESP32-S3-BOX-3 UI Layout — ESP32-S3-BOX-3 (2.4&quot; 320×240 SPI)')">
+            <img src="boards/ui-s3-box-3.svg" alt="ESP32-S3-BOX-3 UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>ESP32-S3-BOX-3 UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">ESP32-S3-BOX-3 · 2.4&quot; 320×240 SPI</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 2.4&quot; 320×240 SPI — ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-8048s043" data-live="0" data-idx="12">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-s3-8048s043.svg', 'Sunton ESP32-8048S043 UI Layout — Sunton ESP32-8048S043 (4.3&quot; 800×480 RGB565)')">
+            <img src="boards/ui-s3-8048s043.svg" alt="Sunton ESP32-8048S043 UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Sunton ESP32-8048S043 UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Sunton ESP32-8048S043 · 4.3&quot; 800×480 RGB565</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 4.3&quot; 800×480 RGB565 — GT911 Touch, 8MB Octal PSRAM, MicroSD.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="crowpanel-s3-7" data-live="0" data-idx="13">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-crowpanel-s3-7.svg', 'Elecrow CrowPanel 7&quot; ESP32-S3 UI Layout — Elecrow CrowPanel 7&quot; ESP32-S3 (7&quot; 800×480 RGB565)')">
+            <img src="boards/ui-crowpanel-s3-7.svg" alt="Elecrow CrowPanel 7&quot; ESP32-S3 UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Elecrow CrowPanel 7&quot; ESP32-S3 UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Elecrow CrowPanel 7&quot; ESP32-S3 · 7&quot; 800×480 RGB565</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 800×480 RGB565 — GT911 Touch, Wi-Fi/BLE, UART/I2C Groves.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-devkitc-1" data-live="0" data-idx="14">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-s3-devkitc-1.svg', 'ESP32-S3-DevKitC-1 (Headless) UI Layout — ESP32-S3-DevKitC-1 (Headless) (UART Console (Headless))')">
+            <img src="boards/ui-s3-devkitc-1.svg" alt="ESP32-S3-DevKitC-1 (Headless) UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>ESP32-S3-DevKitC-1 (Headless) UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">ESP32-S3-DevKitC-1 (Headless) · UART Console (Headless)</p>
+            <p class="shot-desc">Adaptive Liquid Glass layout for UART Console (Headless) — USB-Serial, Dual Pin Headers, Flash /home &amp; /apps.</p>
           </div>
         </article>
       </div>
@@ -1025,12 +1186,33 @@ python3 tools/build_pages.py</pre>
         el.style.display = (soc === 'all' || el.dataset.soc === soc) ? '' : 'none';
       });
     }
-    function filterShots(tag, btn) {
+    function filterShots(mode, btn) {
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      document.getElementById('showcase-board-select').value = 'all';
       document.querySelectorAll('#shots-grid .shot-card').forEach(el => {
-        el.style.display = (tag === 'all' || el.dataset.board === tag) ? '' : 'none';
+        const ok =
+          mode === 'all' ||
+          (mode === 'live' && el.dataset.live === '1') ||
+          el.dataset.soc === mode;
+        el.style.display = ok ? '' : 'none';
       });
+    }
+    function filterShotsByBoard(boardId) {
+      document.querySelectorAll('#shot-filter-bar .glass-pill').forEach(b => b.classList.remove('active'));
+      if (boardId === 'all') {
+        const first = document.querySelector('#shot-filter-bar .glass-pill');
+        if (first) first.classList.add('active');
+      }
+      document.querySelectorAll('#shots-grid .shot-card').forEach(el => {
+        el.style.display = (boardId === 'all' || el.dataset.boardId === boardId) ? '' : 'none';
+      });
+    }
+    function jumpToShowcase(boardId) {
+      const sel = document.getElementById('showcase-board-select');
+      sel.value = boardId;
+      filterShotsByBoard(boardId);
+      document.getElementById('showcase').scrollIntoView({ behavior: 'smooth' });
     }
     function filterApps(cat, btn) {
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));

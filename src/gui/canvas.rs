@@ -599,14 +599,24 @@ impl<'a> Canvas<'a> {
 
     /// Width in pixels of a single character at the given scale.
     pub fn text_width_char(ch: char, scale: i32) -> i32 {
-        Self::proportional_metrics(ch).1 * scale
+        let s = scale.max(1);
+        if s == 1 {
+            if let Some(g) = super::font_prompt::lookup(super::font_prompt::SMALL_GLYPHS, ch) {
+                return g.adv as i32;
+            }
+        } else if s == 2 {
+            if let Some(g) = super::font_prompt::lookup(super::font_prompt::LARGE_GLYPHS, ch) {
+                return g.adv as i32;
+            }
+        } else if let Some(g) = super::font_prompt::lookup(super::font_prompt::SMALL_GLYPHS, ch) {
+            return (g.adv as i32) * s;
+        }
+        Self::proportional_metrics(ch).1 * s
     }
 
-    /// Width in pixels of `text` at the given scale (proportional SF-style spacing).
+    /// Width in pixels of `text` at the given scale (Prompt geometric proportional spacing).
     pub fn text_width(text: &str, scale: i32) -> i32 {
-        text.chars()
-            .map(|ch| Self::proportional_metrics(ch).1 * scale)
-            .sum()
+        text.chars().map(|ch| Self::text_width_char(ch, scale)).sum()
     }
 
     /// Draw text at `(x, y)`; returns the x coordinate just past the text.
@@ -625,10 +635,11 @@ impl<'a> Canvas<'a> {
         color: Color,
         tracking: i32,
     ) -> i32 {
+        let s = scale.max(1);
         let mut cx = x;
         for ch in text.chars() {
-            let w = self.glyph(cx, y, ch, scale, color);
-            cx += (w + tracking) * scale;
+            let adv_px = self.draw_glyph_px(cx, y, ch, s, color);
+            cx += adv_px + tracking * s;
         }
         cx
     }
@@ -656,7 +667,67 @@ impl<'a> Canvas<'a> {
         )
     }
 
-    /// Blit one glyph (ASCII, Vietnamese with diacritics, or 12x12 CJK) and return its base width.
+    /// Blit one 4-bit anti-aliased Prompt glyph (with CJK/8x8 fallback) and return pixel advance.
+    fn draw_glyph_px(&mut self, x: i32, y: i32, ch: char, scale: i32, color: Color) -> i32 {
+        let prompt_hit = if scale == 1 {
+            super::font_prompt::lookup(super::font_prompt::SMALL_GLYPHS, ch)
+                .map(|g| (g, super::font_prompt::SMALL_DATA, 1i32))
+        } else if scale == 2 {
+            super::font_prompt::lookup(super::font_prompt::LARGE_GLYPHS, ch)
+                .map(|g| (g, super::font_prompt::LARGE_DATA, 1i32))
+        } else {
+            super::font_prompt::lookup(super::font_prompt::SMALL_GLYPHS, ch)
+                .map(|g| (g, super::font_prompt::SMALL_DATA, scale))
+        };
+
+        if let Some((g, data, mult)) = prompt_hit {
+            let gw = g.w as usize;
+            let gh = g.h as usize;
+            if gw > 0 && gh > 0 {
+                let gx0 = x + (g.x_off as i32) * mult;
+                let gy0 = y + (g.y_off as i32) * mult;
+                let base = g.offset as usize;
+                let mut pidx = 0usize;
+                for row in 0..gh {
+                    let py = gy0 + (row as i32) * mult;
+                    if mult == 1 && (py < 0 || py >= self.height) {
+                        pidx += gw;
+                        continue;
+                    }
+                    for col in 0..gw {
+                        let byte = data[base + (pidx >> 1)];
+                        let nib = if (pidx & 1) == 0 { byte >> 4 } else { byte & 0x0F };
+                        pidx += 1;
+                        if nib == 0 {
+                            continue;
+                        }
+                        let px = gx0 + (col as i32) * mult;
+                        if mult == 1 {
+                            if px < 0 || px >= self.width {
+                                continue;
+                            }
+                            let idx = (py * self.width + px) as usize;
+                            if nib == 15 {
+                                self.buf[idx] = color.0;
+                            } else {
+                                let alpha = nib * 17; // 0..255
+                                self.buf[idx] = Self::lerp_color(Color(self.buf[idx]), color, alpha).0;
+                            }
+                        } else if nib == 15 {
+                            self.fill_rect(px, py, mult, mult, color);
+                        } else {
+                            self.fill_rect_alpha(px, py, mult, mult, color, nib * 17);
+                        }
+                    }
+                }
+            }
+            return (g.adv as i32) * mult;
+        }
+
+        self.glyph(x, y, ch, scale, color) * scale
+    }
+
+    /// Fallback 8x8 / 12x12 CJK glyph renderer (returns unscaled width).
     fn glyph(&mut self, x: i32, y: i32, ch: char, scale: i32, color: Color) -> i32 {
         if let Some(cjk) = super::cjk_font::lookup_cjk(ch) {
             let cy = y - 2 * scale;

@@ -28,48 +28,60 @@ SHOWCASE_ITEMS = [
         "file": "home-p4.png",
         "title": "Home Screen & Liquid Glass Dock",
         "board": "ESP32-P4-Function-EV",
+        "board_id": "p4-function-ev",
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
+        "live": True,
         "desc": "6-column squircle AppGrid, smoked translucent Wi-Fi/Storage widgets, and a floating Capsule Liquid Glass Dock rendered in bare-metal Rust.",
     },
     {
         "file": "control-p4.png",
         "title": "Control Center",
         "board": "ESP32-P4-Function-EV",
+        "board_id": "p4-function-ev",
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
+        "live": True,
         "desc": "Real-time 60 FPS brightness & ES8311 volume sliders, vibrant glass action tiles, and 45° diagonal-rim Capsule controls.",
     },
     {
         "file": "settings-p4.png",
         "title": "Modular Settings",
         "board": "ESP32-P4-Function-EV",
+        "board_id": "p4-function-ev",
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
+        "live": True,
         "desc": "Multi-screen React Native Navigator with quiet smoked-glass content rows, Capsule < Home pill, and live OS service telemetry.",
     },
     {
         "file": "calc-p4.png",
         "title": "Calculator (React Native VM)",
         "board": "ESP32-P4-Function-EV",
+        "board_id": "p4-function-ev",
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
+        "live": True,
         "desc": "Compiled from TypeScript TSX into a 3.3 KiB .eapp bytecode package executed by the per-app Mini-VM & Mini-Yoga Flexbox engine.",
     },
     {
         "file": "home-s3.png",
         "title": "Waveshare 4.3\" Home Screen",
         "board": "Waveshare ESP32-S3-Touch-LCD-4.3",
+        "board_id": "waveshare-s3-lcd-4-3",
         "res": "800×480 RGB565",
         "tag": "s3",
+        "live": True,
         "desc": "Zero-drift 14 MHz RGB LCD driven by an IRAM ping-pong SRAM bounce buffer with GT911 capacitive touch and FAT32 MicroSD.",
     },
     {
         "file": "store-s3.png",
         "title": "App Store & SD Sideload",
         "board": "Waveshare ESP32-S3-Touch-LCD-4.3",
+        "board_id": "waveshare-s3-lcd-4-3",
         "res": "800×480 RGB565",
         "tag": "s3",
+        "live": True,
         "desc": "Over-the-air HTTPS .eapp repository sync, Flash /apps package manager, and offline SD card sideloading.",
     },
 ]
@@ -362,11 +374,122 @@ def render_board_svg(board: dict[str, str]) -> str:
 """
 
 
+def render_board_ui_svg(board: dict[str, str]) -> str:
+    """Render a native-aspect Liquid Glass OS UI showcase SVG tailored to each board."""
+    accent = board["accent"]
+    name = html.escape(board["name"])
+    disp = html.escape(board["display"])
+    chip = html.escape(board["chip"])
+    form = board["form"]
+
+    if form == "devkit":
+        body = f"""
+  <rect x="24" y="24" width="592" height="332" rx="18" fill="#0d1118" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+  <rect x="24" y="24" width="592" height="38" rx="18" fill="#182030"/>
+  <circle cx="48" cy="43" r="6" fill="#FF453A"/><circle cx="68" cy="43" r="6" fill="#FF9F0A"/><circle cx="88" cy="43" r="6" fill="#30D158"/>
+  <text x="320" y="48" text-anchor="middle" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="13" font-weight="600">esp32-os — UART Serial Shell ({name})</text>
+  <text x="44" y="92" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; services</text>
+  <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [wireless]  Running   Wi-Fi STA &amp; TLS 1.3 HTTPS</text>
+  <text x="44" y="144" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">pkg      [store]     Running   isthaison.github.io:443/esp32-os/store/</text>
+  <text x="44" y="168" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">fs       [storage]   Running   EspFS /home &amp; EspPkg /apps</text>
+  <text x="44" y="192" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">gpio     [hardware]  Running   Digital / ADC / PWM probe</text>
+  <text x="44" y="226" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; pkg update</text>
+  <text x="44" y="254" fill="#6cb8ff" font-family="ui-monospace,monospace" font-size="13">pkg: synced 30 remote apps from Official GitHub Pages Store</text>
+  <text x="44" y="284" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; df</text>
+  <text x="44" y="312" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="13">/home 412 KB free · /apps 30 packages · heap 82% free</text>
+  <rect x="44" y="326" width="10" height="16" fill="{accent}"/>"""
+    else:
+        cols = {"wide7": 6, "wide43": 5, "square": 4, "box3": 4, "dongle": 4}.get(form, 5)
+        sx, sy, sw, sh = {
+            "wide7": (24, 24, 592, 332),
+            "wide43": (44, 28, 552, 324),
+            "square": (150, 20, 340, 340),
+            "box3": (106, 28, 428, 324),
+            "dongle": (50, 74, 540, 232),
+        }.get(form, (24, 24, 592, 332))
+        app_labels = ["Settings", "Store", "Files", "Wi-Fi", "Calc", "Clock", "Camera", "Notes", "Alarm", "Music", "SysMon", "HW Lab"]
+        icons = ["#0A84FF", "#30D158", "#FF9F0A", "#BF5AF2", "#FF453A", "#30B0C7", "#5E5CE6", "#FFD60A"]
+        pad = 18
+        bar_h = 26
+        dock_h = 46 if sh >= 260 else 36
+        dock_w = int(sw * 0.72)
+        dock_x = sx + (sw - dock_w) // 2
+        dock_y = sy + sh - dock_h - 12
+
+        # Top smoked status widget card
+        w_y = sy + bar_h + 10
+        w_h = 54 if sh >= 280 else 0
+        widget_svg = ""
+        if w_h:
+            w_w = (sw - pad * 2 - 12) // 2
+            widget_svg = f"""
+  <rect x="{sx + pad}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
+  <text x="{sx + pad + 14}" y="{w_y + 22}" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">DEVICE · {chip}</text>
+  <text x="{sx + pad + 14}" y="{w_y + 42}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="13" font-weight="700">{disp}</text>
+  <rect x="{sx + pad + w_w + 12}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
+  <text x="{sx + pad + w_w + 26}" y="{w_y + 22}" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">OFFICIAL STORE</text>
+  <text x="{sx + pad + w_w + 26}" y="{w_y + 42}" fill="#30D158" font-family="system-ui,sans-serif" font-size="13" font-weight="700">30 Apps · TLS 1.3</text>"""
+
+        grid_top = w_y + (w_h + 14 if w_h else 4)
+        grid_h = dock_y - grid_top - 12
+        rows = 2 if grid_h >= 120 else 1
+        gap = 12
+        icon_sz = min((sw - pad * 2 - gap * (cols - 1)) // cols, (grid_h - (rows - 1) * 26) // rows, 50)
+        icon_sz = max(28, icon_sz)
+        grid_w = cols * icon_sz + (cols - 1) * gap
+        gx0 = sx + (sw - grid_w) // 2
+        sq = []
+        idx = 0
+        for r in range(rows):
+            for c in range(cols):
+                ix = gx0 + c * (icon_sz + gap)
+                iy = grid_top + r * (icon_sz + 24)
+                col = icons[idx % len(icons)]
+                lbl = app_labels[idx % len(app_labels)]
+                rad = max(8, icon_sz // 4)
+                sq.append(
+                    f'<rect x="{ix}" y="{iy}" width="{icon_sz}" height="{icon_sz}" rx="{rad}" fill="{col}"/>'
+                    f'<rect x="{ix + 1}" y="{iy + 1}" width="{icon_sz - 2}" height="{icon_sz // 3}" rx="{max(4, rad - 2)}" fill="#ffffff" opacity="0.24"/>'
+                    f'<text x="{ix + icon_sz // 2}" y="{iy + icon_sz + 13}" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">{lbl}</text>'
+                )
+                idx += 1
+
+        d_cnt = min(4, cols)
+        d_sz = max(20, dock_h - 14)
+        d_gap = (dock_w - d_cnt * d_sz) // (d_cnt + 1)
+        dock_icons = "".join(
+            f'<rect x="{dock_x + d_gap + i * (d_sz + d_gap)}" y="{dock_y + (dock_h - d_sz) // 2}" width="{d_sz}" height="{d_sz}" rx="{max(6, d_sz // 4)}" fill="{icons[i % len(icons)]}"/>'
+            for i in range(d_cnt)
+        )
+
+        body = f"""
+  <defs>
+    <linearGradient id="scrwp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#121926"/>
+      <stop offset="55%" stop-color="#1d2c46"/>
+      <stop offset="100%" stop-color="{accent}" stop-opacity="0.5"/>
+    </linearGradient>
+  </defs>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="18" fill="url(#scrwp)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+  <text x="{sx + pad}" y="{sy + 20}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">09:41</text>
+  <text x="{sx + sw - pad}" y="{sy + 20}" text-anchor="end" fill="#30D158" font-family="system-ui,sans-serif" font-size="11" font-weight="600">Wi-Fi · 100%</text>
+  {widget_svg}
+  {''.join(sq)}
+  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.34" stroke-width="1.2"/>
+  {dock_icons}"""
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="{name} UI Showcase">
+  <rect width="640" height="380" fill="#0d1118"/>
+  {body}
+</svg>
+"""
+
+
 def generate_board_images() -> int:
     BOARDS_DIR.mkdir(parents=True, exist_ok=True)
     for b in BOARDS:
-        out = BOARDS_DIR / f"{b['id']}.svg"
-        out.write_text(render_board_svg(b), encoding="utf-8")
+        (BOARDS_DIR / f"{b['id']}.svg").write_text(render_board_svg(b), encoding="utf-8")
+        (BOARDS_DIR / f"ui-{b['id']}.svg").write_text(render_board_ui_svg(b), encoding="utf-8")
     return len(BOARDS)
 
 
@@ -398,28 +521,56 @@ def load_firmware_catalog() -> dict | None:
 
 
 def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
-    shots = [s for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file()]
+    live_shots = [s for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file()]
+    live_board_ids = {s["board_id"] for s in live_shots}
+    all_shots = list(live_shots)
+    for b in BOARDS:
+        if b["id"] not in live_board_ids:
+            all_shots.append({
+                "file": f"../boards/ui-{b['id']}.svg",
+                "src": f"boards/ui-{b['id']}.svg",
+                "title": f"{b['name']} UI Layout",
+                "board": b["name"],
+                "board_id": b["id"],
+                "res": b["display"],
+                "tag": b["tag"],
+                "live": False,
+                "desc": f"Adaptive Liquid Glass layout for {b['display']} — {b['peripherals']}.",
+            })
+
     total_eapp_kb = sum(a["size_b"] for a in apps) / 1024.0
     categories = sorted({a["category"] for a in apps})
     p4_cnt = sum(1 for b in BOARDS if b["tag"] == "p4")
     s3_cnt = sum(1 for b in BOARDS if b["tag"] == "s3")
 
     shot_cards = []
-    for idx, s in enumerate(shots):
+    for idx, s in enumerate(all_shots):
+        img_src = s.get("src") or f"screenshots/{s['file']}"
+        is_live = bool(s.get("live"))
+        badge_cls = "pill-badge live" if is_live else "pill-badge"
+        badge_txt = "Live Capture" if is_live else "Native Layout"
         shot_cards.append(f"""
-        <article class="glass-card shot-card" data-board="{html.escape(s['tag'])}" data-idx="{idx}">
-          <div class="shot-frame" onclick="openLightbox('screenshots/{html.escape(s['file'])}', '{html.escape(s['title'])} — {html.escape(s['board'])} ({html.escape(s['res'])})')">
-            <img src="screenshots/{html.escape(s['file'])}" alt="{html.escape(s['title'])}" loading="lazy" />
+        <article class="glass-card shot-card" data-soc="{html.escape(s['tag'])}" data-board-id="{html.escape(s['board_id'])}" data-live="{1 if is_live else 0}" data-idx="{idx}">
+          <div class="shot-frame" onclick="openLightbox('{html.escape(img_src)}', '{html.escape(s['title'])} — {html.escape(s['board'])} ({html.escape(s['res'])})')">
+            <img src="{html.escape(img_src)}" alt="{html.escape(s['title'])}" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
               <h3>{html.escape(s['title'])}</h3>
-              <span class="pill-badge">{html.escape(s['res'])}</span>
+              <span class="{badge_cls}">{badge_txt}</span>
             </div>
-            <p class="shot-board">{html.escape(s['board'])}</p>
+            <p class="shot-board">{html.escape(s['board'])} · {html.escape(s['res'])}</p>
             <p class="shot-desc">{html.escape(s['desc'])}</p>
           </div>
         </article>""")
+
+    showcase_board_opts = ['<option value="all">All 11 Boards ({} screens)</option>'.format(len(all_shots))]
+    for b in BOARDS:
+        cnt = sum(1 for s in all_shots if s["board_id"] == b["id"])
+        tag_lbl = "Live" if b["id"] in live_board_ids else "Preview"
+        showcase_board_opts.append(
+            f'<option value="{html.escape(b["id"])}">{html.escape(b["name"])} ({cnt} · {tag_lbl})</option>'
+        )
 
     cat_buttons = [f'<button class="glass-pill active" data-cat="all" onclick="filterApps(\'all\', this)">All ({len(apps)})</button>']
     for cat in categories:
@@ -464,6 +615,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
             <p class="shot-desc">{html.escape(b['peripherals'])}</p>
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('{bid}')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('{bid}')">UI Showcase</button>
               {live_btn}
             </div>
           </div>
@@ -477,6 +629,9 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
   <meta name="theme-color" content="#141820" />
   <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Liquid Glass React Native UI</title>
   <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {{
       --bg: #141820;
@@ -492,7 +647,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     html, body {{ overflow-x: hidden; scroll-behavior: smooth; }}
     body {{
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      font-family: "Prompt", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
       color: var(--text);
       background: linear-gradient(160deg, #121722 0%, #1c2436 48%, #122132 100%);
       min-height: 100vh;
@@ -616,6 +771,30 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       border: 1px solid rgba(10, 132, 255, 0.34);
       white-space: nowrap;
       flex-shrink: 0;
+    }}
+    .pill-badge.live {{
+      background: rgba(48, 209, 88, 0.18);
+      color: #63e284;
+      border-color: rgba(48, 209, 88, 0.36);
+    }}
+    .showcase-controls {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }}
+    .showcase-select {{
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(24, 30, 44, 0.88);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-size: 13.5px;
+      font-weight: 500;
+      outline: none;
+      max-width: 100%;
     }}
     .shot-board {{ font-size: 12.5px; color: var(--green); margin-bottom: 6px; font-weight: 500; }}
     .shot-desc {{ font-size: 13px; color: var(--muted); }}
@@ -845,14 +1024,20 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     <section id="showcase">
       <div class="sec-head">
         <div>
-          <h2>Live Hardware UI Showcase</h2>
-          <p>Captured directly from real ESP32-P4 (1024×600) &amp; Waveshare ESP32-S3 (800×480) framebuffers. Tap any screen to zoom.</p>
+          <h2>UI Showcase — Every Supported Board ({len(all_shots)} Screens)</h2>
+          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Liquid Glass UI layouts for all {len(BOARDS)} boards. Tap any screen to zoom.</p>
         </div>
-        <div class="filter-bar" style="margin-bottom:0">
-          <button class="glass-pill active" onclick="filterShots('all', this)">All Captures ({len(shots)})</button>
-          <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4 (1024×600)</button>
-          <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3 (800×480)</button>
+      </div>
+      <div class="showcase-controls">
+        <div class="filter-bar" style="margin-bottom:0" id="shot-filter-bar">
+          <button class="glass-pill active" onclick="filterShots('all', this)">All ({len(all_shots)})</button>
+          <button class="glass-pill" onclick="filterShots('live', this)">Live Hardware ({len(live_shots)})</button>
+          <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4</button>
+          <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3</button>
         </div>
+        <select id="showcase-board-select" class="showcase-select" onchange="filterShotsByBoard(this.value)">
+          {"".join(showcase_board_opts)}
+        </select>
       </div>
       <div class="shots-grid" id="shots-grid">
         {"".join(shot_cards)}
@@ -991,12 +1176,33 @@ python3 tools/build_pages.py</pre>
         el.style.display = (soc === 'all' || el.dataset.soc === soc) ? '' : 'none';
       }});
     }}
-    function filterShots(tag, btn) {{
+    function filterShots(mode, btn) {{
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      document.getElementById('showcase-board-select').value = 'all';
       document.querySelectorAll('#shots-grid .shot-card').forEach(el => {{
-        el.style.display = (tag === 'all' || el.dataset.board === tag) ? '' : 'none';
+        const ok =
+          mode === 'all' ||
+          (mode === 'live' && el.dataset.live === '1') ||
+          el.dataset.soc === mode;
+        el.style.display = ok ? '' : 'none';
       }});
+    }}
+    function filterShotsByBoard(boardId) {{
+      document.querySelectorAll('#shot-filter-bar .glass-pill').forEach(b => b.classList.remove('active'));
+      if (boardId === 'all') {{
+        const first = document.querySelector('#shot-filter-bar .glass-pill');
+        if (first) first.classList.add('active');
+      }}
+      document.querySelectorAll('#shots-grid .shot-card').forEach(el => {{
+        el.style.display = (boardId === 'all' || el.dataset.boardId === boardId) ? '' : 'none';
+      }});
+    }}
+    function jumpToShowcase(boardId) {{
+      const sel = document.getElementById('showcase-board-select');
+      sel.value = boardId;
+      filterShotsByBoard(boardId);
+      document.getElementById('showcase').scrollIntoView({{ behavior: 'smooth' }});
     }}
     function filterApps(cat, btn) {{
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));

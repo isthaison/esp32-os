@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="Waveshare ESP32-S3-Touch-LCD-4.3 UI Showcase">
+  <rect width="640" height="380" fill="#0d1118"/>
+  
+  <defs>
+    <linearGradient id="scrwp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#121926"/>
+      <stop offset="55%" stop-color="#1d2c46"/>
+      <stop offset="100%" stop-color="#30D158" stop-opacity="0.5"/>
+    </linearGradient>
+  </defs>
+  <rect x="44" y="28" width="552" height="324" rx="18" fill="url(#scrwp)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+  <text x="62" y="48" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">09:41</text>
+  <text x="578" y="48" text-anchor="end" fill="#30D158" font-family="system-ui,sans-serif" font-size="11" font-weight="600">Wi-Fi · 100%</text>
+  
+  <rect x="62" y="64" width="252" height="54" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
+  <text x="76" y="86" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">DEVICE · ESP32-S3</text>
+  <text x="76" y="106" fill="#ffffff" font-family="system-ui,sans-serif" font-size="13" font-weight="700">4.3&quot; 800×480 RGB565</text>
+  <rect x="326" y="64" width="252" height="54" rx="14" fill="#262b36" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.2"/>
+  <text x="340" y="86" fill="#9ba5b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">OFFICIAL STORE</text>
+  <text x="340" y="106" fill="#30D158" font-family="system-ui,sans-serif" font-size="13" font-weight="700">30 Apps · TLS 1.3</text>
+  <rect x="171" y="132" width="50" height="50" rx="12" fill="#0A84FF"/><rect x="172" y="133" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="196" y="195" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Settings</text><rect x="233" y="132" width="50" height="50" rx="12" fill="#30D158"/><rect x="234" y="133" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="258" y="195" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Store</text><rect x="295" y="132" width="50" height="50" rx="12" fill="#FF9F0A"/><rect x="296" y="133" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="320" y="195" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Files</text><rect x="357" y="132" width="50" height="50" rx="12" fill="#BF5AF2"/><rect x="358" y="133" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="382" y="195" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Wi-Fi</text><rect x="419" y="132" width="50" height="50" rx="12" fill="#FF453A"/><rect x="420" y="133" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="444" y="195" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Calc</text><rect x="171" y="206" width="50" height="50" rx="12" fill="#30B0C7"/><rect x="172" y="207" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="196" y="269" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Clock</text><rect x="233" y="206" width="50" height="50" rx="12" fill="#5E5CE6"/><rect x="234" y="207" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="258" y="269" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Camera</text><rect x="295" y="206" width="50" height="50" rx="12" fill="#FFD60A"/><rect x="296" y="207" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="320" y="269" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Notes</text><rect x="357" y="206" width="50" height="50" rx="12" fill="#0A84FF"/><rect x="358" y="207" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="382" y="269" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Alarm</text><rect x="419" y="206" width="50" height="50" rx="12" fill="#30D158"/><rect x="420" y="207" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="444" y="269" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Music</text>
+  <rect x="121" y="294" width="397" height="46" rx="23" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.34" stroke-width="1.2"/>
+  <rect x="174" y="301" width="32" height="32" rx="8" fill="#0A84FF"/><rect x="259" y="301" width="32" height="32" rx="8" fill="#30D158"/><rect x="344" y="301" width="32" height="32" rx="8" fill="#FF9F0A"/><rect x="429" y="301" width="32" height="32" rx="8" fill="#BF5AF2"/>
+</svg>

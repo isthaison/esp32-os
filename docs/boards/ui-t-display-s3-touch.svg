@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="LilyGO T-Display-S3 Touch UI Showcase">
+  <rect width="640" height="380" fill="#0d1118"/>
+  
+  <defs>
+    <linearGradient id="scrwp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#121926"/>
+      <stop offset="55%" stop-color="#1d2c46"/>
+      <stop offset="100%" stop-color="#FF9F0A" stop-opacity="0.5"/>
+    </linearGradient>
+  </defs>
+  <rect x="50" y="74" width="540" height="232" rx="18" fill="url(#scrwp)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+  <text x="68" y="94" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">09:41</text>
+  <text x="572" y="94" text-anchor="end" fill="#30D158" font-family="system-ui,sans-serif" font-size="11" font-weight="600">Wi-Fi · 100%</text>
+  
+  <rect x="202" y="114" width="50" height="50" rx="12" fill="#0A84FF"/><rect x="203" y="115" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="227" y="177" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Settings</text><rect x="264" y="114" width="50" height="50" rx="12" fill="#30D158"/><rect x="265" y="115" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="289" y="177" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Store</text><rect x="326" y="114" width="50" height="50" rx="12" fill="#FF9F0A"/><rect x="327" y="115" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="351" y="177" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Files</text><rect x="388" y="114" width="50" height="50" rx="12" fill="#BF5AF2"/><rect x="389" y="115" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="413" y="177" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Wi-Fi</text><rect x="202" y="188" width="50" height="50" rx="12" fill="#FF453A"/><rect x="203" y="189" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="227" y="251" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Calc</text><rect x="264" y="188" width="50" height="50" rx="12" fill="#30B0C7"/><rect x="265" y="189" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="289" y="251" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Clock</text><rect x="326" y="188" width="50" height="50" rx="12" fill="#5E5CE6"/><rect x="327" y="189" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="351" y="251" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Camera</text><rect x="388" y="188" width="50" height="50" rx="12" fill="#FFD60A"/><rect x="389" y="189" width="48" height="16" rx="10" fill="#ffffff" opacity="0.24"/><text x="413" y="251" text-anchor="middle" fill="#e6edf9" font-family="system-ui,sans-serif" font-size="10">Notes</text>
+  <rect x="126" y="258" width="388" height="36" rx="18" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.34" stroke-width="1.2"/>
+  <rect x="186" y="265" width="22" height="22" rx="6" fill="#0A84FF"/><rect x="268" y="265" width="22" height="22" rx="6" fill="#30D158"/><rect x="350" y="265" width="22" height="22" rx="6" fill="#FF9F0A"/><rect x="432" y="265" width="22" height="22" rx="6" fill="#BF5AF2"/>
+</svg>

@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   badge: { width: 28, height: 28, borderRadius: 7 },
   badgeText: { color: "white", textAlign: "center", flex: 1 },
   title: { flex: 1 },
-  value: { color: "muted", textAlign: "right", width: 150 },
+  value: { color: "muted", textAlign: "right", flex: 1 },
   valWide: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   actions: { flexDirection: "row", gap: 8, height: 44 },

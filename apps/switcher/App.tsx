@@ -42,6 +42,6 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   statusRow: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   lbl: { color: "accent", flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 140 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

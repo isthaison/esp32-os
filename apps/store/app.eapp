@@ -6,7 +6,7 @@ SCR|discover|App Store|{pkg_status}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14|nav:repo
 TEXT|Repo Server|1|||1
-TEXT|{pkg_repo}|1|muted|right|0|150
+TEXT|{pkg_repo}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 L|pkg_remote|appid|1

@@ -50,6 +50,15 @@ pub fn read_datetime() -> Result<DateTime, &'static str> {
     let weekday = regs[4] & 0x07;
     let month = bcd_to_bin(regs[5] & 0x1F);
     let year = 2000u16 + bcd_to_bin(regs[6]) as u16;
+    if second > 59
+        || minute > 59
+        || hour > 23
+        || !(1..=31).contains(&day)
+        || !(1..=12).contains(&month)
+        || !(2000..=2099).contains(&year)
+    {
+        return Err("RTC date/time out of range");
+    }
     Ok(DateTime {
         year,
         month,

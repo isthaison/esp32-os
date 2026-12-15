@@ -9,7 +9,7 @@ COL|8|0|28|28|0|#007AFF|7
 TEXT|W|1|white|center|1
 END
 TEXT|Wi-Fi|1|||1
-TEXT|{wifi_ssid}|1|muted|right|0|150
+TEXT|{wifi_ssid}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|net:ble
@@ -17,7 +17,7 @@ COL|8|0|28|28|0|#007AFF|7
 TEXT|B|1|white|center|1
 END
 TEXT|Bluetooth|1|||1
-TEXT|{ble_state}|1|muted|right|0|150
+TEXT|{ble_state}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|nav:display
@@ -25,7 +25,7 @@ COL|8|0|28|28|0|#007AFF|7
 TEXT|D|1|white|center|1
 END
 TEXT|Display & Sound|1|||1
-TEXT|{theme} {brightness}|1|muted|right|0|150
+TEXT|{theme} {brightness}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|nav:security
@@ -33,7 +33,7 @@ COL|8|0|28|28|0|#FF3B30|7
 TEXT|P|1|white|center|1
 END
 TEXT|Security & Alerts|1|||1
-TEXT|{lock_state} · {notif_count}|1|muted|right|0|150
+TEXT|{lock_state} · {notif_count}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|nav:language
@@ -41,7 +41,7 @@ COL|8|0|28|28|0|#5856D6|7
 TEXT|L|1|white|center|1
 END
 TEXT|Language & Time|1|||1
-TEXT|{clock}|1|muted|right|0|150
+TEXT|{clock}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|nav:storage
@@ -49,7 +49,7 @@ COL|8|0|28|28|0|#FF9500|7
 TEXT|S|1|white|center|1
 END
 TEXT|Storage|1|||1
-TEXT|{apps_count} apps|1|muted|right|0|150
+TEXT|{apps_count} apps|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|sys:app:power
@@ -57,7 +57,7 @@ COL|8|0|28|28|0|#34C759|7
 TEXT|E|1|white|center|1
 END
 TEXT|Battery & Power|1|||1
-TEXT|{battery}|1|muted|right|0|150
+TEXT|{battery}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|sys:tasks
@@ -65,7 +65,7 @@ COL|8|0|28|28|0|#AF52DE|7
 TEXT|T|1|white|center|1
 END
 TEXT|Activity & Tasks|1|||1
-TEXT|{tasks}|1|muted|right|0|150
+TEXT|{tasks}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|44|0|8|card|14|sys:app:about
@@ -73,7 +73,7 @@ COL|8|0|28|28|0|#8E8E93|7
 TEXT|i|1|white|center|1
 END
 TEXT|About|1|||1
-TEXT|{os_ver}|1|muted|right|0|150
+TEXT|{os_ver}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 END

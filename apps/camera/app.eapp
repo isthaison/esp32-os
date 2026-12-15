@@ -21,7 +21,7 @@ SCR|gallery|Saved Photo|{cam_sensor}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|{cam_last}|1|muted||1
-TEXT|{int_storage}|1|accent|right|0|170
+TEXT|{int_storage}|1|accent|right|1
 END
 VIEW|photo|1
 ROW|8|0|44

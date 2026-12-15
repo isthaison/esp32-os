@@ -7,7 +7,7 @@ SCR|gpio|HW Lab · GPIO|
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|{board} · {gpio_summary}|1|accent||1
-TEXT|{pin}|1|muted|right|0|150
+TEXT|{pin}|1|muted|right|1
 END
 BAR|Signal: {gpio_reading}|gpio_adc_pct|100
 L|gpio_pins|pin|1
@@ -30,11 +30,11 @@ SCR|i2c|HW Lab · I2C0 Bus|
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|I2C0 ({i2c_summary})|1|accent||1
-TEXT|{dev}|1|muted|right|0|150
+TEXT|{dev}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Reg Readout|1|accent||1
-TEXT|{i2c_last}|1|muted|right|0|150
+TEXT|{i2c_last}|1|muted|right|1
 END
 L|i2c_devs|dev|1
 ROW|8|0|44

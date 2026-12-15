@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   hud: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   hudTxt: { color: "muted", flex: 1 },
-  hudVal: { color: "accent", textAlign: "right", width: 170 },
+  hudVal: { color: "accent", textAlign: "right", flex: 1 },
   chev: { color: "accent", textAlign: "right", width: 72 },
   viewfinder: { flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },

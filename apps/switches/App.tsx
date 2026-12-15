@@ -181,6 +181,6 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   ledCard: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   ledTitle: { flex: 1, color: "accent" },
-  ledVal: { color: "muted", textAlign: "right", width: 140 },
+  ledVal: { color: "muted", textAlign: "right", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

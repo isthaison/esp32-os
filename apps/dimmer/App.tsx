@@ -59,6 +59,6 @@ const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
   row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   label: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 180 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

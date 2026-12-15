@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   banner: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   title: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 150 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   valWide: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   actions: { flexDirection: "row", gap: 8, height: 44 },

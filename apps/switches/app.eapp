@@ -10,15 +10,15 @@ SCR|main|Smart Home|
 COL|8|1|0
 ROW|8|0|44|0|10|card|14|nav:ports
 TEXT|Board GPIO & Ports ({gpio_summary})|1|accent||1
-TEXT|Open >|1|muted|right|0|140
+TEXT|Open >|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14|nav:i2c
 TEXT|I2C0 Bus Scanner ({i2c_summary})|1|accent||1
-TEXT|Scan >|1|muted|right|0|140
+TEXT|Scan >|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Onboard RGB LED|1|accent||1
-TEXT|{led_state}|1|muted|right|0|140
+TEXT|{led_state}|1|muted|right|1
 END
 ROW|8|0|44
 BTN|Warm|led:preset:warm|secondary|1
@@ -44,7 +44,7 @@ SCR|ports|Board GPIO & Ports|
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|{board} · {gpio_summary}|1|accent||1
-TEXT|{sel_pin}|1|muted|right|0|140
+TEXT|{sel_pin}|1|muted|right|1
 END
 BAR|Signal: {gpio_reading}|gpio_adc_pct|100
 L|gpio_pins|sel_pin|1
@@ -61,7 +61,7 @@ SCR|i2c|I2C0 Bus Scanner|
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|{board} · {i2c_summary}|1|accent||1
-TEXT|{sel_i2c}|1|muted|right|0|140
+TEXT|{sel_i2c}|1|muted|right|1
 END
 L|i2c_devs|sel_i2c|1
 ROW|8|0|44

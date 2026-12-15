@@ -5,11 +5,11 @@ H|Display & Sound|{theme} {brightness}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|Appearance|1|||1
-TEXT|{theme} - {accent}|1|muted|right|0|180
+TEXT|{theme} - {accent}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Audio / Backlight|1|||1
-TEXT|{volume} / {brightness}|1|muted|right|0|180
+TEXT|{volume} / {brightness}|1|muted|right|1
 END
 ROW|8|0|44
 BTN|Toggle Light / Dark|display:theme|primary|1

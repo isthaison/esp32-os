@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
   card: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   title: { flex: 1, color: "accent" },
-  val: { color: "muted", textAlign: "right", width: 150 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   hero: { height: 96, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroVal: { fontSize: 22, color: "accent", textAlign: "center", flex: 1 },

@@ -4,7 +4,7 @@ H|Appearance|{theme} - {accent}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|Mode / Accent|1|||1
-TEXT|{theme} - {accent}|1|muted|right|0|180
+TEXT|{theme} - {accent}|1|muted|right|1
 END
 BAR|Backlight ({brightness})|brightness|100
 SLD|Brightness %|bri|10|100|display:bright

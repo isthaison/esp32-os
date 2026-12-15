@@ -1274,9 +1274,10 @@ fn draw_script(
         let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
         let vlen = app_vm::read_str(key, &mut vbuf).unwrap_or(0);
         let val = core::str::from_utf8(&vbuf[..vlen]).unwrap_or("");
-        let mut preview = FmtBuf::<48>::new();
+        let mut preview = FmtBuf::<96>::new();
         let _ = write!(preview, "{}: {}_", key, val);
-        canvas.text(MARGIN + 4, panel_top + 10, truncate(preview.as_str(), 44), 1, theme::text());
+        let max_px = (width - 2 * (MARGIN + 4)).max(40);
+        canvas.text(MARGIN + 4, panel_top + 10, truncate_px(preview.as_str(), max_px, 1), 1, theme::text());
 
         components::keyboard(
             canvas,
@@ -1709,7 +1710,7 @@ fn draw_ios_squircle(
     icon: Icon,
     fill: theme::Color,
     label: Option<&str>,
-    max_ch: usize,
+    max_label_px: i32,
     pressed: bool,
 ) {
     // Crisp tactile press-in feedback (shrink 4px & dim slightly, zero drop-shadow/gradient overhead)
@@ -1726,7 +1727,7 @@ fn draw_ios_squircle(
     let g = 16 * iscale;
     icons::draw(canvas, cx - g / 2, draw_y + (draw_size - g) / 2, icon, iscale, theme::rgb(255, 255, 255));
     if let Some(txt) = label {
-        let t = truncate(txt, max_ch);
+        let t = truncate_px(txt, max_label_px, 1);
         canvas.text_center(cx, y + size + 6, t, 1, theme::text());
     }
 }
@@ -1815,7 +1816,7 @@ fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<
     let (cols, icon_s, cell_w, cell_h) = app_grid_metrics(rect);
     let max_scroll = app_grid_max_scroll(rect, total);
     let scroll = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_scroll);
-    let max_ch = (cell_w / 6).max(8) as usize;
+    let max_label_px = (cell_w - 6).max(36);
     for idx in 0..total {
         let col = (idx % cols) as i32;
         let row = (idx / cols) as i32;
@@ -1835,7 +1836,7 @@ fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<
             items[idx].5,
             theme::Color(items[idx].4),
             Some(title),
-            max_ch,
+            max_label_px,
             pressed,
         );
     }
@@ -2075,7 +2076,6 @@ fn draw_dynamic_list(
     let metrics = components::scroll_list_metrics(vh, total_count, row_h, gap);
     let scroll = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
     let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
-    let max_ch = ((item_w - 110) / 6).max(10) as usize;
 
     match source {
         "wifi_aps" => {
@@ -2101,10 +2101,10 @@ fn draw_dynamic_list(
                 let mut meta = FmtBuf::<24>::new();
                 let _ = write!(meta, "CH{} {}dBm", ap.channel, ap.rssi);
                 let col = if ap.rssi >= -65 { theme::GREEN } else if ap.rssi >= -82 { theme::AMBER } else { theme::text_dim() };
-                components::list_row(canvas, rr, truncate(ap.ssid_str(), max_ch), meta.as_str(), col, components::is_pressed(press, rr, 2));
+                components::list_row(canvas, rr, ap.ssid_str(), meta.as_str(), col, components::is_pressed(press, rr, 2));
             }
             #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
-            let _ = (aps, max_ch, press);
+            let _ = (aps, press);
         }
         "ble_devices" => {
             #[cfg(feature = "chip-esp32p4")]
@@ -2143,7 +2143,7 @@ fn draw_dynamic_list(
                 let mut meta = FmtBuf::<16>::new();
                 let _ = write!(meta, "{}dBm", d.rssi);
                 let col = if d.rssi >= -65 { theme::GREEN } else { theme::BLUE };
-                components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), col, components::is_pressed(press, rr, 2));
+                components::list_row(canvas, rr, label.as_str(), meta.as_str(), col, components::is_pressed(press, rr, 2));
             }
             #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
             for (i, d) in devs[..count].iter().enumerate() {
@@ -2176,10 +2176,10 @@ fn draw_dynamic_list(
                     let _ = write!(meta, "{}dBm", d.rssi);
                 }
                 let col = if is_conn || d.rssi >= -65 { theme::GREEN } else { theme::BLUE };
-                components::list_row(canvas, rr, truncate(label.as_str(), max_ch), meta.as_str(), col, components::is_pressed(press, rr, 2));
+                components::list_row(canvas, rr, label.as_str(), meta.as_str(), col, components::is_pressed(press, rr, 2));
             }
             #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
-            let _ = (devs, max_ch, press);
+            let _ = (devs, press);
         }
         "pkg_remote" => {
             let (remote, count, status) = pkg::remote_catalog();
@@ -2196,8 +2196,9 @@ fn draw_dynamic_list(
                 let installed = pkg::is_installed(item.id_str());
                 let p = theme::current();
                 draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, false);
-                canvas.text(vx + 14, ry + (row_h - 8) / 2, truncate(item.title_str(), max_ch), 1, p.text);
                 let btn_w = 68;
+                let title_fit = truncate_px(item.title_str(), (item_w - btn_w - 28).max(32), 1);
+                canvas.text(vx + 14, ry + (row_h - 8) / 2, title_fit, 1, p.text);
                 let btn_r = (vx + item_w - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
                 components::button(
                     canvas,
@@ -2221,8 +2222,8 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(entry.id_str(), max_ch),
-                    truncate(entry.title_str(), 14),
+                    entry.id_str(),
+                    entry.title_str(),
                     theme::accent(),
                     components::is_pressed(press, rr, 2),
                 );
@@ -2247,7 +2248,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(entry.name_str(), max_ch),
+                    entry.name_str(),
                     meta.as_str(),
                     theme::AMBER,
                     components::is_pressed(press, rr, 2),
@@ -2288,7 +2289,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(entry.name_str(), max_ch),
+                    entry.name_str(),
                     meta.as_str(),
                     if entry.is_dir { theme::BLUE } else { theme::GREEN },
                     components::is_pressed(press, rr, 2),
@@ -2320,7 +2321,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(left.as_str(), max_ch),
+                    left.as_str(),
                     meta.as_str(),
                     col,
                     components::is_pressed(press, rr, 2),
@@ -2348,7 +2349,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(left.as_str(), max_ch),
+                    left.as_str(),
                     entry.state.as_str(),
                     col,
                     components::is_pressed(press, rr, 2),
@@ -2379,7 +2380,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(line.as_str(), max_ch),
+                    line.as_str(),
                     "log",
                     col,
                     components::is_pressed(press, rr, 2),
@@ -2409,7 +2410,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(left.as_str(), max_ch),
+                    left.as_str(),
                     it.time_str(),
                     col,
                     components::is_pressed(press, rr, 2),
@@ -2466,7 +2467,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(left.as_str(), max_ch),
+                    left.as_str(),
                     right_buf.as_str(),
                     col,
                     components::is_pressed(press, rr, 2),
@@ -2497,7 +2498,7 @@ fn draw_dynamic_list(
                 components::list_row(
                     canvas,
                     rr,
-                    truncate(left.as_str(), max_ch),
+                    left.as_str(),
                     "I2C0",
                     theme::accent(),
                     components::is_pressed(press, rr, 2),

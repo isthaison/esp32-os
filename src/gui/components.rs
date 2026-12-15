@@ -235,21 +235,27 @@ pub fn text_field(
         canvas.round_rect_stroke(x + 1, y + 1, w - 2, h - 2, 15, p.accent);
     }
     let ty = y + (h - 8) / 2;
-    let max_chars = ((w - 28) / 6).max(1) as usize;
+    let max_px = (w - 28).max(8);
+    let shown: &str;
+    let mut dots = FmtBuf::<48>::new();
     if value.is_empty() {
-        canvas.text(x + 14, ty, truncate(placeholder, max_chars), 1, p.text_faint);
+        let ph = truncate_px(placeholder, max_px, 1);
+        canvas.text(x + 14, ty, ph, 1, p.text_faint);
+        shown = "";
     } else if masked {
-        let mut dots = FmtBuf::<48>::new();
-        for _ in 0..value.len().min(max_chars.min(48)) {
+        let dot_w = Canvas::text_width("*", 1).max(4);
+        let max_dots = ((max_px / dot_w) as usize).min(48);
+        for _ in 0..value.len().min(max_dots) {
             let _ = dots.write_char('*');
         }
-        canvas.text(x + 14, ty, dots.as_str(), 1, p.text);
+        shown = dots.as_str();
+        canvas.text(x + 14, ty, shown, 1, p.text);
     } else {
-        canvas.text(x + 14, ty, truncate(value, max_chars), 1, p.text);
+        shown = truncate_px(value, max_px, 1);
+        canvas.text(x + 14, ty, shown, 1, p.text);
     }
     if focused {
-        let shown_len = value.len().min(max_chars);
-        let cx = x + 10 + (shown_len as i32) * 6 + 1;
+        let cx = x + 14 + Canvas::text_width(shown, 1) + 1;
         if cx + 2 < x + w - 4 {
             canvas.fill_rect(cx, ty - 1, 2, 10, p.accent);
         }

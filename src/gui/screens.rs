@@ -652,11 +652,10 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
                 1,
                 theme::text_faint(),
             );
-            let max_ch = ((pw - 48) / 8).max(16) as usize;
             canvas.text(
                 px + 24,
                 cy + if compact { 19 } else { 28 },
-                super::canvas::truncate(item.body_str(), max_ch),
+                super::canvas::truncate_px(item.body_str(), (pw - 48).max(40), 1),
                 1,
                 theme::text(),
             );
@@ -764,11 +763,10 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
             canvas.smoked_card(card_x, cy, card_w, 58, 16, theme::surface(), 255);
             canvas.text(card_x + 14, cy + 10, item.title_str(), 1, theme::accent());
             canvas.text_right(card_x + card_w - 14, cy + 10, item.time_str(), 1, theme::text_faint());
-            let max_ch = ((card_w - 28) / 8).max(16) as usize;
             canvas.text(
                 card_x + 14,
                 cy + 30,
-                super::canvas::truncate(item.body_str(), max_ch),
+                super::canvas::truncate_px(item.body_str(), (card_w - 28).max(40), 1),
                 1,
                 fg,
             );

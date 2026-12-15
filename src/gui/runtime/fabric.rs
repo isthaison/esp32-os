@@ -1765,6 +1765,41 @@ fn app_grid_metrics(rect: (i32, i32, i32, i32)) -> (usize, i32, i32, i32) {
     (cols, icon_s, cell_w, cell_h)
 }
 
+fn fallback_icon_hint(eid: &str) -> Option<&'static str> {
+    match eid {
+        "pomodoro" | "alarm" | "time" => Some("bell"),
+        "theme" | "dimmer" => Some("brightness"),
+        "about" => Some("oslogo"),
+        "mixer" | "piano" | "voice" | "metronome" => Some("volume"),
+        "notes" => Some("note"),
+        "calc" => Some("calc"),
+        "switches" | "hwlab" => Some("control"),
+        "sysmon" | "diag" => Some("dashboard"),
+        "power" => Some("power"),
+        "language" => Some("globe"),
+        "weather" => Some("wifi"),
+        "sensorlog" => Some("tasks"),
+        "files" => Some("folder"),
+        "settings" => Some("gear"),
+        _ => None,
+    }
+}
+
+fn resolve_app_badge(id: &str) -> (Icon, theme::Color) {
+    if let Some(m) = pkg::system_app_meta(id) {
+        return (icon_from_hint(Some(m.icon)), theme::Color(m.color));
+    }
+    let col = pkg::list()
+        .iter()
+        .find(|e| e.id_str() == id)
+        .map(|e| theme::Color(e.color))
+        .unwrap_or(theme::BLUE);
+    (
+        icon_from_hint(pkg::icon_hint(id).or_else(|| fallback_icon_hint(id))),
+        col,
+    )
+}
+
 type HomeAppEntry = ([u8; pkg::MAX_ID_LEN], usize, [u8; pkg::MAX_TITLE_LEN], usize, u16, Icon);
 
 fn collect_home_apps() -> (alloc::vec::Vec<HomeAppEntry>, usize) {
@@ -1797,28 +1832,13 @@ fn collect_home_apps() -> (alloc::vec::Vec<HomeAppEntry>, usize) {
         if dup || eid == "launcher" {
             continue;
         }
-        let fallback_hint = match eid {
-            "pomodoro" | "alarm" | "time" => Some("bell"),
-            "theme" | "dimmer" => Some("brightness"),
-            "about" => Some("oslogo"),
-            "mixer" | "piano" | "voice" | "metronome" => Some("volume"),
-            "notes" => Some("note"),
-            "calc" => Some("calc"),
-            "switches" | "hwlab" => Some("control"),
-            "sysmon" | "diag" => Some("dashboard"),
-            "power" => Some("power"),
-            "language" => Some("globe"),
-            "weather" => Some("wifi"),
-            "sensorlog" => Some("tasks"),
-            _ => None,
-        };
         out.push((
             entry.id,
             entry.id_len as usize,
             entry.title,
             entry.title_len as usize,
             entry.color,
-            icon_from_hint(pkg::icon_hint(eid).or(fallback_hint)),
+            icon_from_hint(pkg::icon_hint(eid).or_else(|| fallback_icon_hint(eid))),
         ));
     }
     let count = out.len();
@@ -1927,11 +1947,7 @@ fn draw_ios_dock(
     let iy = ry + (rh - icon_s) / 2;
     for (i, id) in ids[..n].iter().enumerate() {
         let cx = dx + i as i32 * slot_w + slot_w / 2;
-        let (icon, col) = if let Some(m) = pkg::system_app_meta(id) {
-            (icon_from_hint(Some(m.icon)), theme::Color(m.color))
-        } else {
-            (icon_from_hint(pkg::icon_hint(id)), theme::BLUE)
-        };
+        let (icon, col) = resolve_app_badge(id);
         let pressed = components::is_pressed(press, (cx - icon_s / 2, iy, icon_s, icon_s), 6);
         draw_ios_squircle(canvas, cx, iy, icon_s, icon, col, None, 0, pressed);
     }
@@ -1982,6 +1998,11 @@ fn draw_smoked_surface(
     canvas.smoked_card(x, y, w, h, r, tint, 255);
 }
 
+fn recent_list_metrics(vh: i32) -> (i32, i32) {
+    let row_h = if vh < 180 { 30 } else { 44 };
+    (row_h, 8)
+}
+
 fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
     let (vx, vy, vw, vh) = rect;
     let (recent, count) = pkg::recent_list();
@@ -1996,8 +2017,7 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         );
         return;
     }
-    let row_h = if vh < 180 { 30 } else { 44 };
-    let gap = 8;
+    let (row_h, gap) = recent_list_metrics(vh);
     for i in 0..count {
         let ry = vy + (i as i32) * (row_h + gap);
         if ry + row_h > vy + vh {
@@ -2007,8 +2027,26 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         let row_rect = (vx, ry, vw, row_h);
         let pressed = components::is_pressed(press, row_rect, 2);
         draw_smoked_surface(canvas, vx, ry, vw, row_h, 14, pressed);
-        canvas.text(vx + 14, ry + (row_h - 8) / 2, id, 1, theme::text());
-        let close_r = (vx + vw - 36, ry + (row_h - 24) / 2, 26, 24);
+        let (icon, badge_col) = resolve_app_badge(id);
+        let text_x = if row_h >= 40 {
+            let bx = vx + 8;
+            let by = ry + (row_h - 28) / 2;
+            canvas.round_rect(bx, by, 28, 28, 7, badge_col);
+            icons::draw(canvas, bx + 6, by + 6, icon, 1, theme::rgb(255, 255, 255));
+            bx + 36
+        } else {
+            vx + 14
+        };
+        let (close_w, close_h) = if row_h >= 40 { (32, 30) } else { (26, 24) };
+        let close_r = (vx + vw - close_w - 8, ry + (row_h - close_h) / 2, close_w, close_h);
+        let max_px = (close_r.0 - text_x - 8).max(24);
+        canvas.text(
+            text_x,
+            ry + (row_h - 8) / 2,
+            truncate_px(id, max_px, 1),
+            1,
+            theme::text(),
+        );
         components::button(
             canvas,
             close_r,
@@ -2022,8 +2060,7 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
 fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
     let (vx, vy, vw, vh) = rect;
     let (recent, count) = pkg::recent_list();
-    let row_h = if vh < 180 { 30 } else { 42 };
-    let gap = 8;
+    let (row_h, gap) = recent_list_metrics(vh);
     for i in 0..count {
         let ry = vy + (i as i32) * (row_h + gap);
         if ry + row_h > vy + vh {
@@ -2032,7 +2069,7 @@ fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
         if y >= ry && y < ry + row_h {
             let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("");
             if !id.is_empty() {
-                if x >= vx + vw - 40 {
+                if x >= vx + vw - 44 {
                     pkg::recent_remove(id);
                     mark_dirty();
                 } else if let Some(msg) = services::sys::open_rn_app(id) {

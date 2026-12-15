@@ -331,6 +331,21 @@ pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
     }
 }
 
+/// Expand `{var}` templates in `raw`, fit within `max_px` using Prompt glyph widths, and draw left-aligned.
+fn draw_template_left(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    max_px: i32,
+    raw: &str,
+    color: theme::Color,
+) {
+    let mut fmt = FmtBuf::<96>::new();
+    format_template(raw, &mut fmt);
+    let fit = truncate_px(fmt.as_str(), max_px.max(24), 1);
+    canvas.text(x, y, fit, 1, color);
+}
+
 /// Parse `.eapp` source into a Flexbox [`ComponentTree`].
 fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> ComponentTree<'a> {
     let compact = height < 240;
@@ -1027,14 +1042,16 @@ fn draw_script(
                 }
             }
             NodeKind::Card { title, body } => {
+                let mut tfmt = FmtBuf::<96>::new();
+                format_template(title, &mut tfmt);
                 let mut fmt = FmtBuf::<96>::new();
                 format_template(body, &mut fmt);
-                components::card(canvas, x, y, w, h, title, theme::accent(), false);
+                components::card(canvas, x, y, w, h, tfmt.as_str(), theme::accent(), false);
                 components::text(
                     canvas,
                     x + 14,
                     y + (h / 2).max(18),
-                    fmt.as_str(),
+                    truncate_px(fmt.as_str(), (w - 28).max(24), 1),
                     TextProps {
                         align: TextAlign::Left,
                         ..TextProps::new(TextStyle::Body)
@@ -1048,10 +1065,11 @@ fn draw_script(
                 format_template(v2, &mut f2);
                 let gap = 8;
                 let cw = (w - gap) / 2;
+                let max_val_px = (cw - 24).max(20);
                 components::card(canvas, x, y, cw, h, l1, theme::accent(), false);
-                canvas.text(x + 12, y + (h / 2).max(18), f1.as_str(), 1, theme::text());
+                canvas.text(x + 12, y + (h / 2).max(18), truncate_px(f1.as_str(), max_val_px, 1), 1, theme::text());
                 components::card(canvas, x + cw + gap, y, cw, h, l2, theme::BLUE, false);
-                canvas.text(x + cw + gap + 12, y + (h / 2).max(18), f2.as_str(), 1, theme::text());
+                canvas.text(x + cw + gap + 12, y + (h / 2).max(18), truncate_px(f2.as_str(), max_val_px, 1), 1, theme::text());
             }
             NodeKind::Text { body, scale, color, align } => {
                 let mut fmt = FmtBuf::<96>::new();
@@ -1102,7 +1120,7 @@ fn draw_script(
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
                 let pressed = components::is_pressed(frame.press_pos, rect, 2);
                 draw_smoked_surface(canvas, x, y, w, h, 14, pressed);
-                canvas.text(x + 14, y + (h - 8) / 2, label, 1, theme::text());
+                draw_template_left(canvas, x + 14, y + (h - 8) / 2, w - 84, label, theme::text());
                 let sw_rect = (x + w - 62, y + (h - 26) / 2, 48, 26);
                 let track_col = if on { theme::GREEN } else { theme::surface_hi() };
                 canvas.round_rect(sw_rect.0, sw_rect.1, sw_rect.2, sw_rect.3, 13, track_col);
@@ -1157,7 +1175,8 @@ fn draw_script(
                 } else {
                     theme::accent()
                 };
-                canvas.text(x + 2, y, label, 1, theme::text_dim());
+                let pct_w = Canvas::text_width(pct_s.as_str(), 1);
+                draw_template_left(canvas, x + 2, y, w - pct_w - 12, label, theme::text_dim());
                 canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, bar_col);
                 let track_y = y + 14;
                 canvas.smoked_card(x, track_y, w, 14, 7, theme::surface_hi(), 185);
@@ -1178,7 +1197,8 @@ fn draw_script(
                 let val = (raw_val.max(0) as u32).clamp(min_val, max_val);
                 let mut val_s = FmtBuf::<12>::new();
                 let _ = write!(val_s, "{}", val);
-                canvas.text(x + 2, y, label, 1, theme::text_dim());
+                let val_w = Canvas::text_width(val_s.as_str(), 1);
+                draw_template_left(canvas, x + 2, y, w - val_w - 12, label, theme::text_dim());
                 canvas.text_right(x + w - 2, y, val_s.as_str(), 1, theme::text());
                 let track_rect = (x, y + 14, w, (h - 14).max(28));
                 let active = components::is_pressed(frame.press_pos, track_rect, 6);
@@ -1189,7 +1209,7 @@ fn draw_script(
                 state_key,
                 placeholder,
             } => {
-                canvas.text(x, y, label, 1, theme::text_dim());
+                draw_template_left(canvas, x, y, w, label, theme::text_dim());
                 let field_rect = (x, y + 12, w, (h - 12).max(24));
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 let len = app_vm::read_str(state_key, &mut buf).unwrap_or(0);
@@ -1233,12 +1253,15 @@ fn draw_script(
                 canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
                 let t_scale = if compact { 1 } else { 2 };
                 // Subtle iOS parallax title slide during horizontal navigation transitions
+                let mut tfmt = FmtBuf::<96>::new();
+                format_template(title, &mut tfmt);
+                let title_fit = truncate_px(tfmt.as_str(), (w - 2 * pill_w - 16).max(32), t_scale);
                 let title_cx = x + w / 2 + tx / 2;
-                canvas.text_center(title_cx, y + (h - 8 * t_scale) / 2, title, t_scale, theme::text());
+                canvas.text_center(title_cx, y + (h - 8 * t_scale) / 2, title_fit, t_scale, theme::text());
                 if !sub.is_empty() && !compact {
                     let mut sfmt = FmtBuf::<96>::new();
                     format_template(sub, &mut sfmt);
-                    let title_right = title_cx + Canvas::text_width(title, t_scale) / 2;
+                    let title_right = title_cx + Canvas::text_width(title_fit, t_scale) / 2;
                     let avail = (x + w - 4) - (title_right + 12);
                     if avail >= 48 && !sfmt.as_str().is_empty() {
                         let max_px = (avail - 18).max(36).min(w / 3);

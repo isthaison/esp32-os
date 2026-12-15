@@ -226,6 +226,8 @@ export type IconName =
   | "volume"
   | "bell"
   | "brightness"
+  | "draw_ms"
+  | "fps"
   | "globe"
   | "power"
   | "control"
@@ -391,6 +393,8 @@ declare global {
   const theme: string;
   const accent: string;
   const brightness: string;
+  const draw_ms: string;
+  const fps: string;
   const led_state: string;
   const gpio_count: string;
   const gpio_summary: string;

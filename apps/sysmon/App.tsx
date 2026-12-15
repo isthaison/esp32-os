@@ -13,6 +13,7 @@ import {
 
 const METRICS = [
   { label: "Board / OS", value: "{board} ({os_ver})" },
+  { label: "UI Render", value: "{draw_ms} ({fps})" },
   { label: "RAM Free", value: "{ram_free} ({heap})" },
   { label: "Scheduler", value: "{tasks} / {services}" },
   { label: "Network / IP", value: "{wifi_ssid} ({ip})" },

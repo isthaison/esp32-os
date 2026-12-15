@@ -9,6 +9,10 @@ TEXT|Board / OS|1|||0|130
 TEXT|{board} ({os_ver})|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
+TEXT|UI Render|1|||0|130
+TEXT|{draw_ms} ({fps})|1|muted|right|1
+END
+ROW|8|0|44|0|10|card|14
 TEXT|RAM Free|1|||0|130
 TEXT|{ram_free} ({heap})|1|muted|right|1
 END

@@ -1,4 +1,4 @@
-//! Display & theme OS service (`display:*`, `{theme}`, `{brightness}`).
+//! Display & theme OS service (`display:*`, `{theme}`, `{brightness}`, `{accent}`, `{draw_ms}`, `{fps}`).
 
 use core::fmt::Write;
 
@@ -56,6 +56,16 @@ impl OsService for DisplayService {
                         theme::AccentPreset::Amber => "Amber",
                     };
                     let _ = out.write_str(name);
+                    true
+                }
+                "draw_ms" => {
+                    let _ = write!(out, "{}ms", crate::gui::last_draw_ms());
+                    true
+                }
+                "fps" => {
+                    let ms = crate::gui::last_draw_ms();
+                    let fps = if ms <= 16 { 60 } else { (1000 / ms).max(1) };
+                    let _ = write!(out, "{} fps", fps);
                     true
                 }
                 _ => false,

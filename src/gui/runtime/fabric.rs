@@ -1244,16 +1244,17 @@ fn draw_script(
                 if !sub.is_empty() && !compact {
                     let mut sfmt = FmtBuf::<96>::new();
                     format_template(sub, &mut sfmt);
-                    let title_right = title_cx + ((title.len() as i32) * 6 * t_scale) / 2;
-                    let avail = (x + w - 4) - (title_right + 10);
+                    let title_right = title_cx + Canvas::text_width(title, t_scale) / 2;
+                    let avail = (x + w - 4) - (title_right + 12);
                     if avail >= 48 && !sfmt.as_str().is_empty() {
-                        let sub_txt = truncate_px(sfmt.as_str(), (avail - 12).max(36).min(w / 3), 1);
-                        let sub_w = (sub_txt.len() as i32) * 6 + 14;
+                        let max_px = (avail - 18).max(36).min(w / 3);
+                        let sub_txt = truncate_px(sfmt.as_str(), max_px, 1);
+                        let sub_w = (Canvas::text_width(sub_txt, 1) + 18).min(avail);
                         if !sub_txt.is_empty() && sub_w <= avail {
                             let sx = x + w - sub_w;
-                            let sy = y + (h - 22) / 2;
-                            canvas.liquid_glass(sx, sy, sub_w, 22, 11, pill_tint, 145);
-                            canvas.text_center(sx + sub_w / 2, sy + 7, sub_txt, 1, theme::text());
+                            let sy = y + (h - 24) / 2;
+                            canvas.liquid_glass(sx, sy, sub_w, 24, 12, pill_tint, 255);
+                            canvas.text_center(sx + sub_w / 2, sy + 8, sub_txt, 1, theme::text());
                         } else if !sub_txt.is_empty() {
                             canvas.text_right(x + w - 4, y + (h - 8) / 2, sub_txt, 1, theme::text_dim());
                         }

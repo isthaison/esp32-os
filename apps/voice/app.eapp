@@ -24,6 +24,8 @@ ROW|8|0|44
 BTN|Vol -10%|beep:vol-|secondary|1
 BTN|Vol +10%|beep:vol+|secondary|1
 BTN|Mute|beep:mute|secondary|1
+END
+ROW|8|0|44
 BTN|Chime|beep:880:140|secondary|1
 BTN|Mic Test|beep:mic|secondary|1
 BTN|Echo 1s|beep:echo|primary|1

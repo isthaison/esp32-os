@@ -139,7 +139,13 @@ pub fn handle_command(line: &str) -> String {
                 if let Some(arg) = parts.next() {
                     if let Some(s) = crate::gui::Screen::from_arg(arg) {
                         crate::gui::set_screen(s);
-                        return alloc::format!("{{\"ok\":true,\"screen\":\"{}\"}}", s.name());
+                        let (buf, len) = crate::kernel::pkg::active_id();
+                        let app = core::str::from_utf8(&buf[..len]).unwrap_or(s.name());
+                        return alloc::format!(
+                            "{{\"ok\":true,\"screen\":\"{}\",\"app\":\"{}\"}}",
+                            s.name(),
+                            app
+                        );
                     }
                 }
                 String::from("{\"ok\":false,\"err\":\"invalid screen\"}")
@@ -308,16 +314,23 @@ pub fn handle_command(line: &str) -> String {
 
 fn build_state_json() -> String {
     let h = heap::stats();
+    let heap_pct = if h.total == 0 { 0 } else { (h.used * 100) / h.total };
     let up = time::millis();
     let cfg = crate::kernel::config::current();
+    let (app_buf, app_len) = crate::kernel::pkg::active_id();
+    let active_app = core::str::from_utf8(&app_buf[..app_len]).unwrap_or("launcher");
 
-    #[cfg(feature = "drv-wifi-s3")]
-    let ip_str = match crate::drivers::net_s3::ip_addr() {
+    #[cfg(feature = "drv-net-c6")]
+    let ip_opt = crate::drivers::net_c6::ip_addr();
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    let ip_opt = crate::drivers::net_s3::ip_addr();
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    let ip_opt: Option<[u8; 4]> = None;
+
+    let ip_str = match ip_opt {
         Some(ip) => alloc::format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]),
         None => String::new(),
     };
-    #[cfg(not(feature = "drv-wifi-s3"))]
-    let ip_str = String::new();
 
     #[cfg(feature = "drv-audio-es8311")]
     let vol = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(0);
@@ -325,15 +338,25 @@ fn build_state_json() -> String {
     let vol = 0u8;
 
     #[cfg(feature = "has-display")]
-    let bri = crate::gui::brightness();
+    let (bri, draw_ms, touch_ready) = (
+        crate::gui::brightness(),
+        crate::gui::last_draw_ms(),
+        crate::gui::touch_debug().0,
+    );
     #[cfg(not(feature = "has-display"))]
-    let bri = cfg.brightness;
+    let (bri, draw_ms, touch_ready) = (cfg.brightness, 0u32, false);
 
     alloc::format!(
-        "{{\"ok\":true,\"uptime_ms\":{},\"heap_used\":{},\"heap_total\":{},\"wifi\":{},\"ip\":\"{}\",\"ble\":{},\"disc\":{},\"theme\":{},\"accent\":{},\"bri\":{},\"vol\":{}}}",
+        "{{\"ok\":true,\"board\":\"{}\",\"chip\":\"{}\",\"app\":\"{}\",\"uptime_ms\":{},\"heap_used\":{},\"heap_total\":{},\"heap_pct\":{},\"draw_ms\":{},\"touch_ready\":{},\"wifi\":{},\"ip\":\"{}\",\"ble\":{},\"disc\":{},\"theme\":{},\"accent\":{},\"bri\":{},\"vol\":{}}}",
+        BOARD.short_name,
+        BOARD.chip,
+        active_app,
         up,
         h.used,
         h.total,
+        heap_pct,
+        draw_ms,
+        touch_ready,
         cfg.wifi_enabled != 0,
         ip_str,
         cfg.ble_enabled != 0,

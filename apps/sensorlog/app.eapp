@@ -5,20 +5,30 @@ ICON|tasks
 H|Sensor Log|{board} · #{samples}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
-TEXT|{pin} · {gpio_reading}|1|accent||1
-TEXT|{mode==0?Paused:mode === 1 ? "ADC 1Hz" : "DIG 1Hz"}|1|muted|right|0|96
+TEXT|{pin} · {gpio_reading}|1|accent||2
+IF|mode==0
+TEXT|Paused|1|muted|right|1
+ENDIF
+IF|mode==1
+TEXT|{pin=='Tap a pin'?Pick Pin:ADC 1Hz}|1|muted|right|1
+ENDIF
+IF|mode==2
+TEXT|{pin=='Tap a pin'?Pick Pin:DIG 1Hz}|1|muted|right|1
+ENDIF
 END
 BAR|Level ({gpio_adc_pct})|gpio_adc_pct|100
 L|gpio_pins|pin|1
 ROW|8|0|44
 BTN|{mode==1?Stop ADC:Log ADC}|ev1|primary|1
 BTN|{mode==2?Stop Dig:Log Dig}|ev2|secondary|1
-BTN|Save CSV|fs:append:sensor.csv:{clock},{gpio_reading}|secondary|1
+BTN|Save CSV|fs:append:sensor.csv:{board},{clock},{gpio_reading}|secondary|1
+END
+ROW|8|0|44
 BTN|Alert|notify:push:Sensor:pin|secondary|1
 BTN|Reset|ev3|danger|1
 END
 END
-TIMER|1000|if mode==1 then gpio:adc:pin;if mode==1 then set samples=samples+1;if mode==2 then gpio:read:pin;if mode==2 then set samples=samples+1
+TIMER|1000|if mode==1&&pin!="Tap a pin" then gpio:adc:pin;if mode==1&&pin!="Tap a pin" then set samples=samples+1;if mode==2&&pin!="Tap a pin" then gpio:read:pin;if mode==2&&pin!="Tap a pin" then set samples=samples+1
 ON|ev1|set mode=(mode==1?0:1)
 ON|ev2|set mode=(mode==2?0:2)
 ON|ev3|set mode=0;set samples=0

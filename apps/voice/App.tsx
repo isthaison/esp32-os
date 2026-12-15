@@ -68,6 +68,8 @@ export default function VoiceLabApp() {
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.toggleMute()}>
             <Text>Mute</Text>
           </TouchableOpacity>
+        </View>
+        <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Audio.beep(880, 140)}>
             <Text>Chime</Text>
           </TouchableOpacity>

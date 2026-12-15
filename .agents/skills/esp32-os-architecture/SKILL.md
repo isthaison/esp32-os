@@ -32,7 +32,8 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
 3. **100% React Native Fabric UI (`src/gui/runtime/`) & Liquid Glass Design System (`docs/UI_DESIGN_SYSTEM.md`)**
    - `Screen::AppHost` is the **only** UI screen in `src/gui/apps/mod.rs` (`APP_TABLE`); zero legacy Rust app screens remain.
    - **Authoritative UI Design Spec**: Follow `docs/UI_DESIGN_SYSTEM.md` (Apple WWDC 2025 Session 356 — *Liquid Glass*):
-     - Dark smoked translucent cards (`smoked_card()`), 45° diagonal specular rim (`liquid_glass()`), Capsule buttons/Dock/slider thumbs, 2-layer separation (Content Layer vs. Liquid Glass Control Layer, no Glass-on-Glass), ≥ 44 px touch targets, zero Flash I/O during live touch drags (`set_brightness_live()`).
+     - Unified `draw_smoked_surface()` (`smoked_card`, `r = 14`) in `src/gui/runtime/fabric.rs` for `<View backgroundColor="card">`, `<Switch />`, `<RecentList />`, `<List />` rows & empty states, and smoked `<ProgressBar />` tracks.
+     - Canonical `StyleSheet` tokens across all 30 apps: `borderRadius: 14` (grouped rows/banners), `borderRadius: 16` (hero/metric/display/tile cards), `borderRadius: 7` (concentric 28×28 icon badges inside `r = 14` rows), Capsule (`height / 2`) for buttons/Dock/sliders, `>= 42–44 px` touch targets, Apple iOS system colors (`#007AFF`, `#30B0C7`, `#34C759`, `#FF9500`, `#FF3B30`, `#5856D6`, `#AF52DE`), zero Flash I/O during live drags (`set_brightness_live()`).
      - `src/gui/canvas.rs` (`Canvas::lookup_bitmap()`) includes Unicode UI glyphs (`·`, `•`, `°`, `—`, `–`, `→`, `←`, `±`, `×`, `÷`, `…`).
    - **Multi-Screen Navigation**: `<Navigator initial="main" icon="...">` + `<Screen name="..." title="...">` + `navigation.navigate("name")` / `navigation.goBack()` (`SCR|...|ENDSCR`, `NAV_STACK` depth 6, automatic `< Back` vs `< Home` pinned iOS Navigation Bar).
    - All 30 apps (`apps/index.json`) are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
@@ -41,7 +42,7 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
 
 4. **GitHub Pages, Releases & Web Flasher (`tools/`, `.github/workflows/`)**
    - `tools/build_release.py`: Builds `--release` merged `.bin` images (`espflash save-image --merge --skip-padding`, using `partitions/bootloader-p4-v01.bin` for P4), ESP Web Tools manifests (`manifest-<board>.json`), `firmware-catalog.json`, and `SHA256SUMS.txt`.
-   - `tools/build_pages.py`: Generates `docs/index.html` (Liquid Glass UI Showcase + **ESP Web Tools** `#flash` Web Flasher + 30-app catalog) and mirrors all compiled `.eapp` packages into `docs/store/` (gitignored, built in CI).
+   - `tools/build_pages.py`: Generates mobile-responsive `docs/index.html` (Liquid Glass UI Showcase + **ESP Web Tools** `#flash` Web Flasher + 11-board visual gallery with hardware SVGs in `docs/boards/*.svg` + 30-app catalog) and mirrors all compiled `.eapp` packages into `docs/store/` (gitignored, built in CI).
    - `tools/capture_showcase.py`: Captures native PNG screenshots from connected P4/S3 boards via PC Studio HTTP MCP (`127.0.0.1:8765/mcp`) into `docs/screenshots/`.
    - `.github/workflows/release.yml`: Triggered on `v*` tags / `workflow_dispatch` to build & attach merged `.bin` + manifests to GitHub Releases.
    - `.github/workflows/pages.yml`: Triggered on `push` to `main` or `release: [published]`; downloads latest release firmware into `docs/firmware/` (same-origin, zero CORS) and deploys GitHub Pages.

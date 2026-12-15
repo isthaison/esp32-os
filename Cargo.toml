@@ -219,7 +219,7 @@ esp-sync = { path = "vendor/esp-sync" }
 xtensa-lx-rt = { path = "vendor/xtensa-lx-rt" }
 
 [profile.dev]
-opt-level = 1
+opt-level = 2
 debug = 2
 panic = "abort"
 

@@ -170,6 +170,13 @@ impl UiState {
     }
 }
 
+static LAST_DRAW_MS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Duration in milliseconds of the most recent GUI frame draw + present.
+pub fn last_draw_ms() -> u32 {
+    LAST_DRAW_MS.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 pub(self) fn show_toast(msg: &str) {
     let now = time::millis();
     STATE.with(|state| {
@@ -1054,8 +1061,10 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
         prev_sample = sample;
 
         let acted = gesture.update(sample, width, height);
+        // Anchor press highlight to touch-down coordinate while waiting for tap/gesture so
+        // 1-2px capacitive finger jitter never triggers redundant full-screen PSRAM redraws.
         let next_press = if gesture.active && !gesture.triggered {
-            Some((gesture.last_x, gesture.last_y))
+            Some((gesture.start_x, gesture.start_y))
         } else {
             None
         };
@@ -1209,6 +1218,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
         }
 
         if enabled && should_draw {
+            let draw_t0 = time::millis();
             // Draw into the back buffer while the DMA scans the front one.
             display.wait_vsync();
 
@@ -1241,6 +1251,8 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                 backlight_on = true;
             }
 
+            let draw_ms = time::millis().saturating_sub(draw_t0) as u32;
+            LAST_DRAW_MS.store(draw_ms, core::sync::atomic::Ordering::Relaxed);
             STATE.with(|state| state.frames = state.frames.wrapping_add(1));
         }
 

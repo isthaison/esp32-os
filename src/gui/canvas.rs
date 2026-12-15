@@ -139,21 +139,15 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Fast RGB565 alpha-blend of `fg` over `bg` (`alpha` in `0..=255`).
+    /// Fast SWAR RGB565 alpha-blend of `fg` over `bg` (`alpha` in `0..=255`).
+    /// Blends R, G, and B simultaneously in 32-bit packed form (0x07E0_F81F).
     #[inline(always)]
     fn blend565(bg: u16, fg: u16, alpha: u8) -> u16 {
-        let a = alpha as u32;
-        let inv = 255 - a;
-        let br = (bg >> 11) as u32 & 0x1F;
-        let bg_g = (bg >> 5) as u32 & 0x3F;
-        let bb = bg as u32 & 0x1F;
-        let fr = (fg >> 11) as u32 & 0x1F;
-        let fg_g = (fg >> 5) as u32 & 0x3F;
-        let fb = fg as u32 & 0x1F;
-        let r = ((fr * a + br * inv) >> 8) as u16;
-        let g = ((fg_g * a + bg_g * inv) >> 8) as u16;
-        let b = ((fb * a + bb * inv) >> 8) as u16;
-        (r << 11) | (g << 5) | b
+        let a = (alpha as u32 + 4) >> 3; // 0..=32 (5-bit weight)
+        let bg32 = (bg as u32 | ((bg as u32) << 16)) & 0x07E0_F81F;
+        let fg32 = (fg as u32 | ((fg as u32) << 16)) & 0x07E0_F81F;
+        let res = (((fg32.wrapping_sub(bg32)).wrapping_mul(a) >> 5).wrapping_add(bg32)) & 0x07E0_F81F;
+        (res | (res >> 16)) as u16
     }
 
     /// Interpolate between two RGB565 colors (`t` in `0..=255`).
@@ -190,11 +184,19 @@ impl<'a> Canvas<'a> {
             }
             return;
         }
+        // Hoist constant fg SWAR unpacking and 5-bit alpha weight outside the pixel loop.
+        let a = (alpha as u32 + 4) >> 3;
+        let inv = 32 - a;
+        let fg_a = (((fg as u32 | ((fg as u32) << 16)) & 0x07E0_F81F) * a) & 0xFFFF_FFFF;
+        let width = self.width as usize;
         for row in y0..y1 {
-            let start = (row * self.width + x0) as usize;
-            let end = (row * self.width + x1) as usize;
+            let start = (row as usize) * width + (x0 as usize);
+            let end = (row as usize) * width + (x1 as usize);
             for px in &mut self.buf[start..end] {
-                *px = Self::blend565(*px, fg, alpha);
+                let bg = *px as u32;
+                let bg32 = (bg | (bg << 16)) & 0x07E0_F81F;
+                let res = ((bg32 * inv + fg_a) >> 5) & 0x07E0_F81F;
+                *px = (res | (res >> 16)) as u16;
             }
         }
     }
@@ -256,9 +258,13 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Two-layer soft feathered drop shadow (floating glass depth)
-        self.round_rect_alpha(x, y + 6, w, h, r, Color(0x0000), 22);
-        self.round_rect_alpha(x, y + 3, w, h, r, Color(0x0000), 46);
+        // 1. Soft feathered bottom drop-shadow strips only (avoids 2x full-rect PSRAM overdraw!)
+        let sh_x = x + (r / 2).max(2);
+        let sh_w = (w - r.max(4)).max(0);
+        if sh_w > 0 {
+            self.fill_rect_alpha(sh_x, y + h, sh_w, 3, Color(0x0000), 54);
+            self.fill_rect_alpha(sh_x + 2, y + h + 3, (sh_w - 4).max(0), 3, Color(0x0000), 24);
+        }
         // 2. Uniform smoked translucent glass body (no plastic top-half sheen)
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
         // 3. Diagonal 45-degree specular rim (top-left + bottom-right glass refraction)
@@ -338,7 +344,12 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        self.round_rect_alpha(x, y + 2, w, h, r, Color(0x0000), 22);
+        // Subtle bottom contact shadow strip only (avoids full-rect PSRAM overdraw)
+        let sh_x = x + (r / 2).max(2);
+        let sh_w = (w - r.max(4)).max(0);
+        if sh_w > 0 {
+            self.fill_rect_alpha(sh_x, y + h, sh_w, 2, Color(0x0000), 26);
+        }
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
         for row in 0..h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };

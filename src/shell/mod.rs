@@ -1048,12 +1048,13 @@ fn cmd_ui(args: &[&str]) {
             let (screen, enabled, frames) = gui::status();
             let (t_ready, t_down, t_samples, t_errs, t_last) = gui::touch_debug();
             console::print_fmt(format_args!(
-                "ui: screen {}/{} ({}) | rendering {} | {} frames | touch={} down={} samples={} errs={} last={:?}\r\n",
+                "ui: screen {}/{} ({}) | rendering {} | {} frames | draw={}ms | touch={} down={} samples={} errs={} last={:?}\r\n",
                 screen.index() + 1,
                 Screen::ALL.len(),
                 screen.name(),
                 if enabled { "on" } else { "off" },
                 frames,
+                gui::last_draw_ms(),
                 t_ready,
                 t_down,
                 t_samples,

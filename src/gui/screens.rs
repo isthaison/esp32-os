@@ -315,13 +315,14 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
     let pw = (width - 2 * MARGIN).min(500);
     let px = (width - pw) / 2;
     let py = top_bar_h(height) + 12;
-    let ph = (height - py - FOOTER - 14).min(368);
+    let ph = (height - py - FOOTER - 14).min(380);
     let orb = 56;
     let gap = (pw - 32 - orb * 4) / 3;
     let oy = py + 48;
     let s1_y = oy + orb + 30;
     let s2_y = s1_y + 66;
-    let foot_y = py + ph - 44;
+    let btn_h = 44;
+    let foot_y = py + ph - btn_h - 12;
     let btn_w = (pw - 32 - 16) / 3;
     ShadeLayout {
         panel: (px, py, pw, ph),
@@ -331,9 +332,9 @@ pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
         theme_btn: (px + 16 + 3 * (orb + gap), oy, orb, orb),
         vol_slider: (px + 16, s1_y, pw - 32, 48),
         bright_slider: (px + 16, s2_y, pw - 32, 48),
-        lock_btn: (px + 16, foot_y, btn_w, 32),
-        settings: (px + 16 + btn_w + 8, foot_y, btn_w, 32),
-        close: (px + 16 + 2 * (btn_w + 8), foot_y, btn_w, 32),
+        lock_btn: (px + 16, foot_y, btn_w, btn_h),
+        settings: (px + 16 + btn_w + 8, foot_y, btn_w, btn_h),
+        close: (px + 16 + 2 * (btn_w + 8), foot_y, btn_w, btn_h),
     }
 }
 
@@ -441,7 +442,7 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         Icon::Bell,
         if dnd_on { "DND On" } else { "Focus" },
         dnd_on,
-        theme::rgb(138, 92, 246),
+        theme::PURPLE,
         components::is_pressed(frame.press_pos, layout.dnd, 4),
     );
     draw_ios_orb(
@@ -546,10 +547,11 @@ pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
     let ph = (height - if compact { 16 } else { 56 }).min(if compact { 200 } else { 420 });
     let px = (width - pw) / 2;
     let py = if compact { 8 } else { top_bar_h(height) + 8 };
-    let btn_h = if compact { 24 } else { 32 };
+    let btn_h = if compact { 24 } else { 36 };
+    let close_h = if compact { 24 } else { 44 };
     let clear_btn = (px + pw - 166, py + if compact { 6 } else { 10 }, 74, btn_h);
     let lock_btn = (px + pw - 86, py + if compact { 6 } else { 10 }, 74, btn_h);
-    let close_btn = (px + 14, py + ph - btn_h - 10, pw - 28, btn_h);
+    let close_btn = (px + 14, py + ph - close_h - 10, pw - 28, close_h);
     NotifLayout {
         panel: (px, py, pw, ph),
         clear_btn,
@@ -644,7 +646,9 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
                 break;
             }
             canvas.round_rect(px + 14, cy, pw - 28, card_h, 14, theme::surface_hi());
-            canvas.text(px + 24, cy + if compact { 6 } else { 10 }, item.title_str(), 1, theme::accent());
+            let time_w = Canvas::text_width(item.time_str(), 1);
+            let title_fit = super::canvas::truncate_px(item.title_str(), (pw - 48 - time_w - 8).max(32), 1);
+            canvas.text(px + 24, cy + if compact { 6 } else { 10 }, title_fit, 1, theme::accent());
             canvas.text_right(
                 px + pw - 24,
                 cy + if compact { 6 } else { 10 },
@@ -761,7 +765,9 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
         let mut cy = clk_y + 84;
         for item in &items[..count.min(3)] {
             canvas.smoked_card(card_x, cy, card_w, 58, 16, theme::surface(), 255);
-            canvas.text(card_x + 14, cy + 10, item.title_str(), 1, theme::accent());
+            let time_w = Canvas::text_width(item.time_str(), 1);
+            let title_fit = super::canvas::truncate_px(item.title_str(), (card_w - 28 - time_w - 8).max(32), 1);
+            canvas.text(card_x + 14, cy + 10, title_fit, 1, theme::accent());
             canvas.text_right(card_x + card_w - 14, cy + 10, item.time_str(), 1, theme::text_faint());
             canvas.text(
                 card_x + 14,
@@ -873,7 +879,7 @@ fn draw_alarm_overlay(canvas: &mut Canvas, frame: &Frame) {
     let pulse = ((frame.now_ms / 500) & 1) == 0;
     let rim = if pulse { theme::AMBER } else { theme::RED };
     canvas.liquid_glass(x, y, w, h, 20, theme::surface(), 255);
-    canvas.round_rect_stroke(x, y, w, h, 28, rim);
+    canvas.round_rect_stroke(x, y, w, h, 20, rim);
 
     let cx = x + w / 2;
     let icon_scale = if compact { 1 } else { 2 };

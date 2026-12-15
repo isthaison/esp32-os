@@ -165,7 +165,11 @@ impl S3RgbDisplay {
         let fb_len = fb.len() / BYTES_PER_PIXEL;
         let descriptors = unsafe { &mut *core::ptr::addr_of_mut!(DMA_DESCRIPTORS) };
         let tx_buf = PsramFrameBuf { descriptors, fb };
-        // Match ESP-IDF `lcd_ll_enable_output_always_on(dev, true)` for continuous RGB output.
+        // Match ESP-IDF: continuous RGB output + low AFIFO refill threshold (11) so GDMA refills
+        // early before FIFO can ever underrun and shift the image.
+        LCD_CAM::regs()
+            .lcd_misc()
+            .modify(|_, w| unsafe { w.lcd_afifo_threshold_num().bits(11) });
         LCD_CAM::regs()
             .lcd_user()
             .modify(|_, w| w.lcd_always_out_en().set_bit());
@@ -283,10 +287,20 @@ fn writeback_dcache(addr: u32, size: u32) {
         fn Cache_Suspend_DCache_Autoload() -> u32;
         fn Cache_Resume_DCache_Autoload(value: u32);
     }
-    // SAFETY: flushes the PSRAM framebuffer range from CPU D-cache to PSRAM.
-    unsafe {
-        let autoload = Cache_Suspend_DCache_Autoload();
-        rom_Cache_WriteBack_Addr(addr, size);
-        Cache_Resume_DCache_Autoload(autoload);
+    // Flush in 32 KiB slices with brief yields so LCD_CAM GDMA never starves on Octal PSRAM.
+    let delay = esp_hal::delay::Delay::new();
+    let chunk: u32 = 32 * 1024;
+    let mut off: u32 = 0;
+    while off < size {
+        let len = (size - off).min(chunk);
+        unsafe {
+            let autoload = Cache_Suspend_DCache_Autoload();
+            rom_Cache_WriteBack_Addr(addr + off, len);
+            Cache_Resume_DCache_Autoload(autoload);
+        }
+        off += len;
+        if off < size {
+            delay.delay_micros(200);
+        }
     }
 }

@@ -1176,13 +1176,18 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
             } else {
                 None
             };
-            let live_app = state.screen == Screen::AppHost && (tick % 50 == 0);
+            // Avoid unnecessary periodic full-screen PSRAM redraws on ESP32-S3 RGB panels
+            // (keeps PSRAM bus 100% idle for LCD_CAM DMA when nothing on screen changed).
+            let periodic = if cfg!(feature = "drv-s3-rgb") {
+                false
+            } else {
+                tick == 0 || (state.screen == Screen::AppHost && (tick % 50 == 0))
+            };
             let draw = first_frame
                 || state.dirty
                 || anim_active
                 || scroll_job.is_some()
-                || tick == 0
-                || live_app;
+                || periodic;
             if draw && state.enabled {
                 state.dirty = false;
             }

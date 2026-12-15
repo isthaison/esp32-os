@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Generate the ESP32-OS GitHub Pages UI Showcase site (`docs/index.html`)
-from `docs/screenshots/*.png`, `apps/index.json`, and `apps/*/app.eapp`.
+"""Generate the ESP32-OS GitHub Pages UI Showcase, Mobile-Responsive Board Gallery,
+ESP Web Tools Web Flasher (`docs/index.html`), per-board hardware images
+(`docs/boards/*.svg`), and Official App Store (`docs/store/`).
 
 Run locally or in GitHub Actions (`.github/workflows/pages.yml`):
   python3 tools/build_pages.py
@@ -16,6 +17,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "docs"
 SHOTS_DIR = DOCS_DIR / "screenshots"
+BOARDS_DIR = DOCS_DIR / "boards"
 STORE_DIR = DOCS_DIR / "store"
 FIRMWARE_DIR = DOCS_DIR / "firmware"
 APPS_DIR = REPO_ROOT / "apps"
@@ -68,20 +70,304 @@ SHOWCASE_ITEMS = [
         "board": "Waveshare ESP32-S3-Touch-LCD-4.3",
         "res": "800×480 RGB565",
         "tag": "s3",
-        "desc": "Over-the-air HTTP .eapp repository sync, Flash /apps package manager, and offline SD card sideloading.",
+        "desc": "Over-the-air HTTPS .eapp repository sync, Flash /apps package manager, and offline SD card sideloading.",
     },
 ]
 
-BOARDS = [
-    ("ESP32-P4-Function-EV", "ESP32-P4", "7\" 1024×600 MIPI-DSI", "GT911, ES8311, SC2336 CSI, C6 Wi-Fi/BLE"),
-    ("Waveshare ESP32-S3-Touch-LCD-4.3", "ESP32-S3", "4.3\" 800×480 RGB565", "GT911, CH422G, MicroSD, SRAM Bounce Buffer"),
-    ("ESP32-S3-LCD-EV-Board v1.5", "ESP32-S3", "480×480 RGB565", "FT5x06, TCA9554, Wi-Fi/BLE"),
-    ("Waveshare ESP32-P4-Module-DEV-KIT 7B", "ESP32-P4", "7\" 1024×600 MIPI-DSI", "EK79007, GT911, C6 SDIO"),
-    ("Guition JC1060P470C", "ESP32-P4", "7\" 1024×600 MIPI-DSI", "JD9165BA, GT911, ES8311"),
-    ("Waveshare ESP32-S3-Touch-LCD-7", "ESP32-S3", "7\" 800×480 RGB565", "GT911, CH422G, 8MB Octal PSRAM"),
-    ("LilyGO T-Display-S3 Touch", "ESP32-S3", "1.9\" 320×170 I80", "CST816S, LiPo Battery ADC"),
-    ("ESP32-S3-BOX-3", "ESP32-S3", "2.4\" 320×240 SPI", "ILI9342C, GT911, Audio"),
+# Complete 11-board catalog (matches tools/build_release.py & src/boards/)
+BOARDS: list[dict[str, str]] = [
+    {
+        "id": "p4-function-ev",
+        "name": "ESP32-P4-Function-EV",
+        "chip": "ESP32-P4",
+        "tag": "p4",
+        "display": "7\" 1024×600 MIPI-DSI",
+        "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, C6 Wi-Fi/BLE",
+        "form": "wide7",
+        "accent": "#0A84FF",
+        "live_shot": "home-p4.png",
+    },
+    {
+        "id": "waveshare-s3-lcd-4-3",
+        "name": "Waveshare ESP32-S3-Touch-LCD-4.3",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "4.3\" 800×480 RGB565",
+        "peripherals": "GT911 Touch, CH422G, MicroSD, SRAM Bounce Buffer",
+        "form": "wide43",
+        "accent": "#30D158",
+        "live_shot": "home-s3.png",
+    },
+    {
+        "id": "s3-lcd-ev-v1-5",
+        "name": "ESP32-S3-LCD-EV-Board v1.5",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "480×480 RGB565",
+        "peripherals": "FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE",
+        "form": "square",
+        "accent": "#5E5CE6",
+        "live_shot": "",
+    },
+    {
+        "id": "p4-7b",
+        "name": "Waveshare ESP32-P4-Module-DEV-KIT 7B",
+        "chip": "ESP32-P4",
+        "tag": "p4",
+        "display": "7\" 1024×600 MIPI-DSI",
+        "peripherals": "EK79007, GT911 Touch, ES8311 Audio, C6 SDIO",
+        "form": "wide7",
+        "accent": "#30B0C7",
+        "live_shot": "",
+    },
+    {
+        "id": "jc1060p470",
+        "name": "Guition JC1060P470C",
+        "chip": "ESP32-P4",
+        "tag": "p4",
+        "display": "7\" 1024×600 MIPI-DSI",
+        "peripherals": "JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO",
+        "form": "wide7",
+        "accent": "#BF5AF2",
+        "live_shot": "",
+    },
+    {
+        "id": "s3-lcd-7",
+        "name": "Waveshare ESP32-S3-Touch-LCD-7",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "7\" 800×480 RGB565",
+        "peripherals": "GT911 Touch, CH422G, 8MB Octal PSRAM",
+        "form": "wide7",
+        "accent": "#34C759",
+        "live_shot": "",
+    },
+    {
+        "id": "t-display-s3-touch",
+        "name": "LilyGO T-Display-S3 Touch",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "1.9\" 320×170 I80",
+        "peripherals": "CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE",
+        "form": "dongle",
+        "accent": "#FF9F0A",
+        "live_shot": "",
+    },
+    {
+        "id": "s3-box-3",
+        "name": "ESP32-S3-BOX-3",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "2.4\" 320×240 SPI",
+        "peripherals": "ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE",
+        "form": "box3",
+        "accent": "#FF453A",
+        "live_shot": "",
+    },
+    {
+        "id": "s3-8048s043",
+        "name": "Sunton ESP32-8048S043",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "4.3\" 800×480 RGB565",
+        "peripherals": "GT911 Touch, 8MB Octal PSRAM, MicroSD",
+        "form": "wide43",
+        "accent": "#64D2FF",
+        "live_shot": "",
+    },
+    {
+        "id": "crowpanel-s3-7",
+        "name": "Elecrow CrowPanel 7\" ESP32-S3",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "7\" 800×480 RGB565",
+        "peripherals": "GT911 Touch, Wi-Fi/BLE, UART/I2C Groves",
+        "form": "wide7",
+        "accent": "#FF9500",
+        "live_shot": "",
+    },
+    {
+        "id": "s3-devkitc-1",
+        "name": "ESP32-S3-DevKitC-1 (Headless)",
+        "chip": "ESP32-S3",
+        "tag": "s3",
+        "display": "UART Console (Headless)",
+        "peripherals": "USB-Serial, Dual Pin Headers, Flash /home & /apps",
+        "form": "devkit",
+        "accent": "#AEAEB2",
+        "live_shot": "",
+    },
 ]
+
+
+def _svg_mini_ui(sx: int, sy: int, sw: int, sh: int, accent: str, cols: int = 5) -> str:
+    """Render a crisp Liquid Glass mini UI inside a board's display screen."""
+    icons = ["#0A84FF", "#30D158", "#FF9F0A", "#BF5AF2", "#FF453A", "#30B0C7", "#5E5CE6", "#FFD60A"]
+    pad = max(10, sw // 22)
+    bar_h = max(12, sh // 12)
+    dock_h = max(18, sh // 6)
+    dock_w = int(sw * 0.68)
+    dock_x = sx + (sw - dock_w) // 2
+    dock_y = sy + sh - dock_h - max(6, pad // 2)
+
+    grid_top = sy + bar_h + max(8, pad // 2)
+    grid_h = dock_y - grid_top - max(8, pad // 2)
+    rows = 2 if grid_h > 46 else 1
+    cell_gap = max(6, sw // 42)
+    icon_sz = min(
+        (sw - pad * 2 - cell_gap * (cols - 1)) // cols,
+        (grid_h - cell_gap * (rows - 1)) // rows,
+        34,
+    )
+    icon_sz = max(14, icon_sz)
+    grid_w = cols * icon_sz + (cols - 1) * cell_gap
+    gx0 = sx + (sw - grid_w) // 2
+    gy0 = grid_top + max(0, (grid_h - (rows * icon_sz + (rows - 1) * cell_gap)) // 2)
+
+    sq = []
+    idx = 0
+    for r in range(rows):
+        for c in range(cols):
+            ix = gx0 + c * (icon_sz + cell_gap)
+            iy = gy0 + r * (icon_sz + cell_gap)
+            col = icons[idx % len(icons)]
+            rad = max(4, icon_sz // 4)
+            sq.append(
+                f'<rect x="{ix}" y="{iy}" width="{icon_sz}" height="{icon_sz}" rx="{rad}" fill="{col}" opacity="0.92"/>'
+                f'<rect x="{ix + 1}" y="{iy + 1}" width="{icon_sz - 2}" height="{max(3, icon_sz // 3)}" rx="{max(2, rad - 1)}" fill="#ffffff" opacity="0.22"/>'
+            )
+            idx += 1
+
+    dock_icons = []
+    d_cnt = min(4, cols)
+    d_sz = max(10, dock_h - 8)
+    d_gap = max(6, (dock_w - d_cnt * d_sz) // (d_cnt + 1))
+    for i in range(d_cnt):
+        dx = dock_x + d_gap + i * (d_sz + d_gap)
+        dy = dock_y + (dock_h - d_sz) // 2
+        dock_icons.append(
+            f'<rect x="{dx}" y="{dy}" width="{d_sz}" height="{d_sz}" rx="{max(3, d_sz // 4)}" fill="{icons[(i + 1) % len(icons)]}"/>'
+        )
+
+    return f"""
+  <defs>
+    <linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131a29"/>
+      <stop offset="55%" stop-color="#1c2a42"/>
+      <stop offset="100%" stop-color="{accent}" stop-opacity="0.42"/>
+    </linearGradient>
+  </defs>
+  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="10" fill="url(#wp)"/>
+  <text x="{sx + pad}" y="{sy + bar_h}" fill="#ffffff" font-family="system-ui,sans-serif" font-size="{max(8, bar_h - 2)}" font-weight="600" opacity="0.9">09:41</text>
+  <rect x="{sx + sw - pad - 18}" y="{sy + 4}" width="18" height="8" rx="3" fill="#30D158" opacity="0.9"/>
+  {''.join(sq)}
+  <rect x="{dock_x}" y="{dock_y}" width="{dock_w}" height="{dock_h}" rx="{dock_h // 2}" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1"/>
+  {''.join(dock_icons)}"""
+
+
+def render_board_svg(board: dict[str, str]) -> str:
+    """Generate a crisp, self-contained 640×380 hardware illustration SVG for a board."""
+    accent = board["accent"]
+    chip = html.escape(board["chip"])
+    disp = html.escape(board["display"])
+    name = html.escape(board["name"])
+    form = board["form"]
+
+    if form == "wide7":
+        # 7-inch capacitive MIPI-DSI / RGB tablet panel
+        hw = f"""
+  <rect x="64" y="42" width="512" height="278" rx="22" fill="#0d1118" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+  <rect x="70" y="48" width="500" height="266" rx="18" fill="#141923"/>
+  <circle cx="80" cy="58" r="3.5" fill="#4e596e"/><circle cx="560" cy="58" r="3.5" fill="#4e596e"/>
+  <circle cx="80" cy="304" r="3.5" fill="#4e596e"/><circle cx="560" cy="304" r="3.5" fill="#4e596e"/>
+  <rect x="576" y="148" width="10" height="32" rx="3" fill="#8e98aa"/>
+  <rect x="576" y="190" width="10" height="26" rx="3" fill="#6b7485"/>
+  {_svg_mini_ui(92, 64, 456, 234, accent, cols=6)}"""
+    elif form == "wide43":
+        # 4.3-inch compact capacitive RGB module
+        hw = f"""
+  <rect x="108" y="54" width="424" height="254" rx="20" fill="#0f1520" stroke="#ffffff" stroke-opacity="0.2" stroke-width="1.5"/>
+  <rect x="116" y="62" width="408" height="238" rx="14" fill="#171d29"/>
+  <rect x="532" y="164" width="12" height="32" rx="3" fill="#9aa4b5"/>
+  <rect x="290" y="308" width="60" height="8" rx="2" fill="#5d6678"/>
+  {_svg_mini_ui(132, 76, 376, 210, accent, cols=5)}"""
+    elif form == "square":
+        # 480×480 square EV board
+        hw = f"""
+  <rect x="168" y="34" width="304" height="296" rx="24" fill="#0e131c" stroke="#ffffff" stroke-opacity="0.2" stroke-width="1.5"/>
+  <rect x="176" y="42" width="288" height="280" rx="18" fill="#161d29"/>
+  <circle cx="188" cy="54" r="4" fill="#566175"/><circle cx="452" cy="54" r="4" fill="#566175"/>
+  <circle cx="188" cy="310" r="4" fill="#566175"/><circle cx="452" cy="310" r="4" fill="#566175"/>
+  <rect x="472" y="164" width="10" height="34" rx="3" fill="#9aa4b5"/>
+  {_svg_mini_ui(198, 60, 244, 244, accent, cols=4)}"""
+    elif form == "box3":
+        # ESP32-S3-BOX-3 rounded smart home enclosure
+        hw = f"""
+  <rect x="152" y="40" width="336" height="282" rx="34" fill="#232a38" stroke="#ffffff" stroke-opacity="0.24" stroke-width="2"/>
+  <rect x="170" y="56" width="300" height="250" rx="22" fill="#0f131b"/>
+  <circle cx="320" cy="294" r="6" fill="{accent}" opacity="0.85"/>
+  {_svg_mini_ui(186, 70, 268, 208, accent, cols=4)}"""
+    elif form == "dongle":
+        # LilyGO T-Display-S3 1.9" narrow board with dual pin headers
+        pins = "".join(
+            f'<circle cx="{154 + i * 22}" cy="108" r="3.5" fill="#d9a648"/>'
+            f'<circle cx="{154 + i * 22}" cy="256" r="3.5" fill="#d9a648"/>'
+            for i in range(16)
+        )
+        hw = f"""
+  <rect x="128" y="96" width="384" height="172" rx="14" fill="#152236" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+  {pins}
+  <rect x="114" y="164" width="18" height="36" rx="4" fill="#9aa4b5"/>
+  {_svg_mini_ui(156, 122, 326, 120, accent, cols=4)}"""
+    else:
+        # ESP32-S3-DevKitC-1 headless board with RF shield & terminal
+        pins = "".join(
+            f'<circle cx="{156 + i * 21}" cy="92" r="4" fill="#d9a648"/>'
+            f'<circle cx="{156 + i * 21}" cy="272" r="4" fill="#d9a648"/>'
+            for i in range(16)
+        )
+        hw = f"""
+  <rect x="132" y="76" width="376" height="212" rx="14" fill="#132620" stroke="#30D158" stroke-opacity="0.35" stroke-width="1.5"/>
+  {pins}
+  <rect x="156" y="114" width="122" height="136" rx="8" fill="#8f9bb0" stroke="#d5deed" stroke-width="1.5"/>
+  <text x="217" y="176" text-anchor="middle" fill="#141923" font-family="ui-monospace,monospace" font-size="14" font-weight="700">ESP32-S3</text>
+  <text x="217" y="196" text-anchor="middle" fill="#222a38" font-family="ui-monospace,monospace" font-size="10">WROOM-1</text>
+  <rect x="296" y="114" width="192" height="136" rx="10" fill="#0c1018" stroke="#ffffff" stroke-opacity="0.16"/>
+  <text x="310" y="142" fill="#30D158" font-family="ui-monospace,monospace" font-size="11">esp32-os&gt; services</text>
+  <text x="310" y="164" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">net    [wireless] up</text>
+  <text x="310" y="182" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">pkg    [store]    up</text>
+  <text x="310" y="200" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">fs     [/home]    up</text>
+  <text x="310" y="224" fill="#0A84FF" font-family="ui-monospace,monospace" font-size="10">USB-Serial 115200</text>
+  <rect x="504" y="146" width="14" height="30" rx="3" fill="#9aa4b5"/>
+  <rect x="504" y="190" width="14" height="30" rx="3" fill="#9aa4b5"/>"""
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="{name}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111622"/>
+      <stop offset="100%" stop-color="#1b2436"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="{accent}" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="{accent}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="380" fill="url(#bg)"/>
+  <rect width="640" height="380" fill="url(#glow)"/>
+  {hw}
+  <rect x="20" y="334" width="96" height="28" rx="14" fill="{accent}" fill-opacity="0.22" stroke="{accent}" stroke-opacity="0.55"/>
+  <text x="68" y="352" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">{chip}</text>
+  <text x="620" y="352" text-anchor="end" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="12" font-weight="600">{disp}</text>
+</svg>
+"""
+
+
+def generate_board_images() -> int:
+    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
+    for b in BOARDS:
+        out = BOARDS_DIR / f"{b['id']}.svg"
+        out.write_text(render_board_svg(b), encoding="utf-8")
+    return len(BOARDS)
 
 
 def load_apps() -> list[dict]:
@@ -115,6 +401,8 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     shots = [s for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file()]
     total_eapp_kb = sum(a["size_b"] for a in apps) / 1024.0
     categories = sorted({a["category"] for a in apps})
+    p4_cnt = sum(1 for b in BOARDS if b["tag"] == "p4")
+    s3_cnt = sum(1 for b in BOARDS if b["tag"] == "s3")
 
     shot_cards = []
     for idx, s in enumerate(shots):
@@ -133,7 +421,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           </div>
         </article>""")
 
-    cat_buttons = ['<button class="glass-pill active" data-cat="all" onclick="filterApps(\'all\', this)">All ({})</button>'.format(len(apps))]
+    cat_buttons = [f'<button class="glass-pill active" data-cat="all" onclick="filterApps(\'all\', this)">All ({len(apps)})</button>']
     for cat in categories:
         cnt = sum(1 for a in apps if a["category"] == cat)
         cat_buttons.append(
@@ -152,23 +440,43 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           <p class="app-desc">{html.escape(a['description'])}</p>
         </div>""")
 
-    board_rows = []
-    for name, chip, disp, periph in BOARDS:
-        board_rows.append(f"""
-        <tr>
-          <td><strong>{html.escape(name)}</strong></td>
-          <td><span class="pill-badge">{html.escape(chip)}</span></td>
-          <td>{html.escape(disp)}</td>
-          <td class="muted">{html.escape(periph)}</td>
-        </tr>""")
+    board_cards = []
+    for b in BOARDS:
+        bid = html.escape(b["id"])
+        img_src = f"boards/{bid}.svg"
+        live_btn = ""
+        if b["live_shot"] and (SHOTS_DIR / b["live_shot"]).is_file():
+            live_btn = (
+                f'<button class="glass-pill sm" onclick="openLightbox(\'screenshots/{html.escape(b["live_shot"])}\', '
+                f'\'{html.escape(b["name"])} — Live Hardware Capture ({html.escape(b["display"])})\')">Live Photo</button>'
+            )
+        board_cards.append(f"""
+        <article class="glass-card board-card" data-soc="{html.escape(b['tag'])}">
+          <div class="board-img-wrap" onclick="openLightbox('{img_src}', '{html.escape(b['name'])} ({html.escape(b['display'])})')">
+            <img src="{img_src}" alt="{html.escape(b['name'])}" loading="lazy" />
+          </div>
+          <div class="board-meta">
+            <div class="shot-head">
+              <h3>{html.escape(b['name'])}</h3>
+              <span class="pill-badge">{html.escape(b['chip'])}</span>
+            </div>
+            <p class="shot-board">{html.escape(b['display'])}</p>
+            <p class="shot-desc">{html.escape(b['peripherals'])}</p>
+            <div class="board-actions">
+              <button class="glass-pill sm primary" onclick="jumpToFlash('{bid}')">Flash Board</button>
+              {live_btn}
+            </div>
+          </div>
+        </article>""")
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#141820" />
   <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Liquid Glass React Native UI</title>
-  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, and React Native TSX to .eapp runtime." />
+  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
   <style>
     :root {{
       --bg: #141820;
@@ -182,6 +490,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       --orange: #ff9f0a;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    html, body {{ overflow-x: hidden; scroll-behavior: smooth; }}
     body {{
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
       color: var(--text);
@@ -190,7 +499,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }}
-    .wrap {{ max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }}
+    .wrap {{ max-width: 1180px; margin: 0 auto; padding: 24px 18px 72px; }}
     .glass-card {{
       background: var(--glass);
       backdrop-filter: blur(22px) saturate(140%);
@@ -212,14 +521,17 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     .glass-pill {{
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
-      padding: 9px 18px;
+      min-height: 40px;
+      padding: 8px 16px;
       border-radius: 999px;
       background: rgba(44, 50, 64, 0.78);
       color: var(--text);
       text-decoration: none;
       font-size: 14px;
       font-weight: 500;
+      white-space: nowrap;
       cursor: pointer;
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-top-color: rgba(255, 255, 255, 0.42);
@@ -228,6 +540,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
       transition: transform 0.16s ease, background 0.16s ease;
     }}
+    .glass-pill.sm {{ min-height: 36px; padding: 6px 14px; font-size: 13px; }}
     .glass-pill:hover {{ transform: translateY(-1px); background: rgba(56, 64, 82, 0.88); }}
     .glass-pill.primary, .glass-pill.active {{
       background: linear-gradient(180deg, #1f93ff 0%, #0a84ff 100%);
@@ -238,56 +551,61 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 12px 18px;
-      margin-bottom: 36px;
+      gap: 12px;
+      padding: 10px 16px;
+      margin-bottom: 32px;
       border-radius: 999px;
       position: sticky;
-      top: 14px;
+      top: 12px;
       z-index: 20;
     }}
-    .brand {{ display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }}
-    .brand-dot {{ width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }}
-    .nav-links {{ display: flex; flex-wrap: wrap; gap: 8px; }}
-    .hero {{ text-align: center; padding: 18px 0 42px; }}
-    .hero h1 {{ font-size: clamp(32px, 5vw, 54px); font-weight: 700; letter-spacing: -0.03em; margin-bottom: 14px; }}
-    .hero p {{ max-width: 720px; margin: 0 auto 24px; color: var(--muted); font-size: 17px; }}
-    .hero-actions {{ display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }}
+    .brand {{ display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -0.02em; flex-shrink: 0; }}
+    .brand-dot {{ width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }}
+    .nav-links {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+    .hero {{ text-align: center; padding: 12px 0 36px; }}
+    .hero h1 {{ font-size: clamp(28px, 6vw, 54px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 14px; }}
+    .hero p {{ max-width: 720px; margin: 0 auto 24px; color: var(--muted); font-size: clamp(15px, 2.4vw, 17px); }}
+    .hero-actions {{ display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }}
     .stats-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 14px;
-      margin-bottom: 48px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+      gap: 12px;
+      margin-bottom: 42px;
     }}
-    .stat-box {{ padding: 18px; text-align: center; }}
-    .stat-val {{ font-size: 28px; font-weight: 700; color: var(--accent); }}
-    .stat-lbl {{ font-size: 13px; color: var(--muted); margin-top: 4px; }}
-    section {{ margin-bottom: 56px; }}
-    .sec-head {{ display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }}
-    .sec-head h2 {{ font-size: 26px; letter-spacing: -0.02em; }}
-    .sec-head p {{ color: var(--muted); font-size: 14px; }}
+    .stat-box {{ padding: 16px 14px; text-align: center; }}
+    .stat-val {{ font-size: clamp(22px, 4vw, 28px); font-weight: 700; color: var(--accent); }}
+    .stat-lbl {{ font-size: 12.5px; color: var(--muted); margin-top: 4px; }}
+    section {{ margin-bottom: 52px; scroll-margin-top: 84px; }}
+    .sec-head {{ display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }}
+    .sec-head h2 {{ font-size: clamp(22px, 3.8vw, 28px); letter-spacing: -0.02em; }}
+    .sec-head p {{ color: var(--muted); font-size: 14px; margin-top: 4px; }}
     .shots-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-      gap: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+      gap: 18px;
     }}
-    .shot-card {{ overflow: hidden; display: flex; flex-direction: column; }}
-    .shot-frame {{
+    .boards-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      gap: 18px;
+    }}
+    .shot-card, .board-card {{ overflow: hidden; display: flex; flex-direction: column; }}
+    .shot-frame, .board-img-wrap {{
       background: #0d1118;
-      padding: 12px;
+      padding: 10px;
       cursor: zoom-in;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }}
-    .shot-frame img {{
+    .shot-frame img, .board-img-wrap img {{
       width: 100%;
       height: auto;
       display: block;
       border-radius: 12px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }}
-    .shot-meta {{ padding: 16px 18px 18px; }}
-    .shot-head {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }}
-    .shot-head h3 {{ font-size: 16px; font-weight: 600; }}
+    .shot-meta, .board-meta {{ padding: 15px 16px 16px; display: flex; flex-direction: column; flex: 1; }}
+    .shot-head {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }}
+    .shot-head h3 {{ font-size: 15.5px; font-weight: 600; }}
     .pill-badge {{
       font-size: 11px;
       font-weight: 600;
@@ -297,13 +615,15 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       color: #6cb8ff;
       border: 1px solid rgba(10, 132, 255, 0.34);
       white-space: nowrap;
+      flex-shrink: 0;
     }}
-    .shot-board {{ font-size: 12px; color: var(--green); margin-bottom: 8px; font-weight: 500; }}
+    .shot-board {{ font-size: 12.5px; color: var(--green); margin-bottom: 6px; font-weight: 500; }}
     .shot-desc {{ font-size: 13px; color: var(--muted); }}
+    .board-actions {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; }}
     .filter-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }}
     .apps-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
       gap: 12px;
     }}
     .app-card {{ padding: 14px 16px; }}
@@ -312,14 +632,21 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     .app-size {{ font-size: 12px; color: var(--orange); font-family: ui-monospace, monospace; }}
     .app-id {{ font-size: 11px; color: #79b8ff; font-family: ui-monospace, monospace; margin-bottom: 6px; }}
     .app-desc {{ font-size: 12.5px; color: var(--muted); }}
-    .table-wrap {{ overflow-x: auto; padding: 8px 16px; }}
-    .flasher-panel {{ padding: 26px 26px 24px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 22px; align-items: center; }}
-    @media (max-width: 820px) {{ .flasher-panel {{ grid-template-columns: 1fr; }} }}
+    .flasher-panel {{ padding: 22px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }}
+    .flasher-preview {{
+      margin-bottom: 12px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #0d1118;
+    }}
+    .flasher-preview img {{ width: 100%; height: auto; display: block; }}
     .flasher-select {{
       width: 100%;
-      padding: 12px 14px;
+      min-height: 46px;
+      padding: 11px 14px;
       border-radius: 14px;
-      background: rgba(18, 22, 32, 0.85);
+      background: rgba(18, 22, 32, 0.88);
       color: var(--text);
       border: 1px solid rgba(255, 255, 255, 0.18);
       font-size: 14px;
@@ -328,7 +655,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       outline: none;
     }}
     .flasher-select:focus {{ border-color: var(--accent); }}
-    .flasher-meta {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }}
+    .flasher-meta {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }}
     .flasher-kv {{ background: rgba(16, 20, 30, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 10px 12px; }}
     .flasher-k {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }}
     .flasher-v {{ font-size: 13.5px; font-weight: 600; margin-top: 2px; word-break: break-word; }}
@@ -336,7 +663,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       background: rgba(16, 22, 34, 0.62);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 18px;
-      padding: 20px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -344,27 +671,25 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     }}
     .flash-cta {{
       width: 100%;
-      padding: 13px 20px;
+      min-height: 46px;
+      padding: 12px 18px;
       font-size: 15px;
       font-weight: 700;
       cursor: pointer;
       text-align: center;
     }}
-    .flasher-note {{ font-size: 12px; color: var(--muted); line-height: 1.5; }}
+    .flasher-note {{ font-size: 12px; color: var(--muted); line-height: 1.5; word-break: break-word; }}
     .flasher-note code {{ font-family: ui-monospace, monospace; color: #9ecbff; }}
     .flasher-links {{ display: flex; flex-wrap: wrap; gap: 8px; }}
     esp-web-install-button {{ display: block; width: 100%; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-    th, td {{ text-align: left; padding: 12px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }}
-    th {{ color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }}
-    td.muted {{ color: var(--muted); }}
     pre.code {{
-      padding: 18px 20px;
+      padding: 16px 18px;
       overflow-x: auto;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       color: #d6e4ff;
       line-height: 1.65;
+      -webkit-overflow-scrolling: touch;
     }}
     footer {{ text-align: center; color: var(--muted); font-size: 13px; padding-top: 24px; border-top: 1px solid rgba(255, 255, 255, 0.08); }}
     footer a {{ color: #6cb8ff; text-decoration: none; }}
@@ -373,17 +698,58 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(8, 11, 18, 0.88);
+      background: rgba(8, 11, 18, 0.9);
       backdrop-filter: blur(12px);
       align-items: center;
       justify-content: center;
       flex-direction: column;
-      padding: 24px;
-      gap: 14px;
+      padding: 18px;
+      gap: 12px;
     }}
     #lightbox.open {{ display: flex; }}
-    #lightbox img {{ max-width: 96vw; max-height: 82vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
-    #lightbox-cap {{ color: var(--text); font-size: 14px; }}
+    #lightbox img {{ max-width: 96vw; max-height: 78vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
+    #lightbox-cap {{ color: var(--text); font-size: 14px; text-align: center; }}
+
+    /* Tablet & Mobile Responsive Breakpoints */
+    @media (max-width: 860px) {{
+      .flasher-panel {{ grid-template-columns: 1fr; padding: 16px; }}
+    }}
+    @media (max-width: 640px) {{
+      .wrap {{ padding: 14px 12px 56px; }}
+      header.nav {{
+        flex-direction: column;
+        align-items: stretch;
+        border-radius: 20px;
+        padding: 10px 12px;
+        gap: 10px;
+        top: 8px;
+        margin-bottom: 22px;
+      }}
+      .nav-links {{
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }}
+      .nav-links::-webkit-scrollbar {{ display: none; }}
+      .glass-pill {{ min-height: 42px; padding: 8px 14px; font-size: 13.5px; }}
+      .hero-actions {{ flex-direction: column; align-items: stretch; }}
+      .hero-actions .glass-pill {{ width: 100%; }}
+      .stats-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
+      .filter-bar {{
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 4px;
+      }}
+      .filter-bar::-webkit-scrollbar {{ display: none; }}
+      .flasher-meta {{ grid-template-columns: 1fr; }}
+      .flasher-links .glass-pill {{ flex: 1; }}
+      .board-actions .glass-pill {{ flex: 1; }}
+      pre.code {{ font-size: 11.5px; padding: 14px; }}
+    }}
   </style>
   <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 </head>
@@ -393,9 +759,9 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       <div class="brand"><span class="brand-dot"></span> ESP32-OS</div>
       <nav class="nav-links">
         <a class="glass-pill primary" href="#flash">Web Flasher</a>
+        <a class="glass-pill" href="#boards">Boards ({len(BOARDS)})</a>
         <a class="glass-pill" href="#showcase">UI Showcase</a>
         <a class="glass-pill" href="#apps">Apps ({len(apps)})</a>
-        <a class="glass-pill" href="#boards">Boards</a>
         <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">Releases</a>
         <a class="glass-pill" href="https://github.com/isthaison/esp32-os" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
@@ -404,18 +770,18 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     <section class="hero">
       <h1>Bare-Metal Rust OS.<br />Liquid Glass React Native UI.</h1>
       <p>
-        ESP32-OS runs a pure <code>no_std</code> Rust kernel, unified OS Services bus, and a Mini-Yoga Flexbox + React Native Fabric UI engine directly on ESP32-P4 and ESP32-S3 hardware — captured live below at native resolution.
+        ESP32-OS runs a pure <code>no_std</code> Rust kernel, unified OS Services bus, and a Mini-Yoga Flexbox + React Native Fabric UI engine directly on ESP32-P4 and ESP32-S3 hardware.
       </p>
       <div class="hero-actions">
         <a class="glass-pill primary" href="#flash">Flash ESP32-OS via USB</a>
+        <a class="glass-pill" href="#boards">Browse {len(BOARDS)} Boards</a>
         <a class="glass-pill" href="#showcase">Live Screenshots</a>
         <a class="glass-pill" href="store/index.json">Official Store JSON</a>
-        <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">GitHub Releases</a>
       </div>
       <div class="stats-grid">
+        <div class="glass-card stat-box"><div class="stat-val">{len(BOARDS)}</div><div class="stat-lbl">Supported ESP32 Boards</div></div>
         <div class="glass-card stat-box"><div class="stat-val">{len(apps)}</div><div class="stat-lbl">React Native TSX Apps</div></div>
-        <div class="glass-card stat-box"><div class="stat-val">{total_eapp_kb:.1f} KiB</div><div class="stat-lbl">Total Compiled .eapp Size</div></div>
-        <div class="glass-card stat-box"><div class="stat-val">14</div><div class="stat-lbl">Unified OS Services</div></div>
+        <div class="glass-card stat-box"><div class="stat-val">{total_eapp_kb:.1f} KiB</div><div class="stat-lbl">Total .eapp Ecosystem</div></div>
         <div class="glass-card stat-box"><div class="stat-val">60 FPS</div><div class="stat-lbl">Zero-Drift DSI &amp; RGB DMA</div></div>
       </div>
     </section>
@@ -441,10 +807,13 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           <div class="flasher-note" id="fw-sha">SHA-256: <code>—</code></div>
         </div>
         <div class="flasher-cta-box">
+          <div class="flasher-preview">
+            <img id="fw-board-img" src="boards/p4-function-ev.svg" alt="Selected board hardware" />
+          </div>
           <div style="font-size:13px;color:var(--muted);font-weight:600;">2. Connect USB-C &amp; flash</div>
           <esp-web-install-button id="web-flasher-btn" manifest="">
             <button slot="activate" class="glass-pill primary flash-cta" id="flash-btn-label">Install ESP32-OS via USB</button>
-            <span slot="unsupported" class="flasher-note">WebSerial requires Chrome, Edge, or Opera on desktop over HTTPS. You can still download the merged <code>.bin</code> below.</span>
+            <span slot="unsupported" class="flasher-note">WebSerial requires Chrome, Edge, or Opera on desktop over HTTPS. On mobile, download the merged <code>.bin</code> below or open this page on desktop.</span>
             <span slot="not-allowed" class="flasher-note">WebSerial is only available over HTTPS.</span>
           </esp-web-install-button>
           <div class="flasher-links">
@@ -456,14 +825,31 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       </div>
     </section>
 
+    <section id="boards">
+      <div class="sec-head">
+        <div>
+          <h2>Supported Hardware Boards ({len(BOARDS)} Boards)</h2>
+          <p>Every supported ESP32-P4 and ESP32-S3 board with its display form-factor preview, peripherals, and one-click Web Flasher selector.</p>
+        </div>
+        <div class="filter-bar" style="margin-bottom:0">
+          <button class="glass-pill active" onclick="filterBoards('all', this)">All ({len(BOARDS)})</button>
+          <button class="glass-pill" onclick="filterBoards('p4', this)">ESP32-P4 ({p4_cnt})</button>
+          <button class="glass-pill" onclick="filterBoards('s3', this)">ESP32-S3 ({s3_cnt})</button>
+        </div>
+      </div>
+      <div class="boards-grid" id="boards-grid">
+        {"".join(board_cards)}
+      </div>
+    </section>
+
     <section id="showcase">
       <div class="sec-head">
         <div>
           <h2>Live Hardware UI Showcase</h2>
-          <p>Captured directly from real ESP32-P4 (1024×600) &amp; Waveshare ESP32-S3 (800×480) framebuffers. Click any screen to zoom.</p>
+          <p>Captured directly from real ESP32-P4 (1024×600) &amp; Waveshare ESP32-S3 (800×480) framebuffers. Tap any screen to zoom.</p>
         </div>
         <div class="filter-bar" style="margin-bottom:0">
-          <button class="glass-pill active" onclick="filterShots('all', this)">All Boards ({len(shots)})</button>
+          <button class="glass-pill active" onclick="filterShots('all', this)">All Captures ({len(shots)})</button>
           <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4 (1024×600)</button>
           <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3 (800×480)</button>
         </div>
@@ -488,41 +874,24 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       </div>
     </section>
 
-    <section id="boards">
-      <div class="sec-head">
-        <div>
-          <h2>Supported Hardware Boards</h2>
-          <p>Unified Device-Tree board manifests across ESP32-P4 MIPI-DSI, ESP32-S3 RGB LCD, and compact SPI/I80 panels.</p>
-        </div>
-      </div>
-      <div class="glass-card table-wrap">
-        <table>
-          <thead><tr><th>Board</th><th>SoC</th><th>Display</th><th>Integrated Peripherals</th></tr></thead>
-          <tbody>
-            {"".join(board_rows)}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section id="quickstart">
       <div class="sec-head">
         <div>
           <h2>Build, Hot-Reload &amp; Auto-Capture Showcase</h2>
-          <p>Compile all 30 React Native apps, hot-reload over USB serial, or refresh this showcase directly from connected boards.</p>
+          <p>Compile all {len(apps)} React Native apps, hot-reload over USB serial, or build merged release binaries.</p>
         </div>
       </div>
       <div class="glass-card">
-        <pre class="code"># 1. Type-check, test compiler, build &amp; validate all 30 React Native apps
+        <pre class="code"># 1. Type-check, test compiler, build &amp; validate all {len(apps)} React Native apps
 tsc -p apps/tsconfig.json
 python3 tools/esp32_app_sdk.py test &amp;&amp; python3 tools/esp32_app_sdk.py build all &amp;&amp; python3 tools/esp32_app_sdk.py validate all
 
 # 2. Flash ESP32-P4 or ESP32-S3 firmware
-cargo run --release                              # ESP32-P4-Function-EV
-source ~/export-esp.sh &amp;&amp; cargo +esp run-waveshare-s3-4-3  # Waveshare ESP32-S3-Touch-LCD-4.3
+cargo flash-p4                                   # ESP32-P4-Function-EV
+source ~/export-esp.sh &amp;&amp; cargo +esp flash-s3-lcd-4-3  # Waveshare ESP32-S3-Touch-LCD-4.3
 
-# 3. Auto-capture fresh UI screenshots from connected boards &amp; rebuild GitHub Pages
-python3 tools/capture_showcase.py
+# 3. Build merged release firmware + Web Flasher manifests
+python3 tools/build_release.py --version v0.1.0 --boards all --profile release
 python3 tools/build_pages.py</pre>
       </div>
     </section>
@@ -535,6 +904,7 @@ python3 tools/build_pages.py</pre>
   <div id="lightbox" onclick="this.classList.remove('open')">
     <img id="lightbox-img" src="" alt="" />
     <div id="lightbox-cap"></div>
+    <div style="font-size:12px;color:#9ba5b8;">Tap anywhere or press Esc to close</div>
   </div>
 
   <script>
@@ -556,12 +926,25 @@ python3 tools/build_pages.py</pre>
       document.getElementById('fw-periph').textContent = b.peripherals || '—';
       document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (b.sha256 ? b.sha256.slice(0, 24) + '…' : '—') + '</code>';
       document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + b.binary + '</code>';
+      document.getElementById('fw-board-img').src = 'boards/' + b.id + '.svg';
+      document.getElementById('fw-board-img').alt = b.name;
       const btn = document.getElementById('web-flasher-btn');
       btn.setAttribute('manifest', 'firmware/' + b.manifest);
       const dl = document.getElementById('fw-download-btn');
       dl.href = 'firmware/' + b.binary;
       dl.setAttribute('download', b.binary);
       document.getElementById('flash-btn-label').textContent = 'Install ' + b.name;
+    }}
+
+    function jumpToFlash(id) {{
+      const sel = document.getElementById('board-select');
+      if (fwCatalog && fwCatalog.boards && fwCatalog.boards.some(x => x.id === id)) {{
+        sel.value = id;
+        selectBoard(id);
+      }} else {{
+        document.getElementById('fw-board-img').src = 'boards/' + id + '.svg';
+      }}
+      document.getElementById('flash').scrollIntoView({{ behavior: 'smooth' }});
     }}
 
     function initFlasher(cat) {{
@@ -571,7 +954,7 @@ python3 tools/build_pages.py</pre>
         const opt = document.createElement('option');
         opt.textContent = 'No published firmware release found yet — see GitHub Releases';
         sel.appendChild(opt);
-        document.getElementById('fw-version-badge').textContent = 'Publish v0.1.0 Release';
+        document.getElementById('fw-version-badge').textContent = 'Publish Release';
         document.getElementById('web-flasher-btn').style.display = 'none';
         return;
       }}
@@ -600,6 +983,13 @@ python3 tools/build_pages.py</pre>
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox-cap').textContent = cap;
       document.getElementById('lightbox').classList.add('open');
+    }}
+    function filterBoards(soc, btn) {{
+      btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#boards-grid .board-card').forEach(el => {{
+        el.style.display = (soc === 'all' || el.dataset.soc === soc) ? '' : 'none';
+      }});
     }}
     function filterShots(tag, btn) {{
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
@@ -650,13 +1040,17 @@ def main() -> int:
     apps = load_apps()
     fw_catalog = load_firmware_catalog()
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    boards_gen = generate_board_images()
     published = publish_store(apps)
     out = DOCS_DIR / "index.html"
     out.write_text(render_html(apps, fw_catalog), encoding="utf-8")
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")
     shots_found = sum(1 for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file())
     fw_count = len((fw_catalog or {}).get("boards", []))
-    print(f"Built {out.relative_to(REPO_ROOT)} ({out.stat().st_size} B, {shots_found} screenshots, {published} store apps, {fw_count} flasher images)")
+    print(
+        f"Built {out.relative_to(REPO_ROOT)} ({out.stat().st_size} B, "
+        f"{boards_gen} board images, {shots_found} screenshots, {published} store apps, {fw_count} flasher images)"
+    )
     return 0
 
 

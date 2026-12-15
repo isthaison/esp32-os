@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="ESP32-S3-DevKitC-1 (Headless)">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111622"/>
+      <stop offset="100%" stop-color="#1b2436"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#AEAEB2" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#AEAEB2" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="380" fill="url(#bg)"/>
+  <rect width="640" height="380" fill="url(#glow)"/>
+  
+  <rect x="132" y="76" width="376" height="212" rx="14" fill="#132620" stroke="#30D158" stroke-opacity="0.35" stroke-width="1.5"/>
+  <circle cx="156" cy="92" r="4" fill="#d9a648"/><circle cx="156" cy="272" r="4" fill="#d9a648"/><circle cx="177" cy="92" r="4" fill="#d9a648"/><circle cx="177" cy="272" r="4" fill="#d9a648"/><circle cx="198" cy="92" r="4" fill="#d9a648"/><circle cx="198" cy="272" r="4" fill="#d9a648"/><circle cx="219" cy="92" r="4" fill="#d9a648"/><circle cx="219" cy="272" r="4" fill="#d9a648"/><circle cx="240" cy="92" r="4" fill="#d9a648"/><circle cx="240" cy="272" r="4" fill="#d9a648"/><circle cx="261" cy="92" r="4" fill="#d9a648"/><circle cx="261" cy="272" r="4" fill="#d9a648"/><circle cx="282" cy="92" r="4" fill="#d9a648"/><circle cx="282" cy="272" r="4" fill="#d9a648"/><circle cx="303" cy="92" r="4" fill="#d9a648"/><circle cx="303" cy="272" r="4" fill="#d9a648"/><circle cx="324" cy="92" r="4" fill="#d9a648"/><circle cx="324" cy="272" r="4" fill="#d9a648"/><circle cx="345" cy="92" r="4" fill="#d9a648"/><circle cx="345" cy="272" r="4" fill="#d9a648"/><circle cx="366" cy="92" r="4" fill="#d9a648"/><circle cx="366" cy="272" r="4" fill="#d9a648"/><circle cx="387" cy="92" r="4" fill="#d9a648"/><circle cx="387" cy="272" r="4" fill="#d9a648"/><circle cx="408" cy="92" r="4" fill="#d9a648"/><circle cx="408" cy="272" r="4" fill="#d9a648"/><circle cx="429" cy="92" r="4" fill="#d9a648"/><circle cx="429" cy="272" r="4" fill="#d9a648"/><circle cx="450" cy="92" r="4" fill="#d9a648"/><circle cx="450" cy="272" r="4" fill="#d9a648"/><circle cx="471" cy="92" r="4" fill="#d9a648"/><circle cx="471" cy="272" r="4" fill="#d9a648"/>
+  <rect x="156" y="114" width="122" height="136" rx="8" fill="#8f9bb0" stroke="#d5deed" stroke-width="1.5"/>
+  <text x="217" y="176" text-anchor="middle" fill="#141923" font-family="ui-monospace,monospace" font-size="14" font-weight="700">ESP32-S3</text>
+  <text x="217" y="196" text-anchor="middle" fill="#222a38" font-family="ui-monospace,monospace" font-size="10">WROOM-1</text>
+  <rect x="296" y="114" width="192" height="136" rx="10" fill="#0c1018" stroke="#ffffff" stroke-opacity="0.16"/>
+  <text x="310" y="142" fill="#30D158" font-family="ui-monospace,monospace" font-size="11">esp32-os&gt; services</text>
+  <text x="310" y="164" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">net    [wireless] up</text>
+  <text x="310" y="182" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">pkg    [store]    up</text>
+  <text x="310" y="200" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">fs     [/home]    up</text>
+  <text x="310" y="224" fill="#0A84FF" font-family="ui-monospace,monospace" font-size="10">USB-Serial 115200</text>
+  <rect x="504" y="146" width="14" height="30" rx="3" fill="#9aa4b5"/>
+  <rect x="504" y="190" width="14" height="30" rx="3" fill="#9aa4b5"/>
+  <rect x="20" y="334" width="96" height="28" rx="14" fill="#AEAEB2" fill-opacity="0.22" stroke="#AEAEB2" stroke-opacity="0.55"/>
+  <text x="68" y="352" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">ESP32-S3</text>
+  <text x="620" y="352" text-anchor="end" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="12" font-weight="600">UART Console (Headless)</text>
+</svg>

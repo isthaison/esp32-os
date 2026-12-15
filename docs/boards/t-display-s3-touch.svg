@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="LilyGO T-Display-S3 Touch">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111622"/>
+      <stop offset="100%" stop-color="#1b2436"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#FF9F0A" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FF9F0A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="380" fill="url(#bg)"/>
+  <rect width="640" height="380" fill="url(#glow)"/>
+  
+  <rect x="128" y="96" width="384" height="172" rx="14" fill="#152236" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+  <circle cx="154" cy="108" r="3.5" fill="#d9a648"/><circle cx="154" cy="256" r="3.5" fill="#d9a648"/><circle cx="176" cy="108" r="3.5" fill="#d9a648"/><circle cx="176" cy="256" r="3.5" fill="#d9a648"/><circle cx="198" cy="108" r="3.5" fill="#d9a648"/><circle cx="198" cy="256" r="3.5" fill="#d9a648"/><circle cx="220" cy="108" r="3.5" fill="#d9a648"/><circle cx="220" cy="256" r="3.5" fill="#d9a648"/><circle cx="242" cy="108" r="3.5" fill="#d9a648"/><circle cx="242" cy="256" r="3.5" fill="#d9a648"/><circle cx="264" cy="108" r="3.5" fill="#d9a648"/><circle cx="264" cy="256" r="3.5" fill="#d9a648"/><circle cx="286" cy="108" r="3.5" fill="#d9a648"/><circle cx="286" cy="256" r="3.5" fill="#d9a648"/><circle cx="308" cy="108" r="3.5" fill="#d9a648"/><circle cx="308" cy="256" r="3.5" fill="#d9a648"/><circle cx="330" cy="108" r="3.5" fill="#d9a648"/><circle cx="330" cy="256" r="3.5" fill="#d9a648"/><circle cx="352" cy="108" r="3.5" fill="#d9a648"/><circle cx="352" cy="256" r="3.5" fill="#d9a648"/><circle cx="374" cy="108" r="3.5" fill="#d9a648"/><circle cx="374" cy="256" r="3.5" fill="#d9a648"/><circle cx="396" cy="108" r="3.5" fill="#d9a648"/><circle cx="396" cy="256" r="3.5" fill="#d9a648"/><circle cx="418" cy="108" r="3.5" fill="#d9a648"/><circle cx="418" cy="256" r="3.5" fill="#d9a648"/><circle cx="440" cy="108" r="3.5" fill="#d9a648"/><circle cx="440" cy="256" r="3.5" fill="#d9a648"/><circle cx="462" cy="108" r="3.5" fill="#d9a648"/><circle cx="462" cy="256" r="3.5" fill="#d9a648"/><circle cx="484" cy="108" r="3.5" fill="#d9a648"/><circle cx="484" cy="256" r="3.5" fill="#d9a648"/>
+  <rect x="114" y="164" width="18" height="36" rx="4" fill="#9aa4b5"/>
+  
+  <defs>
+    <linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131a29"/>
+      <stop offset="55%" stop-color="#1c2a42"/>
+      <stop offset="100%" stop-color="#FF9F0A" stop-opacity="0.42"/>
+    </linearGradient>
+  </defs>
+  <rect x="156" y="122" width="326" height="120" rx="10" fill="url(#wp)"/>
+  <text x="170" y="134" fill="#ffffff" font-family="system-ui,sans-serif" font-size="10" font-weight="600" opacity="0.9">09:41</text>
+  <rect x="450" y="126" width="18" height="8" rx="3" fill="#30D158" opacity="0.9"/>
+  <rect x="250" y="142" width="29" height="29" rx="7" fill="#0A84FF" opacity="0.92"/><rect x="251" y="143" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="286" y="142" width="29" height="29" rx="7" fill="#30D158" opacity="0.92"/><rect x="287" y="143" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="322" y="142" width="29" height="29" rx="7" fill="#FF9F0A" opacity="0.92"/><rect x="323" y="143" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="358" y="142" width="29" height="29" rx="7" fill="#BF5AF2" opacity="0.92"/><rect x="359" y="143" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="250" y="178" width="29" height="29" rx="7" fill="#FF453A" opacity="0.92"/><rect x="251" y="179" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="286" y="178" width="29" height="29" rx="7" fill="#30B0C7" opacity="0.92"/><rect x="287" y="179" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="322" y="178" width="29" height="29" rx="7" fill="#5E5CE6" opacity="0.92"/><rect x="323" y="179" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/><rect x="358" y="178" width="29" height="29" rx="7" fill="#FFD60A" opacity="0.92"/><rect x="359" y="179" width="27" height="9" rx="6" fill="#ffffff" opacity="0.22"/>
+  <rect x="208" y="215" width="221" height="20" rx="10" fill="#2b3344" fill-opacity="0.78" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1"/>
+  <rect x="242" y="219" width="12" height="12" rx="3" fill="#30D158"/><rect x="288" y="219" width="12" height="12" rx="3" fill="#FF9F0A"/><rect x="334" y="219" width="12" height="12" rx="3" fill="#BF5AF2"/><rect x="380" y="219" width="12" height="12" rx="3" fill="#FF453A"/>
+  <rect x="20" y="334" width="96" height="28" rx="14" fill="#FF9F0A" fill-opacity="0.22" stroke="#FF9F0A" stroke-opacity="0.55"/>
+  <text x="68" y="352" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="12" font-weight="700">ESP32-S3</text>
+  <text x="620" y="352" text-anchor="end" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="12" font-weight="600">1.9&quot; 320×170 I80</text>
+</svg>

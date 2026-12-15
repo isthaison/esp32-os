@@ -33,9 +33,8 @@ pub const HEIGHT: usize = 600;
 pub const BYTES_PER_PIXEL: usize = 2;
 /// Size of one frame buffer, in bytes.
 pub const FRAMEBUFFER_BYTES: usize = WIDTH * HEIGHT * BYTES_PER_PIXEL;
-/// Single RGB565 framebuffer on P4 avoids mid-frame VDMA LLI pointer swaps on p4-v01
-/// (where hardware VSYNC wait is unavailable) that can drop EK79007 into blue no-signal.
-const FRAMEBUFFER_COUNT: usize = 1;
+/// Number of RGB565 frame buffers used for tear-free display updates.
+const FRAMEBUFFER_COUNT: usize = 2;
 const FRAMEBUFFER_ALIGNMENT: usize = 64;
 
 /// EK79007 register writes, in order, before the panel is taken out of sleep.
@@ -238,10 +237,20 @@ impl Display {
         // The DSI VDMA needs 64-byte aligned frame buffers.
         let base = aligned_base;
 
-        // SAFETY: `base` is a 64-byte aligned region inside the PSRAM mapping.
-        let fb0 = unsafe { core::slice::from_raw_parts_mut(base as *mut u8, FRAMEBUFFER_BYTES) };
+        // SAFETY: `base` and `base + FRAMEBUFFER_BYTES` are two disjoint,
+        // 64-byte aligned regions inside the PSRAM mapping.
+        let (fb0, fb1) = unsafe {
+            (
+                core::slice::from_raw_parts_mut(base as *mut u8, FRAMEBUFFER_BYTES),
+                core::slice::from_raw_parts_mut(
+                    (base + FRAMEBUFFER_BYTES) as *mut u8,
+                    FRAMEBUFFER_BYTES,
+                ),
+            )
+        };
         fb0.fill(0);
-        let framebuffers: [&'static mut [u8]; 1] = [fb0];
+        fb1.fill(0);
+        let framebuffers: [&'static mut [u8]; 2] = [fb0, fb1];
 
         // Expose the remaining PSRAM to the kernel heap. The GUI mirrors each
         // frame (1024x600 RGB565 = 1.2 MiB) for the remote FRAME command, which

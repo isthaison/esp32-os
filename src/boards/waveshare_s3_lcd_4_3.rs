@@ -18,8 +18,8 @@ pub const BOARD: Board = Board {
     rgb_display: Some(RgbDisplayProfile {
         width: 800,
         height: 480,
-        // 12 MHz PCLK (24 MB/s DMA) + full ST7262 porches keeps Octal PSRAM DMA well below underrun.
-        pclk_mhz: 12,
+        // 14 MHz PCLK locks ST7262 cleanly while AFIFO=11 + chunked dcache + idle-skip prevent DMA drift.
+        pclk_mhz: 14,
         vsync: 3,
         hsync: 46,
         de: 5,

@@ -66,6 +66,52 @@ static STORE: Mutex<GpioStore> = Mutex::new(GpioStore {
     last_pin: None,
 });
 
+#[cfg(feature = "chip-esp32s3")]
+struct S3PwmCache {
+    timer: Option<&'static ledc_tmr::Timer<'static, LowSpeed>>,
+    channel: Option<(u8, ledc_ch::Channel<'static, LowSpeed>)>,
+}
+
+// Access to LEDC registers inside `S3PwmCache` is serialized by the interrupt-free `Mutex`.
+#[cfg(feature = "chip-esp32s3")]
+unsafe impl Send for S3PwmCache {}
+
+#[cfg(feature = "chip-esp32s3")]
+static S3_PWM: Mutex<S3PwmCache> = Mutex::new(S3PwmCache {
+    timer: None,
+    channel: None,
+});
+
+#[cfg(feature = "chip-esp32p4")]
+struct P4PwmCache {
+    initialized: bool,
+    active_pin: Option<u8>,
+}
+
+#[cfg(feature = "chip-esp32p4")]
+static P4_PWM: Mutex<P4PwmCache> = Mutex::new(P4PwmCache {
+    initialized: false,
+    active_pin: None,
+});
+
+/// Release cached PWM ownership if `gpio` is reconfigured for digital I/O or ADC.
+fn invalidate_pwm_pin(gpio: u8) {
+    #[cfg(feature = "chip-esp32s3")]
+    S3_PWM.with(|pwm| {
+        if matches!(pwm.channel, Some((p, _)) if p == gpio) {
+            pwm.channel = None;
+        }
+    });
+    #[cfg(feature = "chip-esp32p4")]
+    P4_PWM.with(|pwm| {
+        if pwm.active_pin == Some(gpio) {
+            pwm.active_pin = None;
+        }
+    });
+    #[cfg(not(any(feature = "chip-esp32s3", feature = "chip-esp32p4")))]
+    let _ = gpio;
+}
+
 /// All expansion pins declared by the active board.
 pub fn list() -> &'static [ExpansionPin] {
     BOARD.expansion_pins
@@ -110,6 +156,7 @@ pub fn summary() -> (usize, usize) {
 /// Drive an allowed expansion pin as push-pull digital output (`HIGH` or `LOW`).
 pub fn write(gpio: u8, high: bool) -> Result<bool, &'static str> {
     let idx = slot_of(gpio).ok_or("GPIO not in board expansion ports")?;
+    invalidate_pwm_pin(gpio);
     let level = if high { Level::High } else { Level::Low };
     let mut out = Output::new(unsafe { AnyPin::steal(gpio) }, level, OutputConfig::default());
     if high {
@@ -142,6 +189,7 @@ pub fn toggle(gpio: u8) -> Result<bool, &'static str> {
 /// Configure an allowed expansion pin as digital input (pull-up) and sample its level.
 pub fn read(gpio: u8) -> Result<bool, &'static str> {
     let idx = slot_of(gpio).ok_or("GPIO not in board expansion ports")?;
+    invalidate_pwm_pin(gpio);
     let inp = Input::new(
         unsafe { AnyPin::steal(gpio) },
         InputConfig::default().with_pull(Pull::Up),
@@ -189,6 +237,7 @@ macro_rules! sample_adc1_pin {
 /// Returns `(raw_12bit 0..=4095, approx_millivolts 0..=3300)`.
 pub fn read_analog(gpio: u8) -> Result<(u16, u16), &'static str> {
     let idx = slot_of(gpio).ok_or("GPIO not in board expansion ports")?;
+    invalidate_pwm_pin(gpio);
 
     #[cfg(feature = "chip-esp32p4")]
     let raw = match gpio {
@@ -247,103 +296,128 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
 
     #[cfg(feature = "chip-esp32s3")]
     {
-        let mut ledc = Ledc::new(unsafe { peripherals::LEDC::steal() });
-        ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
-        let mut timer = ledc.timer::<LowSpeed>(ledc_tmr::Number::Timer1);
-        timer
-            .configure(ledc_tmr::config::Config {
-                duty: ledc_tmr::config::Duty::Duty10Bit,
-                clock_source: ledc_tmr::LSClockSource::APBClk,
-                frequency: Rate::from_khz(1),
+        S3_PWM.with(|pwm| {
+            let timer_ref = match pwm.timer {
+                Some(t) => t,
+                None => {
+                    let mut ledc = Ledc::new(unsafe { peripherals::LEDC::steal() });
+                    ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
+                    let mut timer = ledc.timer::<LowSpeed>(ledc_tmr::Number::Timer1);
+                    timer
+                        .configure(ledc_tmr::config::Config {
+                            duty: ledc_tmr::config::Duty::Duty10Bit,
+                            clock_source: ledc_tmr::LSClockSource::APBClk,
+                            frequency: Rate::from_khz(1),
+                        })
+                        .map_err(|_| "LEDC PWM timer init failed")?;
+                    let leaked: &'static ledc_tmr::Timer<'static, LowSpeed> =
+                        alloc::boxed::Box::leak(alloc::boxed::Box::new(timer));
+                    core::mem::forget(ledc);
+                    pwm.timer = Some(leaked);
+                    leaked
+                }
+            };
+            if let Some((cur_pin, ref mut ch)) = pwm.channel {
+                if cur_pin == gpio {
+                    return ch.set_duty(duty).map_err(|_| "LEDC PWM duty update failed");
+                }
+            }
+            pwm.channel = None;
+            let ledc = Ledc::new(unsafe { peripherals::LEDC::steal() });
+            let mut ch =
+                ledc.channel::<LowSpeed>(ledc_ch::Number::Channel1, unsafe { AnyPin::steal(gpio) });
+            ch.configure(ledc_ch::config::Config {
+                timer: timer_ref,
+                duty_pct: duty,
+                drive_mode: DriveMode::PushPull,
             })
-            .map_err(|_| "LEDC PWM timer init failed")?;
-        let timer_ref: &'static ledc_tmr::Timer<'static, LowSpeed> =
-            alloc::boxed::Box::leak(alloc::boxed::Box::new(timer));
-        let mut ch =
-            ledc.channel::<LowSpeed>(ledc_ch::Number::Channel1, unsafe { AnyPin::steal(gpio) });
-        ch.configure(ledc_ch::config::Config {
-            timer: timer_ref,
-            duty_pct: duty,
-            drive_mode: DriveMode::PushPull,
-        })
-        .map_err(|_| "LEDC PWM channel init failed")?;
-        core::mem::forget(ch);
-        core::mem::forget(ledc);
+            .map_err(|_| "LEDC PWM channel init failed")?;
+            core::mem::forget(ledc);
+            pwm.channel = Some((gpio, ch));
+            Ok(())
+        })?;
     }
 
     #[cfg(feature = "chip-esp32p4")]
     {
-        // Configure pin as output first so GPIO output-enable is active.
-        let out = Output::new(unsafe { AnyPin::steal(gpio) }, Level::Low, OutputConfig::default());
-        core::mem::forget(out);
+        P4_PWM.with(|p4| {
+            // ESP32-P4 GPIO matrix output signal for MCPWM1 Channel 0 A.
+            const SIG_PWM1_CH0_A: u16 = 95;
+            const PWM_PERIOD: u16 = 1000;
 
-        // ESP32-P4 GPIO matrix output signal for MCPWM1 Channel 0 A.
-        const SIG_PWM1_CH0_A: u16 = 95;
-        const PWM_PERIOD: u16 = 1000;
+            if !p4.initialized {
+                let clkrst = peripherals::HP_SYS_CLKRST::regs();
+                clkrst
+                    .soc_clk_ctrl2()
+                    .modify(|_, w| w.mcpwm1_apb_clk_en().set_bit());
+                clkrst.peri_clk_ctrl20().modify(|_, w| unsafe {
+                    w.mcpwm1_clk_src_sel()
+                        .bits(0)
+                        .mcpwm1_clk_div_num()
+                        .bits(0)
+                        .mcpwm1_clk_en()
+                        .set_bit()
+                });
+                clkrst.hp_rst_en1().modify(|_, w| w.rst_en_pwm1().set_bit());
+                clkrst
+                    .hp_rst_en1()
+                    .modify(|_, w| w.rst_en_pwm1().clear_bit());
 
-        let clkrst = peripherals::HP_SYS_CLKRST::regs();
-        clkrst
-            .soc_clk_ctrl2()
-            .modify(|_, w| w.mcpwm1_apb_clk_en().set_bit());
-        clkrst.peri_clk_ctrl20().modify(|_, w| unsafe {
-            w.mcpwm1_clk_src_sel()
-                .bits(0)
-                .mcpwm1_clk_div_num()
-                .bits(0)
-                .mcpwm1_clk_en()
-                .set_bit()
+                let pwm = peripherals::MCPWM1::regs();
+                // Prescale down to ~1 MHz / 1000 ticks = 1 kHz PWM.
+                pwm.clk_cfg()
+                    .write(|w| unsafe { w.clk_prescale().bits(159) });
+                pwm.clk().write(|w| w.en().set_bit());
+                pwm.timer(0).cfg0().write(|w| unsafe {
+                    w.prescale()
+                        .bits(0)
+                        .period()
+                        .bits(PWM_PERIOD)
+                        .period_upmethod()
+                        .bits(0)
+                });
+                pwm.operator_timersel()
+                    .write(|w| unsafe { w.operator0_timersel().bits(0) });
+                pwm.timer(0)
+                    .cfg1()
+                    .write(|w| unsafe { w.start().bits(2).mod_().bits(1) });
+                p4.initialized = true;
+            }
+
+            let pwm = peripherals::MCPWM1::regs();
+            let cmp = ((duty as u32) * (PWM_PERIOD as u32) / 100) as u16;
+            if duty == 0 {
+                pwm.ch(0)
+                    .gen_(0)
+                    .write(|w| unsafe { w.utez().bits(1).utea().bits(1) });
+                pwm.ch(0).gen_tstmp_a().write(|w| unsafe { w.a().bits(0) });
+            } else if duty >= 100 {
+                pwm.ch(0)
+                    .gen_(0)
+                    .write(|w| unsafe { w.utez().bits(2).utea().bits(2) });
+                pwm.ch(0)
+                    .gen_tstmp_a()
+                    .write(|w| unsafe { w.a().bits(PWM_PERIOD) });
+            } else {
+                // High at timer=0 (utez=2), Low at timer=cmp (utea=1).
+                pwm.ch(0)
+                    .gen_(0)
+                    .write(|w| unsafe { w.utez().bits(2).utea().bits(1) });
+                pwm.ch(0)
+                    .gen_tstmp_a()
+                    .write(|w| unsafe { w.a().bits(cmp) });
+            }
+
+            if p4.active_pin != Some(gpio) {
+                let out = Output::new(unsafe { AnyPin::steal(gpio) }, Level::Low, OutputConfig::default());
+                core::mem::forget(out);
+                let gpio_regs = peripherals::GPIO::regs();
+                gpio_regs
+                    .func_out_sel_cfg(gpio as usize)
+                    .modify(|_, w| unsafe { w.out_sel().bits(SIG_PWM1_CH0_A) });
+                p4.active_pin = Some(gpio);
+            }
         });
-        clkrst.hp_rst_en1().modify(|_, w| w.rst_en_pwm1().set_bit());
-        clkrst
-            .hp_rst_en1()
-            .modify(|_, w| w.rst_en_pwm1().clear_bit());
-
-        let pwm = peripherals::MCPWM1::regs();
-        // Prescale down to ~1 MHz / 1000 ticks = 1 kHz PWM.
-        pwm.clk_cfg()
-            .write(|w| unsafe { w.clk_prescale().bits(159) });
-        pwm.clk().write(|w| w.en().set_bit());
-        pwm.timer(0).cfg0().write(|w| unsafe {
-            w.prescale()
-                .bits(0)
-                .period()
-                .bits(PWM_PERIOD)
-                .period_upmethod()
-                .bits(0)
-        });
-        pwm.operator_timersel()
-            .write(|w| unsafe { w.operator0_timersel().bits(0) });
-
-        let cmp = ((duty as u32) * (PWM_PERIOD as u32) / 100) as u16;
-        if duty == 0 {
-            pwm.ch(0)
-                .gen_(0)
-                .write(|w| unsafe { w.utez().bits(1).utea().bits(1) });
-            pwm.ch(0).gen_tstmp_a().write(|w| unsafe { w.a().bits(0) });
-        } else if duty >= 100 {
-            pwm.ch(0)
-                .gen_(0)
-                .write(|w| unsafe { w.utez().bits(2).utea().bits(2) });
-            pwm.ch(0)
-                .gen_tstmp_a()
-                .write(|w| unsafe { w.a().bits(PWM_PERIOD) });
-        } else {
-            // High at timer=0 (utez=2), Low at timer=cmp (utea=1).
-            pwm.ch(0)
-                .gen_(0)
-                .write(|w| unsafe { w.utez().bits(2).utea().bits(1) });
-            pwm.ch(0)
-                .gen_tstmp_a()
-                .write(|w| unsafe { w.a().bits(cmp) });
-        }
-        pwm.timer(0)
-            .cfg1()
-            .write(|w| unsafe { w.start().bits(2).mod_().bits(1) });
-
-        let gpio_regs = peripherals::GPIO::regs();
-        gpio_regs
-            .func_out_sel_cfg(gpio as usize)
-            .modify(|_, w| unsafe { w.out_sel().bits(SIG_PWM1_CH0_A) });
     }
 
     STORE.with(|s| {

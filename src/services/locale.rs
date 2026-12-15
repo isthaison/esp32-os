@@ -32,7 +32,17 @@ pub fn trigger_alarm_now() {
     ALARM_RINGING.store(true, Ordering::Relaxed);
     ALARM_RING_STARTED_SEC.store(sec, Ordering::Relaxed);
     ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
-    super::notify::push("Alarm", "5:00 AM - Chao buoi sang! Thuc day thoi!");
+    let cfg = config::current();
+    let mut msg = alloc::string::String::new();
+    let _ = write!(msg, "{:02}:{:02} - ", cfg.alarm_hour % 24, cfg.alarm_min % 60);
+    let mut custom = [0u8; 40];
+    let custom_txt = crate::kernel::storage::read("alarm.txt", &mut custom)
+        .ok()
+        .and_then(|n| core::str::from_utf8(&custom[..n]).ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    msg.push_str(custom_txt.unwrap_or("Chao buoi sang! Thuc day thoi!"));
+    super::notify::push("Alarm", &msg);
     #[cfg(feature = "has-display")]
     {
         crate::gui::note_activity();

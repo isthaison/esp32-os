@@ -364,10 +364,9 @@ impl OsService for NetService {
                 return Some("Invalid URL");
             };
             #[cfg(feature = "drv-net-c6")]
-            let ok = {
-                if is_https {
-                    return Some("Use http:// on ESP32-P4");
-                }
+            let ok = if is_https {
+                crate::drivers::net_c6::request_https_get(host, port, path)
+            } else {
                 crate::drivers::net_c6::request_http_get(host, port, path)
             };
             #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]

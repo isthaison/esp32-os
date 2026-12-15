@@ -212,7 +212,7 @@ impl RepoConfig {
         Self {
             host,
             host_len: h.len(),
-            port: 80,
+            port: 443,
             base,
             base_len: b.len(),
         }
@@ -836,11 +836,19 @@ pub fn spawn_update() -> Result<(), &'static str> {
         let ok = {
             #[cfg(feature = "drv-net-c6")]
             {
-                crate::drivers::net_c6::request_http_get(&host, port, &path)
+                if port == 443 {
+                    crate::drivers::net_c6::request_https_get(&host, port, &path)
+                } else {
+                    crate::drivers::net_c6::request_http_get(&host, port, &path)
+                }
             }
             #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
             {
-                crate::drivers::net_s3::request_http_get(&host, port, &path)
+                if port == 443 {
+                    crate::drivers::net_s3::request_https_get(&host, port, &path)
+                } else {
+                    crate::drivers::net_s3::request_http_get(&host, port, &path)
+                }
             }
         };
         if !ok {
@@ -878,10 +886,15 @@ pub fn spawn_update() -> Result<(), &'static str> {
                     return;
                 }
                 if err {
-                    PKG.with(|st| st.sync_msg = "Repo sync failed");
+                    #[cfg(feature = "drv-net-c6")]
+                    let msg = crate::drivers::net_c6::http_error();
+                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+                    let msg = crate::drivers::net_s3::http_error();
+                    let label = if msg.is_empty() { "Repo sync failed" } else { msg };
+                    PKG.with(|st| st.sync_msg = label);
                     #[cfg(feature = "has-display")]
                     crate::gui::mark_dirty();
-                    crate::kprintln!("pkg: update failed");
+                    crate::kprintln!("pkg: update failed: {}", label);
                     return;
                 }
             }
@@ -941,11 +954,19 @@ fn spawn_fetch_colored(
         let ok = {
             #[cfg(feature = "drv-net-c6")]
             {
-                crate::drivers::net_c6::request_http_get(host, port, path)
+                if port == 443 {
+                    crate::drivers::net_c6::request_https_get(host, port, path)
+                } else {
+                    crate::drivers::net_c6::request_http_get(host, port, path)
+                }
             }
             #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
             {
-                crate::drivers::net_s3::request_http_get(host, port, path)
+                if port == 443 {
+                    crate::drivers::net_s3::request_https_get(host, port, path)
+                } else {
+                    crate::drivers::net_s3::request_http_get(host, port, path)
+                }
             }
         };
         if !ok {

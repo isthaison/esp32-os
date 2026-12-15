@@ -59,6 +59,9 @@ drv-audio-es8311 = []
 drv-audio-es7210 = []
 drv-net-c6 = [
     "dep:smoltcp",
+    "dep:embedded-tls",
+    "dep:embedded-io",
+    "dep:rand_core",
 ]
 drv-wifi-s3 = [
     "dep:esp-radio",

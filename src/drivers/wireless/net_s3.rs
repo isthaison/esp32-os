@@ -5,11 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use embedded_io::{Read as IoRead, Write as IoWrite};
-use embedded_tls::blocking::{TlsConnection, TlsContext};
-use embedded_tls::{Aes128GcmSha256, TlsConfig, UnsecureProvider};
 use esp_radio::wifi::{Interface as WifiInterface, WifiRxToken, WifiTxToken};
-use rand_core::{CryptoRng, RngCore};
 use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
@@ -88,6 +84,7 @@ struct HttpRequest {
     path: String,
     use_tls: bool,
     post_body: Option<(String, Vec<u8>)>,
+    redirects: u8,
 }
 
 struct NetState {
@@ -198,6 +195,7 @@ fn queue_request(
             path: String::from(path),
             use_tls,
             post_body,
+            redirects: 0,
         });
         true
     })
@@ -315,19 +313,30 @@ async fn net_task(mut phy: WifiPhy) {
             ClientPhase::Idle => {
                 let next_req = NET.with(|n| n.pending.take());
                 if let Some(req) = next_req {
-                    let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
-                    match dns_sock.start_query(iface.context(), &req.host, DnsQueryType::A) {
-                        Ok(query) => ClientPhase::Resolving {
+                    if let Ok(ipv4) = req.host.parse::<Ipv4Address>() {
+                        connect_or_tls(
                             req,
-                            query,
-                            deadline_ms: time::millis() + 6000,
-                        },
-                        Err(_) => {
-                            NET.with(|n| {
-                                n.http_status = HttpStatus::Error;
-                                n.http_err = "DNS query failed";
-                            });
-                            ClientPhase::Idle
+                            IpAddress::Ipv4(ipv4),
+                            &mut phy,
+                            &mut iface,
+                            &mut sockets,
+                            tcp_handle,
+                        )
+                    } else {
+                        let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
+                        match dns_sock.start_query(iface.context(), &req.host, DnsQueryType::A) {
+                            Ok(query) => ClientPhase::Resolving {
+                                req,
+                                query,
+                                deadline_ms: time::millis() + 6000,
+                            },
+                            Err(_) => {
+                                NET.with(|n| {
+                                    n.http_status = HttpStatus::Error;
+                                    n.http_err = "DNS query failed";
+                                });
+                                ClientPhase::Idle
+                            }
                         }
                     }
                 } else {
@@ -343,54 +352,7 @@ async fn net_task(mut phy: WifiPhy) {
                 match dns_sock.get_query_result(query) {
                     Ok(addrs) => {
                         if let Some(&ip) = addrs.first() {
-                            let tcp_sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-                            tcp_sock.abort();
-                            let local_port = 49152 + (time::millis() % 10000) as u16;
-                            if tcp_sock
-                                .connect(iface.context(), (ip, req.port), local_port)
-                                .is_ok()
-                            {
-                                if req.use_tls {
-                                    match run_https_request(
-                                        &mut phy,
-                                        &mut iface,
-                                        &mut sockets,
-                                        tcp_handle,
-                                        &req,
-                                    ) {
-                                        Ok(body) => {
-                                            NET.with(|n| {
-                                                n.http_body = body;
-                                                n.http_status = HttpStatus::Done;
-                                            });
-                                        }
-                                        Err(err) => {
-                                            NET.with(|n| {
-                                                n.http_status = HttpStatus::Error;
-                                                n.http_err = err;
-                                            });
-                                        }
-                                    }
-                                    sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
-                                    #[cfg(feature = "has-display")]
-                                    crate::gui::mark_dirty();
-                                    ClientPhase::Idle
-                                } else {
-                                    ClientPhase::Connecting {
-                                        req,
-                                        ip,
-                                        sent: false,
-                                        rx_buf: Vec::new(),
-                                        deadline_ms: time::millis() + 8000,
-                                    }
-                                }
-                            } else {
-                                NET.with(|n| {
-                                    n.http_status = HttpStatus::Error;
-                                    n.http_err = "TCP connect failed";
-                                });
-                                ClientPhase::Idle
-                            }
+                            connect_or_tls(req, ip, &mut phy, &mut iface, &mut sockets, tcp_handle)
                         } else {
                             NET.with(|n| {
                                 n.http_status = HttpStatus::Error;
@@ -445,7 +407,7 @@ async fn net_task(mut phy: WifiPhy) {
 
                 if tcp_sock.can_recv() {
                     let _ = tcp_sock.recv(|data| {
-                        let cap = (96 * 1024usize).saturating_sub(rx_buf.len());
+                        let cap = super::http::MAX_HTTP_RX.saturating_sub(rx_buf.len());
                         let take = data.len().min(cap);
                         rx_buf.extend_from_slice(&data[..take]);
                         (data.len(), ())
@@ -455,13 +417,7 @@ async fn net_task(mut phy: WifiPhy) {
                 let finished = sent && !tcp_sock.may_recv() && !tcp_sock.can_recv();
                 if finished || (!rx_buf.is_empty() && !tcp_sock.is_active()) {
                     tcp_sock.close();
-                    let body = strip_http_headers(&rx_buf);
-                    NET.with(|n| {
-                        n.http_body = body;
-                        n.http_status = HttpStatus::Done;
-                    });
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
+                    handle_parsed_response(&req, &rx_buf);
                     ClientPhase::Idle
                 } else if time::millis() > deadline_ms {
                     tcp_sock.abort();
@@ -489,327 +445,99 @@ async fn net_task(mut phy: WifiPhy) {
     }
 }
 
-fn strip_http_headers(raw: &[u8]) -> Vec<u8> {
-    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-        sync_clock_from_http_headers(&raw[..pos]);
-        raw[pos + 4..].to_vec()
-    } else {
-        raw.to_vec()
-    }
-}
-
-/// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync full UTC date & time.
-fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
-    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
-        return;
-    };
-    for line in hdr.lines() {
-        let trimmed = line.trim();
-        let rest = if let Some(r) = trimmed.strip_prefix("Date:") {
-            r
-        } else if let Some(r) = trimmed.strip_prefix("date:") {
-            r
-        } else {
-            continue;
-        };
-        // Format: "Thu, 10 Dec 2026 07:17:43 GMT"
-        let mut day: Option<u8> = None;
-        let mut month: Option<u8> = None;
-        let mut year: Option<u16> = None;
-        let mut hms: Option<(u8, u8, u8)> = None;
-
-        for tok in rest.split_whitespace() {
-            let b = tok.as_bytes();
-            if b.len() == 8 && b[2] == b':' && b[5] == b':' {
-                let d = |i: usize| b[i].wrapping_sub(b'0');
-                if d(0) <= 9 && d(1) <= 9 && d(3) <= 9 && d(4) <= 9 && d(6) <= 9 && d(7) <= 9 {
-                    let hh = d(0) * 10 + d(1);
-                    let mm = d(3) * 10 + d(4);
-                    let ss = d(6) * 10 + d(7);
-                    if hh < 24 && mm < 60 && ss < 60 {
-                        hms = Some((hh, mm, ss));
-                    }
-                }
-            } else if b.len() == 4 && b.iter().all(|c| c.is_ascii_digit()) {
-                if let Ok(y) = tok.parse::<u16>() {
-                    if (2020..=2099).contains(&y) {
-                        year = Some(y);
-                    }
-                }
-            } else if (1..=2).contains(&b.len()) && b.iter().all(|c| c.is_ascii_digit()) {
-                if let Ok(dd) = tok.parse::<u8>() {
-                    if (1..=31).contains(&dd) && day.is_none() {
-                        day = Some(dd);
-                    }
-                }
-            } else if month.is_none() {
-                month = match tok {
-                    "Jan" => Some(1),
-                    "Feb" => Some(2),
-                    "Mar" => Some(3),
-                    "Apr" => Some(4),
-                    "May" => Some(5),
-                    "Jun" => Some(6),
-                    "Jul" => Some(7),
-                    "Aug" => Some(8),
-                    "Sep" => Some(9),
-                    "Oct" => Some(10),
-                    "Nov" => Some(11),
-                    "Dec" => Some(12),
-                    _ => None,
-                };
-            }
+fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
+    match super::http::parse_response(raw, &req.host, req.port, req.use_tls) {
+        super::http::ParsedHttp::Ok(body) => {
+            NET.with(|n| {
+                n.http_body = body;
+                n.http_status = HttpStatus::Done;
+            });
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
         }
-
-        if let Some((hh, mm, ss)) = hms {
-            let first_sync = !crate::kernel::time::is_wall_synced();
-            if let (Some(y), Some(mo), Some(da)) = (year, month, day) {
-                crate::kernel::time::set_utc_datetime(y, mo, da, hh, mm, ss);
+        super::http::ParsedHttp::Redirect(target) => {
+            if req.redirects >= super::http::MAX_REDIRECTS {
+                NET.with(|n| {
+                    n.http_status = HttpStatus::Error;
+                    n.http_err = "Too many redirects";
+                });
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
             } else {
-                crate::kernel::time::set_utc_hms(hh, mm, ss);
+                NET.with(|n| {
+                    n.pending = Some(HttpRequest {
+                        host: target.host,
+                        port: target.port,
+                        path: target.path,
+                        use_tls: target.use_tls,
+                        post_body: None,
+                        redirects: req.redirects + 1,
+                    });
+                });
             }
-            crate::drivers::rtc_pcf85063::sync_from_wall();
-            if first_sync {
-                let tz = crate::kernel::time::tz_offset_hours();
-                if let Some(dt) = crate::kernel::time::wall_datetime() {
-                    crate::kprintln!(
-                        "time: synced {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC -> {}, {:02}/{:02}/{:04} {:02}:{:02}:{:02} (UTC{:+})",
-                        year.unwrap_or(dt.year),
-                        month.unwrap_or(dt.month),
-                        day.unwrap_or(dt.day),
-                        hh,
-                        mm,
-                        ss,
-                        dt.weekday_str(),
-                        dt.day,
-                        dt.month,
-                        dt.year,
-                        dt.hour,
-                        dt.minute,
-                        dt.second,
-                        tz
-                    );
-                }
-            }
-            return;
+        }
+        super::http::ParsedHttp::Err(err) => {
+            NET.with(|n| {
+                n.http_status = HttpStatus::Error;
+                n.http_err = err;
+            });
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
         }
     }
 }
 
-struct EspHwRng;
-
-impl RngCore for EspHwRng {
-    fn next_u32(&mut self) -> u32 {
-        esp_hal::rng::Rng::new().random()
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let hi = self.next_u32() as u64;
-        let lo = self.next_u32() as u64;
-        (hi << 32) | lo
-    }
-
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        let rng = esp_hal::rng::Rng::new();
-        for chunk in dest.chunks_mut(4) {
-            let v = rng.random().to_le_bytes();
-            chunk.copy_from_slice(&v[..chunk.len()]);
-        }
-    }
-
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
-        self.fill_bytes(dest);
-        Ok(())
-    }
-}
-
-impl CryptoRng for EspHwRng {}
-
-#[derive(Debug, Clone, Copy)]
-struct SmolIoErr(embedded_io::ErrorKind);
-
-impl core::fmt::Display for SmolIoErr {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{:?}", self.0)
-    }
-}
-
-impl core::error::Error for SmolIoErr {}
-
-impl embedded_io::Error for SmolIoErr {
-    fn kind(&self) -> embedded_io::ErrorKind {
-        self.0
-    }
-}
-
-struct SmoltcpTlsStream<'a, 'b> {
-    phy: &'a mut WifiPhy,
-    iface: &'a mut Interface,
-    sockets: &'a mut SocketSet<'b>,
-    handle: SocketHandle,
-    deadline_ms: u64,
-}
-
-impl<'a, 'b> SmoltcpTlsStream<'a, 'b> {
-    fn poll_net(&mut self) {
-        let ts = Instant::from_millis(time::millis() as i64);
-        self.iface.poll(ts, self.phy, self.sockets);
-    }
-}
-
-impl<'a, 'b> embedded_io::ErrorType for SmoltcpTlsStream<'a, 'b> {
-    type Error = SmolIoErr;
-}
-
-impl<'a, 'b> IoRead for SmoltcpTlsStream<'a, 'b> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
-        let delay = esp_hal::delay::Delay::new();
-        loop {
-            self.poll_net();
-            let sock = self.sockets.get_mut::<tcp::Socket>(self.handle);
-            if sock.can_recv() {
-                match sock.recv_slice(buf) {
-                    Ok(n) if n > 0 => return Ok(n),
-                    Ok(_) => {}
-                    Err(_) => return Err(SmolIoErr(embedded_io::ErrorKind::Other)),
-                }
-            } else if !sock.may_recv() || !sock.is_active() {
-                return Ok(0);
-            }
-            if time::millis() > self.deadline_ms {
-                return Err(SmolIoErr(embedded_io::ErrorKind::TimedOut));
-            }
-            delay.delay_millis(2);
-        }
-    }
-}
-
-impl<'a, 'b> IoWrite for SmoltcpTlsStream<'a, 'b> {
-    fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
-        let delay = esp_hal::delay::Delay::new();
-        loop {
-            self.poll_net();
-            let sock = self.sockets.get_mut::<tcp::Socket>(self.handle);
-            if sock.can_send() {
-                match sock.send_slice(buf) {
-                    Ok(n) if n > 0 => {
-                        self.poll_net();
-                        return Ok(n);
-                    }
-                    Ok(_) => {}
-                    Err(_) => return Err(SmolIoErr(embedded_io::ErrorKind::Other)),
-                }
-            } else if !sock.may_send() || !sock.is_active() {
-                return Err(SmolIoErr(embedded_io::ErrorKind::BrokenPipe));
-            }
-            if time::millis() > self.deadline_ms {
-                return Err(SmolIoErr(embedded_io::ErrorKind::TimedOut));
-            }
-            delay.delay_millis(2);
-        }
-    }
-
-    fn flush(&mut self) -> Result<(), Self::Error> {
-        self.poll_net();
-        Ok(())
-    }
-}
-
-fn run_https_request<'b>(
+fn connect_or_tls<'b>(
+    req: HttpRequest,
+    ip: IpAddress,
     phy: &mut WifiPhy,
     iface: &mut Interface,
     sockets: &mut SocketSet<'b>,
     tcp_handle: SocketHandle,
-    req: &HttpRequest,
-) -> Result<Vec<u8>, &'static str> {
-    let deadline_ms = time::millis() + 12_000;
-    let delay = esp_hal::delay::Delay::new();
-
-    // Wait for TCP handshake to complete.
-    loop {
-        let ts = Instant::from_millis(time::millis() as i64);
-        iface.poll(ts, phy, sockets);
-        let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-        if sock.may_send() {
-            break;
-        }
-        if !sock.is_active() {
-            return Err("TLS TCP closed");
-        }
-        if time::millis() > deadline_ms {
-            return Err("TLS TCP timeout");
-        }
-        delay.delay_millis(2);
+) -> ClientPhase {
+    let tcp_sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
+    tcp_sock.abort();
+    let local_port = 49152 + (time::millis() % 10000) as u16;
+    if tcp_sock
+        .connect(iface.context(), (ip, req.port), local_port)
+        .is_err()
+    {
+        NET.with(|n| {
+            n.http_status = HttpStatus::Error;
+            n.http_err = "TCP connect failed";
+        });
+        return ClientPhase::Idle;
     }
-
-    // Allocate 16 KiB TLS record buffers in PSRAM (> 4 KiB routes to PSRAM heap).
-    let mut read_buf = vec![0u8; 16_384];
-    let mut write_buf = vec![0u8; 16_384];
-
-    let stream = SmoltcpTlsStream {
-        phy,
-        iface,
-        sockets,
-        handle: tcp_handle,
-        deadline_ms,
-    };
-
-    let config = TlsConfig::new()
-        .with_server_name(&req.host)
-        .enable_rsa_signatures();
-    let mut tls = TlsConnection::new(stream, &mut read_buf, &mut write_buf);
-    tls.open(TlsContext::new(
-        &config,
-        UnsecureProvider::new::<Aes128GcmSha256>(EspHwRng),
-    ))
-    .map_err(|_| "TLS handshake failed")?;
-
-    let mut hdr = String::new();
-    if let Some((ct, body)) = &req.post_body {
-        let _ = write!(
-            hdr,
-            "POST {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            req.path,
-            req.host,
-            ct,
-            body.len()
+    if req.use_tls {
+        let res = super::http::run_https_request(
+            phy,
+            iface,
+            sockets,
+            tcp_handle,
+            &req.host,
+            &req.path,
+            req.post_body.as_ref(),
         );
-        tls.write_all(hdr.as_bytes())
-            .map_err(|_| "TLS write hdr failed")?;
-        tls.write_all(body).map_err(|_| "TLS write body failed")?;
+        sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
+        match res {
+            Ok(raw) => handle_parsed_response(&req, &raw),
+            Err(err) => {
+                NET.with(|n| {
+                    n.http_status = HttpStatus::Error;
+                    n.http_err = err;
+                });
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+            }
+        }
+        ClientPhase::Idle
     } else {
-        let _ = write!(
-            hdr,
-            "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-            req.path, req.host
-        );
-        tls.write_all(hdr.as_bytes())
-            .map_err(|_| "TLS write failed")?;
-    }
-    let _ = tls.flush();
-
-    let mut rx_buf = Vec::new();
-    let mut chunk = [0u8; 1024];
-    loop {
-        match tls.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                let cap = (32 * 1024usize).saturating_sub(rx_buf.len());
-                let take = n.min(cap);
-                rx_buf.extend_from_slice(&chunk[..take]);
-                if rx_buf.len() >= 32 * 1024 {
-                    break;
-                }
-            }
-            Err(_) => {
-                if !rx_buf.is_empty() {
-                    break;
-                }
-                return Err("TLS read failed");
-            }
+        ClientPhase::Connecting {
+            req,
+            ip,
+            sent: false,
+            rx_buf: Vec::new(),
+            deadline_ms: time::millis() + 8000,
         }
     }
-
-    let _ = tls.close();
-    Ok(strip_http_headers(&rx_buf))
 }

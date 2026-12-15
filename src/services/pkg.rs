@@ -93,15 +93,16 @@ impl OsService for PkgService {
             if host.is_empty() {
                 return Some("Enter repo host IP first");
             }
+            let is_official = host.eq_ignore_ascii_case("isthaison.github.io");
             let port = if port_s.is_empty() {
-                8088
+                if is_official { 443 } else { 8088 }
             } else {
                 match port_s.parse::<u16>() {
                     Ok(p) if p > 0 => p,
                     _ => return Some("Invalid port (1..65535)"),
                 }
             };
-            let base = if host.eq_ignore_ascii_case("isthaison.github.io") {
+            let base = if is_official {
                 "/esp32-os/store/"
             } else {
                 "/"

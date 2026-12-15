@@ -1,0 +1,548 @@
+//! Shared bare-metal HTTP/1.0 + HTTPS (TLS 1.3) client helpers for ESP32-P4 (`net_c6`)
+//! and ESP32-S3 (`net_s3`):
+//! - Status line validation (`2xx` OK, `3xx` redirects, `4xx`/`5xx` descriptive errors)
+//! - `Location:` redirect parsing (supports relative paths, `http://`, and `https://` upgrades)
+//! - `Transfer-Encoding: chunked` decoding
+//! - RFC 7231 `Date:` header wall-clock / PCF85063 RTC sync
+//! - Generic `embedded-tls` TLS 1.3 blocking request over any `smoltcp::phy::Device`
+
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt::Write;
+
+use embedded_io::{Read as IoRead, Write as IoWrite};
+use embedded_tls::blocking::{TlsConnection, TlsContext};
+use embedded_tls::{Aes128GcmSha256, TlsConfig, UnsecureProvider};
+use rand_core::{CryptoRng, RngCore};
+use smoltcp::iface::{Interface, SocketHandle, SocketSet};
+use smoltcp::phy::Device;
+use smoltcp::socket::tcp;
+use smoltcp::time::Instant;
+
+use crate::kernel::time;
+
+/// Maximum automatic HTTP redirect hops before aborting with `"Too many redirects"`.
+pub const MAX_REDIRECTS: u8 = 3;
+
+/// Maximum response body size buffered in PSRAM heap (64 KiB).
+pub const MAX_HTTP_RX: usize = 64 * 1024;
+
+#[derive(Clone)]
+pub struct RedirectTarget {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
+    pub use_tls: bool,
+}
+
+pub enum ParsedHttp {
+    Ok(Vec<u8>),
+    Redirect(RedirectTarget),
+    Err(&'static str),
+}
+
+/// Parse a raw HTTP/1.x response, sync the wall-clock RTC from any `Date:` header,
+/// validate the status code, detect `3xx` redirects, and decode chunked bodies.
+pub fn parse_response(
+    raw: &[u8],
+    cur_host: &str,
+    cur_port: u16,
+    cur_tls: bool,
+) -> ParsedHttp {
+    if raw.is_empty() {
+        return ParsedHttp::Err("Empty HTTP response");
+    }
+    let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        // Fallback for headerless HTTP/0.9 responses.
+        return ParsedHttp::Ok(raw.to_vec());
+    };
+    let hdr_bytes = &raw[..pos];
+    let body_raw = &raw[pos + 4..];
+
+    sync_clock_from_http_headers(hdr_bytes);
+
+    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
+        return ParsedHttp::Ok(body_raw.to_vec());
+    };
+
+    let mut lines = hdr.lines();
+    let status_line = lines.next().unwrap_or("").trim();
+    let status_code = parse_status_code(status_line);
+
+    let mut location: Option<&str> = None;
+    let mut is_chunked = false;
+
+    for line in lines {
+        if let Some((name, val)) = line.split_once(':') {
+            let name = name.trim();
+            let val = val.trim();
+            if name.eq_ignore_ascii_case("location") {
+                location = Some(val);
+            } else if name.eq_ignore_ascii_case("transfer-encoding")
+                && contains_ascii_ci(val, "chunked")
+            {
+                is_chunked = true;
+            }
+        }
+    }
+
+    match status_code {
+        Some(301 | 302 | 303 | 307 | 308) => {
+            if let Some(loc) = location {
+                if let Some(target) = parse_location(loc, cur_host, cur_port, cur_tls) {
+                    return ParsedHttp::Redirect(target);
+                }
+            }
+            ParsedHttp::Err("Invalid HTTP redirect")
+        }
+        Some(400) => ParsedHttp::Err("HTTP 400 Bad Request"),
+        Some(401) => ParsedHttp::Err("HTTP 401 Unauthorized"),
+        Some(403) => ParsedHttp::Err("HTTP 403 Forbidden"),
+        Some(404) => ParsedHttp::Err("HTTP 404 Not Found"),
+        Some(400..=499) => ParsedHttp::Err("HTTP 4xx Client Error"),
+        Some(500) => ParsedHttp::Err("HTTP 500 Server Error"),
+        Some(502) => ParsedHttp::Err("HTTP 502 Bad Gateway"),
+        Some(503) => ParsedHttp::Err("HTTP 503 Unavailable"),
+        Some(500..=599) => ParsedHttp::Err("HTTP 5xx Server Error"),
+        _ => {
+            let body = if is_chunked {
+                decode_chunked(body_raw)
+            } else {
+                body_raw.to_vec()
+            };
+            ParsedHttp::Ok(body)
+        }
+    }
+}
+
+fn parse_status_code(status_line: &str) -> Option<u16> {
+    // Expected: "HTTP/1.1 200 OK" or "HTTP/1.0 301 Moved Permanently"
+    let mut parts = status_line.split_whitespace();
+    let proto = parts.next()?;
+    if !proto.starts_with("HTTP/") {
+        return None;
+    }
+    parts.next()?.parse::<u16>().ok()
+}
+
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.is_empty() || nb.len() > hb.len() {
+        return false;
+    }
+    hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb))
+}
+
+fn parse_location(
+    loc: &str,
+    cur_host: &str,
+    cur_port: u16,
+    cur_tls: bool,
+) -> Option<RedirectTarget> {
+    let loc = loc.trim();
+    if loc.is_empty() {
+        return None;
+    }
+    if let Some(rest) = loc.strip_prefix("https://") {
+        parse_abs_url(rest, true)
+    } else if let Some(rest) = loc.strip_prefix("http://") {
+        parse_abs_url(rest, false)
+    } else if let Some(rest) = loc.strip_prefix("//") {
+        parse_abs_url(rest, cur_tls)
+    } else if loc.starts_with('/') {
+        Some(RedirectTarget {
+            host: String::from(cur_host),
+            port: cur_port,
+            path: String::from(loc),
+            use_tls: cur_tls,
+        })
+    } else {
+        let mut path = String::from("/");
+        path.push_str(loc);
+        Some(RedirectTarget {
+            host: String::from(cur_host),
+            port: cur_port,
+            path,
+            use_tls: cur_tls,
+        })
+    }
+}
+
+fn parse_abs_url(rest: &str, use_tls: bool) -> Option<RedirectTarget> {
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().ok()?),
+        None => (authority, if use_tls { 443 } else { 80 }),
+    };
+    if host.is_empty() || port == 0 {
+        return None;
+    }
+    Some(RedirectTarget {
+        host: String::from(host),
+        port,
+        path: String::from(path),
+        use_tls,
+    })
+}
+
+/// Decode HTTP/1.1 `Transfer-Encoding: chunked` body.
+pub fn decode_chunked(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < data.len() {
+        // Find end of chunk-size line ("\r\n").
+        let Some(rel_end) = data[i..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let line = &data[i..i + rel_end];
+        let size_part = match line.iter().position(|&b| b == b';') {
+            Some(semi) => &line[..semi],
+            None => line,
+        };
+        let Ok(size_str) = core::str::from_utf8(size_part) else {
+            break;
+        };
+        let Ok(chunk_len) = usize::from_str_radix(size_str.trim(), 16) else {
+            break;
+        };
+        i += rel_end + 2;
+        if chunk_len == 0 {
+            break;
+        }
+        let avail = data.len().saturating_sub(i);
+        let take = chunk_len.min(avail);
+        out.extend_from_slice(&data[i..i + take]);
+        i += take;
+        // Skip trailing CRLF after chunk data.
+        if i + 2 <= data.len() && &data[i..i + 2] == b"\r\n" {
+            i += 2;
+        } else if i < data.len() && data[i] == b'\n' {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync full UTC date & time.
+pub fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
+    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
+        return;
+    };
+    for line in hdr.lines() {
+        let trimmed = line.trim();
+        let rest = if let Some(r) = trimmed.strip_prefix("Date:") {
+            r
+        } else if let Some(r) = trimmed.strip_prefix("date:") {
+            r
+        } else {
+            continue;
+        };
+        let mut day: Option<u8> = None;
+        let mut month: Option<u8> = None;
+        let mut year: Option<u16> = None;
+        let mut hms: Option<(u8, u8, u8)> = None;
+
+        for tok in rest.split_whitespace() {
+            let b = tok.as_bytes();
+            if b.len() == 8 && b[2] == b':' && b[5] == b':' {
+                let d = |i: usize| b[i].wrapping_sub(b'0');
+                if d(0) <= 9 && d(1) <= 9 && d(3) <= 9 && d(4) <= 9 && d(6) <= 9 && d(7) <= 9 {
+                    let hh = d(0) * 10 + d(1);
+                    let mm = d(3) * 10 + d(4);
+                    let ss = d(6) * 10 + d(7);
+                    if hh < 24 && mm < 60 && ss < 60 {
+                        hms = Some((hh, mm, ss));
+                    }
+                }
+            } else if b.len() == 4 && b.iter().all(|c| c.is_ascii_digit()) {
+                if let Ok(y) = tok.parse::<u16>() {
+                    if (2020..=2099).contains(&y) {
+                        year = Some(y);
+                    }
+                }
+            } else if (1..=2).contains(&b.len()) && b.iter().all(|c| c.is_ascii_digit()) {
+                if let Ok(dd) = tok.parse::<u8>() {
+                    if (1..=31).contains(&dd) && day.is_none() {
+                        day = Some(dd);
+                    }
+                }
+            } else if month.is_none() {
+                month = match tok {
+                    "Jan" => Some(1),
+                    "Feb" => Some(2),
+                    "Mar" => Some(3),
+                    "Apr" => Some(4),
+                    "May" => Some(5),
+                    "Jun" => Some(6),
+                    "Jul" => Some(7),
+                    "Aug" => Some(8),
+                    "Sep" => Some(9),
+                    "Oct" => Some(10),
+                    "Nov" => Some(11),
+                    "Dec" => Some(12),
+                    _ => None,
+                };
+            }
+        }
+
+        if let Some((hh, mm, ss)) = hms {
+            let first_sync = !time::is_wall_synced();
+            if let (Some(y), Some(mo), Some(da)) = (year, month, day) {
+                time::set_utc_datetime(y, mo, da, hh, mm, ss);
+            } else {
+                time::set_utc_hms(hh, mm, ss);
+            }
+            crate::drivers::rtc_pcf85063::sync_from_wall();
+            if first_sync {
+                let tz = time::tz_offset_hours();
+                if let Some(dt) = time::wall_datetime() {
+                    crate::kprintln!(
+                        "time: synced {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC -> {}, {:02}/{:02}/{:04} {:02}:{:02}:{:02} (UTC{:+})",
+                        year.unwrap_or(dt.year),
+                        month.unwrap_or(dt.month),
+                        day.unwrap_or(dt.day),
+                        hh,
+                        mm,
+                        ss,
+                        dt.weekday_str(),
+                        dt.day,
+                        dt.month,
+                        dt.year,
+                        dt.hour,
+                        dt.minute,
+                        dt.second,
+                        tz
+                    );
+                }
+            }
+            return;
+        }
+    }
+}
+
+struct EspHwRng;
+
+impl RngCore for EspHwRng {
+    fn next_u32(&mut self) -> u32 {
+        esp_hal::rng::Rng::new().random()
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let hi = self.next_u32() as u64;
+        let lo = self.next_u32() as u64;
+        (hi << 32) | lo
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        let rng = esp_hal::rng::Rng::new();
+        for chunk in dest.chunks_mut(4) {
+            let v = rng.random().to_le_bytes();
+            chunk.copy_from_slice(&v[..chunk.len()]);
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl CryptoRng for EspHwRng {}
+
+#[derive(Debug, Clone, Copy)]
+struct SmolIoErr(embedded_io::ErrorKind);
+
+impl core::fmt::Display for SmolIoErr {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{:?}", self.0)
+    }
+}
+
+impl core::error::Error for SmolIoErr {}
+
+impl embedded_io::Error for SmolIoErr {
+    fn kind(&self) -> embedded_io::ErrorKind {
+        self.0
+    }
+}
+
+struct SmoltcpTlsStream<'a, 'b, D: Device> {
+    phy: &'a mut D,
+    iface: &'a mut Interface,
+    sockets: &'a mut SocketSet<'b>,
+    handle: SocketHandle,
+    deadline_ms: u64,
+}
+
+impl<'a, 'b, D: Device> SmoltcpTlsStream<'a, 'b, D> {
+    fn poll_net(&mut self) {
+        let ts = Instant::from_millis(time::millis() as i64);
+        self.iface.poll(ts, self.phy, self.sockets);
+    }
+}
+
+impl<'a, 'b, D: Device> embedded_io::ErrorType for SmoltcpTlsStream<'a, 'b, D> {
+    type Error = SmolIoErr;
+}
+
+impl<'a, 'b, D: Device> IoRead for SmoltcpTlsStream<'a, 'b, D> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+        let delay = esp_hal::delay::Delay::new();
+        loop {
+            self.poll_net();
+            let sock = self.sockets.get_mut::<tcp::Socket>(self.handle);
+            if sock.can_recv() {
+                match sock.recv_slice(buf) {
+                    Ok(n) if n > 0 => return Ok(n),
+                    Ok(_) => {}
+                    Err(_) => return Err(SmolIoErr(embedded_io::ErrorKind::Other)),
+                }
+            } else if !sock.may_recv() || !sock.is_active() {
+                return Ok(0);
+            }
+            if time::millis() > self.deadline_ms {
+                return Err(SmolIoErr(embedded_io::ErrorKind::TimedOut));
+            }
+            delay.delay_millis(2);
+        }
+    }
+}
+
+impl<'a, 'b, D: Device> IoWrite for SmoltcpTlsStream<'a, 'b, D> {
+    fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
+        let delay = esp_hal::delay::Delay::new();
+        loop {
+            self.poll_net();
+            let sock = self.sockets.get_mut::<tcp::Socket>(self.handle);
+            if sock.can_send() {
+                match sock.send_slice(buf) {
+                    Ok(n) if n > 0 => {
+                        self.poll_net();
+                        return Ok(n);
+                    }
+                    Ok(_) => {}
+                    Err(_) => return Err(SmolIoErr(embedded_io::ErrorKind::Other)),
+                }
+            } else if !sock.may_send() || !sock.is_active() {
+                return Err(SmolIoErr(embedded_io::ErrorKind::BrokenPipe));
+            }
+            if time::millis() > self.deadline_ms {
+                return Err(SmolIoErr(embedded_io::ErrorKind::TimedOut));
+            }
+            delay.delay_millis(2);
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.poll_net();
+        Ok(())
+    }
+}
+
+/// Perform a blocking HTTPS (TLS 1.3) GET or POST request over an already-initiated
+/// `smoltcp` TCP socket and return the raw HTTP response bytes (headers + body).
+pub fn run_https_request<'b, D: Device>(
+    phy: &mut D,
+    iface: &mut Interface,
+    sockets: &mut SocketSet<'b>,
+    tcp_handle: SocketHandle,
+    host: &str,
+    path: &str,
+    post_body: Option<&(String, Vec<u8>)>,
+) -> Result<Vec<u8>, &'static str> {
+    let deadline_ms = time::millis() + 14_000;
+    let delay = esp_hal::delay::Delay::new();
+
+    // Wait for TCP handshake to complete.
+    loop {
+        let ts = Instant::from_millis(time::millis() as i64);
+        iface.poll(ts, phy, sockets);
+        let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
+        if sock.may_send() {
+            break;
+        }
+        if !sock.is_active() {
+            return Err("TLS TCP closed");
+        }
+        if time::millis() > deadline_ms {
+            return Err("TLS TCP timeout");
+        }
+        delay.delay_millis(2);
+    }
+
+    // Allocate 16 KiB TLS record buffers in PSRAM (> 4 KiB routes to PSRAM heap).
+    let mut read_buf = vec![0u8; 16_384];
+    let mut write_buf = vec![0u8; 16_384];
+
+    let stream = SmoltcpTlsStream {
+        phy,
+        iface,
+        sockets,
+        handle: tcp_handle,
+        deadline_ms,
+    };
+
+    let config = TlsConfig::new()
+        .with_server_name(host)
+        .enable_rsa_signatures();
+    let mut tls = TlsConnection::new(stream, &mut read_buf, &mut write_buf);
+    tls.open(TlsContext::new(
+        &config,
+        UnsecureProvider::new::<Aes128GcmSha256>(EspHwRng),
+    ))
+    .map_err(|_| "TLS handshake failed")?;
+
+    let mut hdr = String::new();
+    if let Some((ct, body)) = post_body {
+        let _ = write!(
+            hdr,
+            "POST {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            path,
+            host,
+            ct,
+            body.len()
+        );
+        tls.write_all(hdr.as_bytes())
+            .map_err(|_| "TLS write hdr failed")?;
+        tls.write_all(body).map_err(|_| "TLS write body failed")?;
+    } else {
+        let _ = write!(
+            hdr,
+            "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+            path, host
+        );
+        tls.write_all(hdr.as_bytes())
+            .map_err(|_| "TLS write failed")?;
+    }
+    let _ = tls.flush();
+
+    let mut rx_buf = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        match tls.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let cap = MAX_HTTP_RX.saturating_sub(rx_buf.len());
+                let take = n.min(cap);
+                rx_buf.extend_from_slice(&chunk[..take]);
+                if rx_buf.len() >= MAX_HTTP_RX {
+                    break;
+                }
+            }
+            Err(_) => {
+                if !rx_buf.is_empty() {
+                    break;
+                }
+                return Err("TLS read failed");
+            }
+        }
+    }
+
+    let _ = tls.close();
+    Ok(rx_buf)
+}

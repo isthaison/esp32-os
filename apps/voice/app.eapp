@@ -2,25 +2,25 @@ STATE|text="Xin chao ESP32 OS!"
 ICON|volume
 H|Voice Lab|ES8311 TTS · {volume}
 COL|8|1|0
-COL|4|0|84|0|12|card|18
+COL|4|0|84|0|14|card|16
 TEXT|Offline Formant Speech Engine (16 kHz)|1|muted|center
 TEXT|{text}|1|accent|center|1
 END
 BAR|Speaker Volume ({volume})|volume|100
 BAR|Mic: {mic_level}|mic_pct|100
 INP|Type Message to Speak|text|Enter Vietnamese or English text...
-ROW|6|0|40
+ROW|8|0|44
 BTN|Xin Chao|beep:say:Xin chao! Toi la ESP32 OS.|secondary|1
 BTN|Bao Thuc|beep:say:Chao buoi sang! Da 5 gio sang roi, thuc day thoi!|secondary|1
 BTN|Hello|beep:say:Hello! Welcome to ESP32 OS on bare metal Rust.|secondary|1
 BTN|Status|beep:say:System online. All hardware services are ready.|secondary|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Speak Text|beep:say_state:text|primary|1
 BTN|Alarm Voice|beep:alarm_voice|secondary|1
 BTN|Read Alert|notify:speak|secondary|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Vol -10%|beep:vol-|secondary|1
 BTN|Vol +10%|beep:vol+|secondary|1
 BTN|Mute|beep:mute|secondary|1

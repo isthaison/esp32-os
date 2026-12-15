@@ -1,19 +1,19 @@
 ICON|brightness
 H|Appearance|{theme} - {accent}
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Mode / Accent|1|||1
 TEXT|{theme} - {accent}|1|muted|right|0|180
 END
 BAR|Backlight|brightness|100
-ROW|6|0|56
-COL|8|1|0|0|10|#14B8A6|16|display:accent:teal
+ROW|8|0|56
+COL|8|1|0|0|10|#30B0C7|16|display:accent:teal
 TEXT|Teal|1|white|center|1
 END
 COL|8|1|0|0|10|#007AFF|16|display:accent:blue
 TEXT|Blue|1|white|center|1
 END
-COL|8|1|0|0|10|#8A5CF6|16|display:accent:violet
+COL|8|1|0|0|10|#AF52DE|16|display:accent:violet
 TEXT|Violet|1|white|center|1
 END
 COL|8|1|0|0|10|#34C759|16|display:accent:green
@@ -23,7 +23,7 @@ COL|8|1|0|0|10|#FF9500|16|display:accent:amber
 TEXT|Amber|1|white|center|1
 END
 END
-ROW|8|0|40
+ROW|8|0|44
 BTN|Light / Dark|display:theme|primary|1
 BTN|Dimmer -|display:bright-|secondary|1
 BTN|Brighter +|display:bright+|secondary|1

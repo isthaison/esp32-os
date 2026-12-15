@@ -114,7 +114,32 @@ Every app must look crisp on all supported displays without clipping:
 
 ---
 
-## 8. Redesign Checklist (Before Shipping Any UI Change)
+## 8. Canonical React Native `StyleSheet` Recipe
+
+Every app in `apps/*/App.tsx` MUST use these exact geometry tokens so all 30+ apps feel like one cohesive operating system:
+
+```ts
+const styles = StyleSheet.create({
+  // Screen column / scroll container
+  col: { flex: 1, gap: 8 },
+  // Grouped row / list item / banner (Fixed r = 14, touch target >= 44px)
+  row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  // Hero / metric / display / feature tile (Fixed r = 16)
+  hero: { height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
+  // Concentric icon badge inside r = 14 row (r_inner = max(14 - 8, 4) = 7)
+  badge: { width: 28, height: 28, borderRadius: 7 },
+  // Bottom/inline action pill bar (Capsule buttons rendered by Fabric, >= 44px)
+  actions: { flexDirection: "row", gap: 8, height: 44 },
+});
+```
+
+- **Never** use off-spec radii (`12`, `18`, `20`, `6`) on content cards/rows/badges.
+- **Never** use non-iOS Tailwind hexes (`#14B8A6`, `#8A5CF6`) or opaque raw gray (`#333333`) where semantic `"card"` / `"surface_hi"` or Apple system colors (`#007AFF`, `#30B0C7`, `#34C759`, `#FF9500`, `#FF3B30`, `#5856D6`, `#AF52DE`) apply.
+- **Fabric Renderer Enforcement** (`src/gui/runtime/fabric.rs`): `<View backgroundColor="card">`, `<Switch>`, `<List>` empty states & rows, `<RecentList>`, and `<ProgressBar>` tracks all render via `draw_smoked_surface()` (`smoked_card`, `r = 14`) for uniform Liquid Glass elevation across every app.
+
+---
+
+## 9. Redesign Checklist (Before Shipping Any UI Change)
 
 - [ ] Follows **2-layer separation** (Content vs. Liquid Glass controls; zero Glass-on-Glass).
 - [ ] Uses **Capsule / Concentric / Fixed** corner radii with zero 1px retro box borders.

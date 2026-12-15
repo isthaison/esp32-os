@@ -229,15 +229,15 @@ export default function CalculatorApp() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, flexDirection: "column", gap: 8 },
-  display: { height: 78, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 16 },
+  display: { height: 78, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   exprTxt: { color: "muted", textAlign: "right" },
   resultTxt: { fontSize: 24, textAlign: "right", flex: 1 },
   row: { flexDirection: "row", gap: 8, flex: 1 },
-  key: { flex: 1, borderRadius: 18, padding: 8 },
-  keyZero: { flex: 2, borderRadius: 18, padding: 8 },
-  keyUtil: { backgroundColor: "#A5A5A5" },
-  keyNum: { backgroundColor: "#333333" },
+  key: { flex: 1, borderRadius: 16, padding: 8 },
+  keyZero: { flex: 2, borderRadius: 16, padding: 8 },
+  keyUtil: { backgroundColor: "surface_hi" },
+  keyNum: { backgroundColor: "card" },
   keyOp: { backgroundColor: "#FF9500" },
   txtWhite: { color: "white", textAlign: "center", flex: 1, fontSize: 20 },
-  txtDark: { color: "black", textAlign: "center", flex: 1, fontSize: 20 },
+  txtDark: { color: "text", textAlign: "center", flex: 1, fontSize: 20 },
 });

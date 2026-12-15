@@ -3,12 +3,12 @@ STATE|note="Hello ESP32-OS!"
 ICON|note
 H|Notes|Flash Notebook
 COL|8|1|0
-ROW|6|0|36
+ROW|8|0|42
 BTN|Quick|ev1|secondary|1
 BTN|Tasks|ev2|secondary|1
 BTN|Ideas|ev3|secondary|1
 END
-COL|4|0|92|0|12|card|18
+COL|4|0|92|0|14|card|16
 COL|8|0|0
 IF|slot==1
 TEXT|Quick - /home/note.txt|1|orange
@@ -27,7 +27,7 @@ END
 TEXT|{note}|1|||1
 END
 INP|Edit Note|note|Tap to type via keyboard...
-ROW|6|0|40
+ROW|8|0|44
 BTN|Save|ev4|primary|1
 BTN|Speak|beep:say_state:note|secondary|1
 BTN|Reload|ev5|secondary|1

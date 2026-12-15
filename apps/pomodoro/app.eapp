@@ -7,12 +7,12 @@ MEMO|rem=secs%60
 ICON|bell
 H|Focus|Pomodoro
 COL|8|1|0
-ROW|6|0|36
+ROW|8|0|42
 BTN|Focus 25m|ev1|secondary|1
 BTN|Short 5m|ev2|secondary|1
 BTN|Long 15m|ev3|secondary|1
 END
-COL|4|0|84|0|12|card|18
+COL|4|0|84|0|14|card|16
 COL|8|0|0
 IF|mode==0
 TEXT|Focus 25m - {running?Running:Paused} ({sessions}/8)|1|muted|center
@@ -31,12 +31,12 @@ END
 TEXT|{mins}m {rem}s|2|accent|center|1
 END
 IF|sessions>=8
-COL|8|0|36|0|8|surface_hi|12
+COL|8|0|42|0|10|surface_hi|14
 TEXT|Daily goal reached! Great work.|1|green|center
 END
 ENDIF
 BAR|Daily Goal|sessions|8
-ROW|8|0|40
+ROW|8|0|44
 IF|running
 BTN|Pause|ev4|secondary|1
 ELSE

@@ -151,13 +151,13 @@ export default function AlarmApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  hero: { height: 106, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 18 },
+  hero: { height: 106, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroClock: { fontSize: 26, textAlign: "center", flex: 1, color: "accent" },
   heroSrc: { color: "faint", textAlign: "center" },
-  infoCard: { height: 84, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 16 },
+  infoCard: { height: 84, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   infoTitle: { color: "muted" },
   infoVal: { color: "accent" },
   infoHint: { color: "faint" },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

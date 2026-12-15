@@ -8,17 +8,17 @@ MEMO|swTenth=swTicks%10
 ICON|bell
 SCR|clock|Clock|
 COL|10|1|0
-COL|4|0|112|0|14|card|20
+COL|4|0|112|0|14|card|16
 TEXT|{date}|1|text|center
 TEXT|{clock}|2|accent|center|1
 TEXT|{tz} ({h24}) - {time_synced}|1|muted|center
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|UTC -1h|locale:tz-|secondary|1
 BTN|12h / 24h|locale:24h|primary|1
 BTN|UTC +1h|locale:tz+|secondary|1
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|Sync Net|locale:sync|primary|1
 BTN|Stopwatch|nav:stopwatch|secondary|1
 BTN|Alarm|sys:app:alarm|secondary|1
@@ -27,12 +27,12 @@ END
 ENDSCR
 SCR|stopwatch|Stopwatch|
 COL|10|1|0
-COL|4|0|112|0|14|card|20
+COL|4|0|112|0|14|card|16
 TEXT|{swRun?Running:Stopped}|1|text|center
 TEXT|{swMin}m {swSec}.{swTenth}s|2|accent|center|1
 TEXT|Laps: {laps} (Last: {lastLapSec}s)|1|muted|center
 END
-ROW|8|0|42
+ROW|8|0|44
 IF|swRun
 BTN|Pause|ev1|secondary|1
 ELSE

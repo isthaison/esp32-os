@@ -2,19 +2,19 @@ STATE|count=0
 ICON|control
 H|Counter|Tally
 COL|10|1|0
-COL|4|0|96|0|14|card|20
+COL|4|0|96|0|14|card|16
 TEXT|Current Tally|1|muted|center
 TEXT|{count}|2|accent|center|1
 END
 ROW|10|1|36
-COL|8|1|0|0|14|#FF9500|20|ev1
+COL|8|1|0|0|14|#FF9500|16|ev1
 TEXT|- 1|2|white|center|1
 END
-COL|8|1|0|0|14|#007AFF|20|ev2
+COL|8|1|0|0|14|#007AFF|16|ev2
 TEXT|+ 1|2|white|center|1
 END
 END
-ROW|8|0|42
+ROW|8|0|44
 BTN|+ 10|ev3|secondary|1
 BTN|Reset|ev4|danger|1
 END

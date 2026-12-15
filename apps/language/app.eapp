@@ -1,11 +1,11 @@
 ICON|globe
 H|Language & Region|{lang}
-COL|6|1|0
-ROW|8|0|40|0|10|card|12
+COL|8|1|0
+ROW|8|0|44|0|10|card|14
 TEXT|Active Language|1|||1
 TEXT|{lang}|1|muted|right|0|220
 END
-ROW|8|0|40|0|10|card|12
+ROW|8|0|44|0|10|card|14
 TEXT|Local Clock|1|||1
 TEXT|{clock}|1|muted|right|0|220
 END
@@ -30,7 +30,7 @@ END
 TEXT|Zhongwen (Chinese)|1|||1
 TEXT|>|1|faint|center|0|14
 END
-ROW|8|0|38
+ROW|8|0|44
 BTN|UTC -1h|locale:tz-|secondary|1
 BTN|12h / 24h|locale:24h|primary|1
 BTN|UTC +1h|locale:tz+|secondary|1

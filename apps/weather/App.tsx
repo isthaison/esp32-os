@@ -63,8 +63,8 @@ export default function WeatherApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  hero: { height: 96, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 18 },
+  hero: { height: 96, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroVal: { fontSize: 18, color: "accent", textAlign: "center", flex: 1 },
-  actions: { flexDirection: "row", gap: 6, height: 42 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

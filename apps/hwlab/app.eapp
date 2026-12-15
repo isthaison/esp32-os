@@ -5,20 +5,20 @@ STATE|duty=50
 ICON|control
 SCR|gpio|HW Lab · GPIO|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|{board} · {gpio_summary}|1|accent||1
 TEXT|{pin}|1|muted|right|0|150
 END
 BAR|Signal: {gpio_reading}|gpio_adc_pct|100
 L|gpio_pins|pin|1
 SLD|PWM 1kHz Duty %|duty|0|100|gpio:pwm:pin:duty
-ROW|6|0|40
+ROW|8|0|44
 BTN|ADC Read|gpio:adc:pin|primary|1
 BTN|Digital In|gpio:read:pin|secondary|1
 BTN|Toggle Out|gpio:toggle:pin|secondary|1
 BTN|{poll==1?Stop ADC:Auto ADC}|ev1|secondary|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|PWM 50%|ev2|secondary|1
 BTN|I2C0 ({i2c_count})|nav:i2c|secondary|1
 BTN|LED|nav:led|secondary|1
@@ -28,16 +28,16 @@ END
 ENDSCR
 SCR|i2c|HW Lab · I2C0 Bus|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|I2C0 ({i2c_summary})|1|accent||1
 TEXT|{dev}|1|muted|right|0|150
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Reg Readout|1|accent||1
 TEXT|{i2c_last}|1|muted|right|0|150
 END
 L|i2c_devs|dev|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|Scan Bus|i2c:scan|primary|1
 BTN|Reg 0x00|i2c:read:dev:0x00|secondary|1
 BTN|ID 0xFD|i2c:read:dev:0xFD|secondary|1
@@ -47,18 +47,18 @@ END
 ENDSCR
 SCR|led|HW Lab · RGB LED|
 COL|8|1|0
-COL|6|0|96|0|14|card|18
+COL|6|0|96|0|14|card|16
 TEXT|Onboard Status LED ({board})|1|muted|center
 TEXT|{led_state}|2|accent|center|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Red|led:preset:red|secondary|1
 BTN|Green|led:preset:green|secondary|1
 BTN|Blue|led:preset:blue|secondary|1
 BTN|Warm|led:preset:warm|secondary|1
 BTN|Off|led:preset:off|secondary|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Toggle LED|led:toggle|primary|1
 BTN|Amber|led:rgb:48:36:4|secondary|1
 BTN|Cyan|led:rgb:4:40:48|secondary|1

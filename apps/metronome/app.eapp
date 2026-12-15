@@ -5,18 +5,18 @@ STATE|accum=0
 ICON|volume
 H|Metronome|{bpm} BPM · 4/4
 COL|8|1|0
-COL|4|0|96|0|14|card|18
+COL|4|0|96|0|14|card|16
 TEXT|Beat {beat} / 4  ·  {running==1?Playing:Stopped}|1|muted|center
 TEXT|{bpm} BPM|2|accent|center|1
 END
 BAR|Measure Position|beat|4
-ROW|6|0|42
+ROW|8|0|44
 BTN|60 BPM|ev1|secondary|1
 BTN|90 BPM|ev2|secondary|1
 BTN|120 BPM|ev3|secondary|1
 BTN|150 BPM|ev4|secondary|1
 END
-ROW|6|0|42
+ROW|8|0|44
 BTN|-5 BPM|ev5|secondary|1
 BTN|+5 BPM|ev6|secondary|1
 BTN|{running==1?Stop:Start}|ev7|primary|1

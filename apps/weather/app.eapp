@@ -3,18 +3,18 @@ STATE|weather="Tap a city or Fetch to load live weather"
 ICON|wifi
 H|Weather|{clock} · {wifi_ssid}
 COL|8|1|0
-COL|6|0|96|0|14|card|18
+COL|6|0|96|0|14|card|16
 TEXT|Live Forecast ({fetch_status})|1|muted|center
 TEXT|{weather}|1|accent|center|1
 END
-ROW|6|0|42
+ROW|8|0|44
 BTN|Hanoi|ev1|secondary|1
 BTN|Sai Gon|ev2|secondary|1
 BTN|Da Nang|ev3|secondary|1
 BTN|Tokyo|ev4|secondary|1
 END
 INP|Custom Weather / API URL|url|http://wttr.in/Hanoi?format=3
-ROW|6|0|42
+ROW|8|0|44
 BTN|Refresh|net:fetch:weather:url|primary|1
 BTN|Speak|beep:say_state:weather|secondary|1
 BTN|Pin Alert|notify:push:Weather:weather|secondary|1

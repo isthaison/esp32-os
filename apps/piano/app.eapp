@@ -2,39 +2,39 @@ STATE|notes=0
 ICON|volume
 H|TonePad|ES8311 Synth
 COL|10|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Notes Played|1|||1
 TEXT|{notes}|1|accent|right|0|80
 END
 ROW|10|1|36
-COL|8|1|0|0|12|#FF3B30|18|ev1
+COL|8|1|0|0|12|#FF3B30|16|ev1
 TEXT|C5|2|white|center|1
 END
-COL|8|1|0|0|12|#FF9500|18|ev2
+COL|8|1|0|0|12|#FF9500|16|ev2
 TEXT|D5|2|white|center|1
 END
-COL|8|1|0|0|12|#FFCC00|18|ev3
+COL|8|1|0|0|12|#FFCC00|16|ev3
 TEXT|E5|2|white|center|1
 END
-COL|8|1|0|0|12|#34C759|18|ev4
+COL|8|1|0|0|12|#34C759|16|ev4
 TEXT|F5|2|white|center|1
 END
 END
 ROW|10|1|36
-COL|8|1|0|0|12|#30B0C7|18|ev5
+COL|8|1|0|0|12|#30B0C7|16|ev5
 TEXT|G5|2|white|center|1
 END
-COL|8|1|0|0|12|#007AFF|18|ev6
+COL|8|1|0|0|12|#007AFF|16|ev6
 TEXT|A5|2|white|center|1
 END
-COL|8|1|0|0|12|#5856D6|18|ev7
+COL|8|1|0|0|12|#5856D6|16|ev7
 TEXT|B5|2|white|center|1
 END
-COL|8|1|0|0|12|#AF52DE|18|ev8
+COL|8|1|0|0|12|#AF52DE|16|ev8
 TEXT|C6|2|white|center|1
 END
 END
-ROW|8|0|38
+ROW|8|0|44
 BTN|Play Scale|ev9|primary|1
 BTN|C-Maj Arp|ev10|secondary|1
 BTN|Reset|ev11|secondary|1

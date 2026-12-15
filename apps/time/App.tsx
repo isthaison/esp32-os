@@ -114,9 +114,9 @@ export default function TimeApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 10 },
-  hero: { height: 112, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 20 },
+  hero: { height: 112, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   heroDate: { color: "text", textAlign: "center" },
   heroClock: { fontSize: 26, textAlign: "center", flex: 1, color: "accent" },
   heroSub: { color: "muted", textAlign: "center" },
-  actions: { flexDirection: "row", gap: 8, height: 42 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

@@ -85,8 +85,8 @@ export default function VoiceLabApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  hero: { height: 84, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 18 },
+  hero: { height: 84, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroText: { color: "accent", textAlign: "center", flex: 1 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

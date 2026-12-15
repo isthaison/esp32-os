@@ -57,8 +57,8 @@ export default function DimmerApp() {
 
 const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 42, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 12 },
+  row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 180 },
-  actions: { flexDirection: "row", gap: 8, height: 38 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

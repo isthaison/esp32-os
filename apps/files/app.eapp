@@ -3,24 +3,24 @@ STATE|content=""
 ICON|search
 SCR|main|Files|
 COL|8|1|0
-ROW|10|0|48|0|10|card|16|nav:internal
-COL|8|0|28|28|0|#007AFF|6
+ROW|10|0|46|0|10|card|14|nav:internal
+COL|8|0|28|28|0|#007AFF|7
 TEXT|F|1|white|center|1
 END
 TEXT|On My ESP32|1|||1
 TEXT|{int_storage}|1|muted|right|0|170
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|48|0|10|card|16|nav:sdcard
-COL|8|0|28|28|0|#FF9500|6
+ROW|10|0|46|0|10|card|14|nav:sdcard
+COL|8|0|28|28|0|#FF9500|7
 TEXT|SD|1|white|center|1
 END
 TEXT|SD Card (/sd)|1|||1
 TEXT|{sd_storage}|1|muted|right|0|170
 TEXT|>|1|faint|center|0|14
 END
-ROW|10|0|48|0|10|card|16|sys:app:notes
-COL|8|0|28|28|0|#FFCC00|6
+ROW|10|0|46|0|10|card|14|sys:app:notes
+COL|8|0|28|28|0|#FFCC00|7
 TEXT|N|1|white|center|1
 END
 TEXT|Quick Notes|1|||1

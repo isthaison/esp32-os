@@ -83,13 +83,13 @@ export default function PianoApp() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, flexDirection: "column", gap: 10 },
-  banner: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  banner: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   bannerLbl: { flex: 1 },
   bannerVal: { color: "accent", textAlign: "right", width: 80 },
   padsRow: { flexDirection: "row", gap: 10, flex: 1 },
-  pad: { flex: 1, borderRadius: 18, padding: 12 },
+  pad: { flex: 1, borderRadius: 16, padding: 12 },
   padTxt: { color: "white", textAlign: "center", flex: 1, fontSize: 22 },
-  actions: { flexDirection: "row", gap: 8, height: 38 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
   p1: { backgroundColor: "#FF3B30" },
   p2: { backgroundColor: "#FF9500" },
   p3: { backgroundColor: "#FFCC00" },

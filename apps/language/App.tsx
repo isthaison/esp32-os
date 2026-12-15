@@ -54,8 +54,8 @@ export default function LanguageApp() {
 }
 
 const styles = StyleSheet.create({
-  list: { flex: 1, gap: 6 },
-  infoRow: { flexDirection: "row", height: 40, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 12 },
+  list: { flex: 1, gap: 8 },
+  infoRow: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   row: { flexDirection: "row", height: 46, padding: 9, gap: 10, backgroundColor: "card", borderRadius: 14 },
   badge: { width: 28, height: 28, borderRadius: 7 },
   badgeTxt: { color: "white", textAlign: "center", flex: 1 },
@@ -65,5 +65,5 @@ const styles = StyleSheet.create({
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 220 },
   chev: { color: "faint", textAlign: "center", width: 14 },
-  actions: { flexDirection: "row", gap: 8, height: 38 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

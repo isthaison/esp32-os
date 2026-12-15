@@ -136,8 +136,8 @@ export default function FilesApp() {
 const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
   col: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 48, padding: 10, gap: 10, backgroundColor: "card", borderRadius: 16 },
-  badge: { width: 28, height: 28, borderRadius: 6 },
+  row: { flexDirection: "row", height: 46, padding: 10, gap: 10, backgroundColor: "card", borderRadius: 14 },
+  badge: { width: 28, height: 28, borderRadius: 7 },
   badgeTxt: { color: "white", textAlign: "center", flex: 1 },
   bgBlue: { backgroundColor: "#007AFF" },
   bgOrange: { backgroundColor: "#FF9500" },

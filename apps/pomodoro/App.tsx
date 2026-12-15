@@ -145,11 +145,11 @@ export default function PomodoroApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  modes: { flexDirection: "row", gap: 6, height: 36 },
-  hero: { height: 84, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 18 },
+  modes: { flexDirection: "row", gap: 8, height: 42 },
+  hero: { height: 84, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroNum: { fontSize: 24, textAlign: "center", flex: 1, color: "accent" },
-  banner: { height: 36, padding: 8, backgroundColor: "surface_hi", borderRadius: 12 },
+  banner: { height: 42, padding: 10, backgroundColor: "surface_hi", borderRadius: 14 },
   bannerText: { color: "green", textAlign: "center" },
-  actions: { flexDirection: "row", gap: 8, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

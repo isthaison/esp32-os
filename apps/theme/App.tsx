@@ -55,16 +55,16 @@ export default function ThemeApp() {
 
 const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  row: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 180 },
-  swatchRow: { flexDirection: "row", gap: 6, height: 56 },
+  swatchRow: { flexDirection: "row", gap: 8, height: 56 },
   swatch: { flex: 1, borderRadius: 16, padding: 10 },
-  swTeal: { backgroundColor: "#14B8A6" },
+  swTeal: { backgroundColor: "#30B0C7" },
   swBlue: { backgroundColor: "#007AFF" },
-  swViolet: { backgroundColor: "#8A5CF6" },
+  swViolet: { backgroundColor: "#AF52DE" },
   swGreen: { backgroundColor: "#34C759" },
   swAmber: { backgroundColor: "#FF9500" },
   swTxt: { color: "white", textAlign: "center", flex: 1 },
-  actions: { flexDirection: "row", gap: 8, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

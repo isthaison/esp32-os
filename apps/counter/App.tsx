@@ -59,13 +59,13 @@ export default function CounterApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 10 },
-  hero: { height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 20 },
+  hero: { height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   heroSub: { color: "muted", textAlign: "center" },
   heroNum: { fontSize: 26, textAlign: "center", flex: 1, color: "accent" },
   tiles: { flexDirection: "row", gap: 10, flex: 1 },
-  tile: { flex: 1, borderRadius: 20, padding: 14 },
+  tile: { flex: 1, borderRadius: 16, padding: 14 },
   tileTxt: { color: "white", textAlign: "center", flex: 1, fontSize: 24 },
   bgBlue: { backgroundColor: "#007AFF" },
   bgOrange: { backgroundColor: "#FF9500" },
-  actions: { flexDirection: "row", gap: 8, height: 42 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

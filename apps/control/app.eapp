@@ -4,28 +4,28 @@ ICON|brightness
 H|Control Center|{battery}
 COL|10|1|0
 ROW|10|0|74
-COL|4|1|0|0|12|#007AFF|20|sys:app:wifi
+COL|4|1|0|0|14|#007AFF|16|sys:app:wifi
 TEXT|Wi-Fi|2|white
 TEXT|{wifi_ssid}|1|white
 END
-COL|4|1|0|0|12|#5856D6|20|ble:toggle
+COL|4|1|0|0|14|#5856D6|16|ble:toggle
 TEXT|Bluetooth|2|white
 TEXT|{ble_state}|1|white
 END
 END
 ROW|10|0|74
-COL|4|1|0|0|12|#FF9500|20|display:theme
+COL|4|1|0|0|14|#FF9500|16|display:theme
 TEXT|Appearance|2|white
 TEXT|{theme} - {accent}|1|white
 END
-COL|4|1|0|0|12|#AF52DE|20|notify:dnd
+COL|4|1|0|0|14|#AF52DE|16|notify:dnd
 TEXT|Focus / DND|2|white
 TEXT|{dnd_state}|1|white
 END
 END
 SLD|Brightness %|bri|10|100|display:bright
 SLD|Volume %|vol|0|100|beep:vol
-ROW|8|0|40
+ROW|8|0|44
 BTN|Mute|beep:mute|secondary|1
 BTN|Low Pwr|power:save|secondary|1
 BTN|Lock|power:lock|secondary|1

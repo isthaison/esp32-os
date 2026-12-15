@@ -1020,15 +1020,8 @@ fn draw_script(
                     }
                     let r = radius.clamp(0, (h / 2).min(w / 2));
                     if bg == "card" || bg == "surface" {
-                        let card_tint = if pressed {
-                            theme::surface_hi()
-                        } else if theme::mode() == theme::ThemeMode::Light {
-                            theme::rgb(255, 255, 255)
-                        } else {
-                            theme::rgb(38, 43, 54)
-                        };
                         // Quiet smoked-glass content surface (Content Layer, no heavy glossy glare)
-                        canvas.smoked_card(x, y, w, h, r, card_tint, 205);
+                        draw_smoked_surface(canvas, x, y, w, h, r, pressed);
                     } else if w <= 48 && h <= 48 && r >= 4 {
                         let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 45);
                         let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
@@ -1115,12 +1108,14 @@ fn draw_script(
             }
             NodeKind::Toggle { label, state_key, .. } => {
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
-                canvas.round_rect_alpha(x, y, w, h, 16, theme::surface(), 225);
-                canvas.text(x + 16, y + (h - 8) / 2, label, 1, theme::text());
+                let pressed = components::is_pressed(frame.press_pos, rect, 2);
+                draw_smoked_surface(canvas, x, y, w, h, 14, pressed);
+                canvas.text(x + 14, y + (h - 8) / 2, label, 1, theme::text());
                 let sw_rect = (x + w - 62, y + (h - 26) / 2, 48, 26);
                 let track_col = if on { theme::GREEN } else { theme::surface_hi() };
                 canvas.round_rect(sw_rect.0, sw_rect.1, sw_rect.2, sw_rect.3, 13, track_col);
                 let knob_x = if on { sw_rect.0 + sw_rect.2 - 24 } else { sw_rect.0 + 2 };
+                canvas.round_rect_alpha(knob_x, sw_rect.1 + 3, 22, 22, 11, theme::rgb(0, 0, 0), 36);
                 canvas.round_rect(knob_x, sw_rect.1 + 2, 22, 22, 11, theme::rgb(255, 255, 255));
             }
             NodeKind::Progress {
@@ -1174,10 +1169,12 @@ fn draw_script(
                 canvas.text(x + 2, y, label, 1, theme::text_dim());
                 canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, bar_col);
                 let track_y = y + 14;
-                canvas.round_rect(x, track_y, w, 14, 7, theme::surface_hi());
+                canvas.smoked_card(x, track_y, w, 14, 7, theme::surface_hi(), 185);
                 let fill_w = (w * val / max_val).clamp(0, w);
                 if fill_w > 0 {
-                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, bar_col);
+                    let top_c = Canvas::lerp_color(bar_col, theme::rgb(255, 255, 255), 30);
+                    let bot_c = Canvas::lerp_color(bar_col, theme::rgb(0, 0, 0), 20);
+                    canvas.round_rect_gradient(x, track_y, fill_w.max(14), 14, 7, top_c, bot_c);
                 }
             }
             NodeKind::Slider {
@@ -1998,11 +1995,30 @@ fn touch_ios_dock(x: i32, y: i32, rect: (i32, i32, i32, i32), apps_csv: &str) {
     }
 }
 
+fn draw_smoked_surface(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    r: i32,
+    pressed: bool,
+) {
+    let tint = if pressed {
+        theme::surface_hi()
+    } else if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(255, 255, 255)
+    } else {
+        theme::rgb(38, 43, 54)
+    };
+    canvas.smoked_card(x, y, w, h, r, tint, 205);
+}
+
 fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<(i32, i32)>) {
     let (vx, vy, vw, vh) = rect;
     let (recent, count) = pkg::recent_list();
     if count == 0 {
-        canvas.round_rect(vx, vy, vw, vh, 12, theme::surface_hi());
+        draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
         canvas.text_center(
             vx + vw / 2,
             vy + vh / 2 - 4,
@@ -2012,7 +2028,7 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         );
         return;
     }
-    let row_h = if vh < 180 { 30 } else { 42 };
+    let row_h = if vh < 180 { 30 } else { 44 };
     let gap = 8;
     for i in 0..count {
         let ry = vy + (i as i32) * (row_h + gap);
@@ -2022,14 +2038,7 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("app");
         let row_rect = (vx, ry, vw, row_h);
         let pressed = components::is_pressed(press, row_rect, 2);
-        canvas.round_rect(
-            vx,
-            ry,
-            vw,
-            row_h,
-            10,
-            if pressed { theme::accent() } else { theme::surface_hi() },
-        );
+        draw_smoked_surface(canvas, vx, ry, vw, row_h, 14, pressed);
         canvas.text(vx + 14, ry + (row_h - 8) / 2, id, 1, theme::text());
         let close_r = (vx + vw - 36, ry + (row_h - 24) / 2, 26, 24);
         components::button(
@@ -2134,7 +2143,7 @@ fn draw_dynamic_list(
             let (aps, count): ([u8; 0], usize) = ([], 0);
 
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan APs to discover networks", 1, theme::text_dim());
                 return;
             }
@@ -2162,7 +2171,7 @@ fn draw_dynamic_list(
             let (devs, count): ([u8; 0], usize) = ([], 0);
 
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan BLE to discover devices", 1, theme::text_dim());
                 return;
             }
@@ -2231,7 +2240,7 @@ fn draw_dynamic_list(
         "pkg_remote" => {
             let (remote, count, status) = pkg::remote_catalog();
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, status, 1, theme::text_dim());
                 return;
             }
@@ -2242,7 +2251,7 @@ fn draw_dynamic_list(
                 }
                 let installed = pkg::is_installed(item.id_str());
                 let p = theme::current();
-                canvas.round_rect_alpha(vx, ry, item_w, row_h, 14, p.surface, 225);
+                draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, false);
                 canvas.text(vx + 14, ry + (row_h - 8) / 2, truncate(item.title_str(), max_ch), 1, p.text);
                 let btn_w = 68;
                 let btn_r = (vx + item_w - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
@@ -2275,7 +2284,7 @@ fn draw_dynamic_list(
                 );
             }
             if drawn == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No /apps installed yet", 1, theme::text_dim());
             }
         }
@@ -2301,20 +2310,20 @@ fn draw_dynamic_list(
                 );
             }
             if drawn == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No files in /home", 1, theme::text_dim());
             }
         }
         "sd_files" => {
             let sd = crate::drivers::sdcard::info();
             if !sd.mounted {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No SD Card - tap Refresh SD", 1, theme::text_dim());
                 return;
             }
             let (files, count) = crate::drivers::sdcard::list();
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "SD Card (/sd) is empty", 1, theme::text_dim());
                 return;
             }
@@ -2345,7 +2354,7 @@ fn draw_dynamic_list(
         "tasks" => {
             let tasks = crate::kernel::executor::EXECUTOR.task_info();
             if tasks.is_empty() {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No scheduled tasks", 1, theme::text_dim());
                 return;
             }
@@ -2402,7 +2411,7 @@ fn draw_dynamic_list(
                 );
             }
             if drawn == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No services registered", 1, theme::text_dim());
             }
         }
@@ -2433,14 +2442,14 @@ fn draw_dynamic_list(
                 );
             }
             if drawn == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Kernel log is empty", 1, theme::text_dim());
             }
         }
         "notifs" => {
             let (items, count) = crate::services::notify::snapshot();
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No notifications", 1, theme::text_dim());
                 return;
             }
@@ -2467,7 +2476,7 @@ fn draw_dynamic_list(
             use crate::drivers::gpio_ports::{self, PinMode};
             let pins = gpio_ports::list();
             if pins.is_empty() {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No expansion pins on board", 1, theme::text_dim());
                 return;
             }
@@ -2523,12 +2532,12 @@ fn draw_dynamic_list(
         "i2c_devs" => {
             let (addrs, count, scanned) = crate::services::i2c::cached();
             if !scanned {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan I2C to probe bus", 1, theme::text_dim());
                 return;
             }
             if count == 0 {
-                canvas.round_rect(vx, vy, vw, vh, 10, theme::surface_hi());
+                draw_smoked_surface(canvas, vx, vy, vw, vh, 14, false);
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "No I2C devices found", 1, theme::text_dim());
                 return;
             }

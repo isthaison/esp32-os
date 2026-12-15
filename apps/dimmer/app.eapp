@@ -3,21 +3,21 @@ STATE|vol=70
 ICON|brightness
 H|Display & Sound|{theme} {brightness}
 COL|8|1|0
-ROW|8|0|42|0|10|card|12
+ROW|8|0|44|0|10|card|14
 TEXT|Appearance|1|||1
 TEXT|{theme} - {accent}|1|muted|right|0|180
 END
-ROW|8|0|42|0|10|card|12
+ROW|8|0|44|0|10|card|14
 TEXT|Audio / Backlight|1|||1
 TEXT|{volume} / {brightness}|1|muted|right|0|180
 END
-ROW|8|0|38
+ROW|8|0|44
 BTN|Toggle Light / Dark|display:theme|primary|1
 BTN|Cycle Accent Color|display:accent|secondary|1
 END
 SLD|Brightness %|bright|10|100|display:bright
 SLD|Speaker Volume %|vol|0|100|beep:vol
-ROW|8|0|38
+ROW|8|0|44
 BTN|Test Beep|ev1|primary|1
 BTN|Mute / Unmute|beep:mute|secondary|1
 END

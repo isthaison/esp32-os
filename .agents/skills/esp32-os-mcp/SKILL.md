@@ -32,18 +32,17 @@ Whenever you are building, flashing, resetting, or debugging `esp32-os` on a con
 - `reset_board(port, wait_ms)`: Hard-reset the board via DTR/RTS pulse and return boot log up to `esp32-os>`.
 - `serial_command(command, port, wait_ms, expect_prefix)`: Run any shell or unified OS Service Bus command:
   - Services: `services`, `svc call net wifi`, `svc call net scan`, `svc call net connect:<SSID>:<PASS>`, `svc get wifi_aps`, `svc get wifi_state`, `svc get int_storage`, `svc get ext_storage`, `svc call fs mount_sd`, `svc call sys app:files`, `svc call cam snap`
-  - System & Store: `df`, `mem`, `tasks`, `pkg list`, `pkg update`, `wifi status`, `c6 status`
+  - System & Diagnostics: `ui status` (shows `draw=...ms`, DMA/ISR/FPS counters, touch stats), `df`, `mem`, `tasks`, `pkg list`, `pkg update`, `wifi status`, `c6 status`
 - `device_state(port)`: Query live JSON telemetry (`STATE`) via remote interface.
 - `ui_interact(action, ...)`: Remote `tap`, `swipe`, `screen`, `key`, `key_enter`, `key_bs`, `key_esc`.
-- `capture_screen(port, save_path)`: Capture live LCD framebuffer (`FRAME565` RGB565 RLE or `FRAME332`) as a native PNG image. Note: when invoked via MCP tool response, the returned image may be saved as an offloaded attachment path — copy it to `docs/screenshots/` if updating the showcase.
+- `capture_screen(port, save_path)`: Capture live LCD framebuffer (`FRAME565` full-res RGB565 RLE, or `FRAME_FAST` 2× downsampled RGB332 RLE for < 200ms PC Studio mirror streaming) as a native PNG image. Note: when invoked via MCP tool response, the returned image may be saved as an offloaded attachment path — copy it to `docs/screenshots/` if updating the showcase.
 - `flash_c6(port, baud)`: Flash ESP-Hosted-MCU firmware to the companion ESP32-C6.
 
 ## Automated Showcase Capture & Release Workflow
 
-- **Refresh live screenshots via MCP** (uses PC Studio HTTP MCP `127.0.0.1:8765/mcp`):
+- **Refresh live screenshots via MCP** (auto-detects PC Studio HTTP MCP `127.0.0.1:8765/mcp` or falls back to standalone `Esp32McpCore` with `wait_board_ready()`):
   ```bash
-  python3 tools/capture_showcase.py
-  python3 tools/build_pages.py
+  python3 tools/capture_showcase.py --p4 /dev/ttyUSB1 --s3 /dev/ttyACM3
   ```
 - **Build merged `.bin` firmware + ESP Web Tools manifests**:
   ```bash

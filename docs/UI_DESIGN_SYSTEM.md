@@ -132,13 +132,13 @@ const styles = StyleSheet.create({
 
 - **Never** use off-spec radii (`12`, `18`, `20`, `6`) on content cards/rows/badges.
 - **Never** use non-iOS Tailwind hexes (`#14B8A6`, `#8A5CF6`) or opaque raw gray (`#333333`) where semantic `"card"` / `"surface_hi"` or Apple system colors (`#007AFF`, `#30B0C7`, `#34C759`, `#FF9500`, `#FF3B30`, `#5856D6`, `#AF52DE`) apply.
-- **Fabric Renderer Enforcement** (`src/gui/runtime/fabric.rs`): `<View backgroundColor="card">`, `<Switch>`, `<List>` empty states & rows, `<RecentList>`, and `<ProgressBar>` tracks all render via `draw_smoked_surface()` (`smoked_card`, `r = 14`) for uniform Liquid Glass elevation across every app.
+- **Fabric Renderer Enforcement** (`src/gui/runtime/fabric.rs`): `<View backgroundColor="card">`, `<Switch>`, `<List>` empty states & rows, `<RecentList>`, and `<ProgressBar>` tracks all render via `draw_smoked_surface()` (`smoked_card`, opaque `theme::surface()`, `r = 14`) for uniform, zero-overdraw Tactile Slate surfaces across every app.
 
 ---
 
 ## 9. Redesign Checklist (Before Shipping Any UI Change)
 
-- [ ] Follows **2-layer separation** (Content vs. Liquid Glass controls; zero Glass-on-Glass).
+- [ ] Follows **2-layer opaque matte separation** (solid `bg` / `surface` content + crisp `chrome` / `border` floating controls; zero PSRAM read-modify-write alpha cards).
 - [ ] Uses **Capsule / Concentric / Fixed** corner radii with zero 1px retro box borders.
 - [ ] Written with standard React Native primitives + `StyleSheet.create` (multi-screen `<Navigator>` when an app has sub-views).
 - [ ] Touch targets ≥ 44 px, zero hit-box overlap, zero Flash writes during drag.

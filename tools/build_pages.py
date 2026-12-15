@@ -26,13 +26,13 @@ INDEX_JSON = APPS_DIR / "index.json"
 SHOWCASE_ITEMS = [
     {
         "file": "home-p4.png",
-        "title": "Home Screen & Liquid Glass Dock",
+        "title": "Home Screen & Quick Dock",
         "board": "ESP32-P4-Function-EV",
         "board_id": "p4-function-ev",
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
         "live": True,
-        "desc": "6-column squircle AppGrid, smoked translucent Wi-Fi/Storage widgets, and a floating Capsule Liquid Glass Dock rendered in bare-metal Rust.",
+        "desc": "6-column tactile AppGrid with anti-aliased SDF vector icons, solid Obsidian Slate Wi-Fi/Storage widgets, and a fast opaque Quick Dock rendered at 20ms/frame in bare-metal Rust.",
     },
     {
         "file": "control-p4.png",
@@ -52,7 +52,7 @@ SHOWCASE_ITEMS = [
         "res": "1024×600 MIPI-DSI",
         "tag": "p4",
         "live": True,
-        "desc": "Multi-screen React Native Navigator with quiet smoked-glass content rows, Capsule < Home pill, and live OS service telemetry.",
+        "desc": "Multi-screen React Native Navigator with crisp opaque Obsidian Slate content rows, < Home pill, Prompt AA typography, and live OS service telemetry.",
     },
     {
         "file": "calc-p4.png",
@@ -535,7 +535,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
                 "res": b["display"],
                 "tag": b["tag"],
                 "live": False,
-                "desc": f"Adaptive Liquid Glass layout for {b['display']} — {b['peripherals']}.",
+                "desc": f"Adaptive Tactile Slate UI layout for {b['display']} — {b['peripherals']}.",
             })
 
     total_eapp_kb = sum(a["size_b"] for a in apps) / 1024.0
@@ -627,8 +627,8 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#141820" />
-  <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Liquid Glass React Native UI</title>
-  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
+  <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Tactile Slate React Native UI</title>
+  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with MCU-first Tactile Slate UI (20ms/frame), Prompt AA font, SDF vector icons, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -947,7 +947,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     </header>
 
     <section class="hero">
-      <h1>Bare-Metal Rust OS.<br />Liquid Glass React Native UI.</h1>
+      <h1>Bare-Metal Rust OS.<br />Tactile Slate React Native UI.</h1>
       <p>
         ESP32-OS runs a pure <code>no_std</code> Rust kernel, unified OS Services bus, and a Mini-Yoga Flexbox + React Native Fabric UI engine directly on ESP32-P4 and ESP32-S3 hardware.
       </p>
@@ -1025,7 +1025,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       <div class="sec-head">
         <div>
           <h2>UI Showcase — Every Supported Board ({len(all_shots)} Screens)</h2>
-          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Liquid Glass UI layouts for all {len(BOARDS)} boards. Tap any screen to zoom.</p>
+          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Tactile Slate UI layouts for all {len(BOARDS)} boards. Tap any screen to zoom.</p>
         </div>
       </div>
       <div class="showcase-controls">

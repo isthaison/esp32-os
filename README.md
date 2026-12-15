@@ -1,6 +1,6 @@
 # ESP32-OS
 
-> **Bare-metal `no_std` Rust operating system for ESP32-P4 & ESP32-S3 with an Apple WWDC 2025 Liquid Glass UI, unified OS Service Bus, React Native TSX-to-`.eapp` runtime, and zero-install Web Flasher.**
+> **Bare-metal `no_std` Rust operating system for ESP32-P4 & ESP32-S3 with an MCU-first Tactile Slate UI (`20ms` frame draw), anti-aliased Prompt font & SDF vector icons, unified OS Service Bus, React Native TSX-to-`.eapp` runtime, and zero-install Web Flasher.**
 
 <p align="center">
   <a href="https://isthaison.github.io/esp32-os/#flash"><img src="https://img.shields.io/badge/Web%20Flasher-Install%20via%20USB-0A84FF?style=for-the-badge&logo=espressif&logoColor=white" alt="Web Flasher" /></a>
@@ -15,7 +15,7 @@
 
 Captured directly from real **ESP32-P4-Function-EV (1024×600 MIPI-DSI)** and **Waveshare ESP32-S3-Touch-LCD-4.3 (800×480 RGB565)** framebuffers:
 
-| Home Screen & Liquid Glass Dock (ESP32-P4) | Control Center (ESP32-P4) |
+| Home Screen & Dock (ESP32-P4) | Control Center (ESP32-P4) |
 | :---: | :---: |
 | ![Home P4](docs/screenshots/home-p4.png) | ![Control Center P4](docs/screenshots/control-p4.png) |
 
@@ -44,7 +44,7 @@ espflash write-bin 0x0 esp32-os-p4-function-ev.bin
 ## Key Features
 
 - **Pure `no_std` Rust Kernel (`src/kernel/`)**: Cooperative async executor, PSRAM-aware heap allocator, `EspFS` (`/home`) & `EspPkg` (`/apps`) Flash filesystems, FAT32 MicroSD support, RTC/NTP-via-HTTP-Date wall clock, and interactive serial shell.
-- **Apple WWDC 2025 Liquid Glass UI (`src/gui/`)**: True dark smoked translucent glass cards, 45° diagonal specular rim lighting, Capsule buttons/Dock/sliders, Unicode UI glyphs, 60 FPS zero-drift MIPI-DSI (with VDMA stall watchdog on ESP32-P4) and IRAM ping-pong SRAM bounce-buffer RGB LCD driver (on ESP32-S3).
+- **Tactile Slate MCU-First UI (`src/gui/`)**: Purpose-built opaque matte surfaces (`20ms` full-frame draw on both ESP32-P4 1024×600 and ESP32-S3 800×480 — zero PSRAM alpha-blend overdraw), 4-bit anti-aliased **Prompt** font (240 glyphs incl. Vietnamese), pure 32-bit SDF anti-aliased vector icons, zero-drift MIPI-DSI (with VDMA stall watchdog on ESP32-P4) and IRAM ping-pong SRAM bounce-buffer RGB LCD driver (on ESP32-S3).
 - **100% React Native Fabric UI (`apps/*/App.tsx` -> `.eapp`)**:
   - Author apps in TypeScript TSX (`@esp32-os/react-native`) with full React Hooks (`useState`, `useReducer`, `useRef`, `useMemo`, `useCallback`, `useEffect`, `useInterval`), `<Navigator>` / `<Screen>` multi-screen stack, JSX `.map()` / `.flatMap()` / `.filter()`, and function control flow.
   - Compiles via `tools/esp32_app_sdk.py` into compact bytecode packages (`.eapp`, typically 0.5–3.8 KiB) executed by the embedded Mini-VM & Mini-Yoga Flexbox engine.
@@ -121,7 +121,7 @@ esp32-os/
 │   ├── services/         # 14 unified OS Services (net, ble, pkg, cam, display, fs, gpio, i2c, ...)
 │   ├── drivers/          # MIPI-DSI, S3 RGB SRAM bounce buffer, GT911/FT5x06, SC2336, ES8311, HTTP/TLS 1.3
 │   ├── boards/           # Unified Device-Tree board manifests (ESP32-P4 & ESP32-S3)
-│   └── gui/              # Liquid Glass Canvas, Mini-Yoga Flexbox, Mini-Fabric React Native runtime
+│   └── gui/              # Tactile Slate Canvas, Prompt AA font, SDF vector icons, Mini-Yoga & Mini-Fabric runtime
 ├── apps/                 # 30 React Native TypeScript TSX apps (apps/<id>/App.tsx -> app.eapp)
 ├── sdk/react-native/     # @esp32-os/react-native TypeScript definitions (index.d.ts)
 ├── tools/                # esp32_app_sdk.py, build_release.py, build_pages.py, capture_showcase.py, esp32_os_mcp.py
@@ -133,6 +133,6 @@ esp32-os/
 
 ## Documentation
 
-- [Liquid Glass UI Design System](docs/UI_DESIGN_SYSTEM.md)
+- [Tactile Slate UI Design System (MCU-First)](docs/UI_DESIGN_SYSTEM.md)
 - [ESP32-OS Architecture Skill](.agents/skills/esp32-os-architecture/SKILL.md)
 - [ESP32-OS MCP & PC Studio Skill](.agents/skills/esp32-os-mcp/SKILL.md)

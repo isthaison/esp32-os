@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#141820" />
-  <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Liquid Glass React Native UI</title>
-  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with Apple WWDC25 Liquid Glass UI, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
+  <title>ESP32-OS — Bare-Metal Rust Kernel &amp; Tactile Slate React Native UI</title>
+  <meta name="description" content="Bare-metal no_std Rust OS for ESP32-P4 &amp; ESP32-S3 with MCU-first Tactile Slate UI (20ms/frame), Prompt AA font, SDF vector icons, unified OS Services, React Native TSX to .eapp runtime, and Web Flasher." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -324,7 +324,7 @@
     </header>
 
     <section class="hero">
-      <h1>Bare-Metal Rust OS.<br />Liquid Glass React Native UI.</h1>
+      <h1>Bare-Metal Rust OS.<br />Tactile Slate React Native UI.</h1>
       <p>
         ESP32-OS runs a pure <code>no_std</code> Rust kernel, unified OS Services bus, and a Mini-Yoga Flexbox + React Native Fabric UI engine directly on ESP32-P4 and ESP32-S3 hardware.
       </p>
@@ -600,7 +600,7 @@
       <div class="sec-head">
         <div>
           <h2>UI Showcase — Every Supported Board (15 Screens)</h2>
-          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Liquid Glass UI layouts for all 11 boards. Tap any screen to zoom.</p>
+          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Tactile Slate UI layouts for all 11 boards. Tap any screen to zoom.</p>
         </div>
       </div>
       <div class="showcase-controls">
@@ -617,16 +617,16 @@
       <div class="shots-grid" id="shots-grid">
         
         <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="0">
-          <div class="shot-frame" onclick="openLightbox('screenshots/home-p4.png', 'Home Screen &amp; Liquid Glass Dock — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
-            <img src="screenshots/home-p4.png" alt="Home Screen &amp; Liquid Glass Dock" loading="lazy" />
+          <div class="shot-frame" onclick="openLightbox('screenshots/home-p4.png', 'Home Screen &amp; Quick Dock — ESP32-P4-Function-EV (1024×600 MIPI-DSI)')">
+            <img src="screenshots/home-p4.png" alt="Home Screen &amp; Quick Dock" loading="lazy" />
           </div>
           <div class="shot-meta">
             <div class="shot-head">
-              <h3>Home Screen &amp; Liquid Glass Dock</h3>
+              <h3>Home Screen &amp; Quick Dock</h3>
               <span class="pill-badge live">Live Capture</span>
             </div>
             <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
-            <p class="shot-desc">6-column squircle AppGrid, smoked translucent Wi-Fi/Storage widgets, and a floating Capsule Liquid Glass Dock rendered in bare-metal Rust.</p>
+            <p class="shot-desc">6-column tactile AppGrid with anti-aliased SDF vector icons, solid Obsidian Slate Wi-Fi/Storage widgets, and a fast opaque Quick Dock rendered at 20ms/frame in bare-metal Rust.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="1">
@@ -652,7 +652,7 @@
               <span class="pill-badge live">Live Capture</span>
             </div>
             <p class="shot-board">ESP32-P4-Function-EV · 1024×600 MIPI-DSI</p>
-            <p class="shot-desc">Multi-screen React Native Navigator with quiet smoked-glass content rows, Capsule &lt; Home pill, and live OS service telemetry.</p>
+            <p class="shot-desc">Multi-screen React Native Navigator with crisp opaque Obsidian Slate content rows, &lt; Home pill, Prompt AA typography, and live OS service telemetry.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-function-ev" data-live="1" data-idx="3">
@@ -704,7 +704,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">ESP32-S3-LCD-EV-Board v1.5 · 480×480 RGB565</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 480×480 RGB565 — FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 480×480 RGB565 — FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="p4" data-board-id="p4-7b" data-live="0" data-idx="7">
@@ -717,7 +717,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">Waveshare ESP32-P4-Module-DEV-KIT 7B · 7&quot; 1024×600 MIPI-DSI</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 1024×600 MIPI-DSI — EK79007, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 1024×600 MIPI-DSI — EK79007, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="p4" data-board-id="jc1060p470" data-live="0" data-idx="8">
@@ -730,7 +730,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">Guition JC1060P470C · 7&quot; 1024×600 MIPI-DSI</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 1024×600 MIPI-DSI — JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 1024×600 MIPI-DSI — JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-lcd-7" data-live="0" data-idx="9">
@@ -743,7 +743,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">Waveshare ESP32-S3-Touch-LCD-7 · 7&quot; 800×480 RGB565</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 800×480 RGB565 — GT911 Touch, CH422G, 8MB Octal PSRAM.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 800×480 RGB565 — GT911 Touch, CH422G, 8MB Octal PSRAM.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="t-display-s3-touch" data-live="0" data-idx="10">
@@ -756,7 +756,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">LilyGO T-Display-S3 Touch · 1.9&quot; 320×170 I80</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 1.9&quot; 320×170 I80 — CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 1.9&quot; 320×170 I80 — CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-box-3" data-live="0" data-idx="11">
@@ -769,7 +769,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">ESP32-S3-BOX-3 · 2.4&quot; 320×240 SPI</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 2.4&quot; 320×240 SPI — ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 2.4&quot; 320×240 SPI — ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-8048s043" data-live="0" data-idx="12">
@@ -782,7 +782,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">Sunton ESP32-8048S043 · 4.3&quot; 800×480 RGB565</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 4.3&quot; 800×480 RGB565 — GT911 Touch, 8MB Octal PSRAM, MicroSD.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 4.3&quot; 800×480 RGB565 — GT911 Touch, 8MB Octal PSRAM, MicroSD.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="crowpanel-s3-7" data-live="0" data-idx="13">
@@ -795,7 +795,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">Elecrow CrowPanel 7&quot; ESP32-S3 · 7&quot; 800×480 RGB565</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for 7&quot; 800×480 RGB565 — GT911 Touch, Wi-Fi/BLE, UART/I2C Groves.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 800×480 RGB565 — GT911 Touch, Wi-Fi/BLE, UART/I2C Groves.</p>
           </div>
         </article>
         <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-devkitc-1" data-live="0" data-idx="14">
@@ -808,7 +808,7 @@
               <span class="pill-badge">Native Layout</span>
             </div>
             <p class="shot-board">ESP32-S3-DevKitC-1 (Headless) · UART Console (Headless)</p>
-            <p class="shot-desc">Adaptive Liquid Glass layout for UART Console (Headless) — USB-Serial, Dual Pin Headers, Flash /home &amp; /apps.</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for UART Console (Headless) — USB-Serial, Dual Pin Headers, Flash /home &amp; /apps.</p>
           </div>
         </article>
       </div>

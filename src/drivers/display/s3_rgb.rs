@@ -40,6 +40,31 @@ static BOUNCE_FB_BYTES: AtomicUsize = AtomicUsize::new(0);
 static BOUNCE_CHUNK_BYTES: AtomicUsize = AtomicUsize::new(0);
 static BOUNCE_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static BOUNCE_EOF_A_ADDR: AtomicUsize = AtomicUsize::new(0);
+static ISR_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FRAME_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static PRESENT_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_EOF_ADDR: AtomicUsize = AtomicUsize::new(0);
+
+/// Live S3 RGB DMA telemetry: `(isr_count, scanout_frames, gui_presents, last_eof_desc_addr)`.
+pub fn stats() -> (u32, u32, u32, usize) {
+    (
+        ISR_COUNT.load(Ordering::Relaxed),
+        FRAME_COUNT.load(Ordering::Relaxed),
+        PRESENT_COUNT.load(Ordering::Relaxed),
+        LAST_EOF_ADDR.load(Ordering::Relaxed),
+    )
+}
+
+/// Raw LCD_CAM & GDMA CH0 diagnostic registers: `(lcd_user, lcd_misc, dma_out_state)`.
+pub fn regs_diag() -> (u32, u32, u32) {
+    let lcd = LCD_CAM::regs();
+    let ch0 = DMA::regs().ch(0);
+    (
+        lcd.lcd_user().read().bits(),
+        lcd.lcd_misc().read().bits(),
+        ch0.out_state().read().bits(),
+    )
+}
 
 #[esp_hal::ram]
 #[esp_hal::handler(priority = Priority::Priority3)]
@@ -48,6 +73,8 @@ fn dma_out_ch0_isr() {
     ch0.out_int().clr().write(|w| w.out_eof().clear_bit_by_one());
 
     let eof_addr = ch0.out_eof_des_addr().read().out_eof_des_addr().bits() as usize;
+    ISR_COUNT.fetch_add(1, Ordering::Relaxed);
+    LAST_EOF_ADDR.store(eof_addr, Ordering::Relaxed);
     let src_base = BOUNCE_SRC_ADDR.load(Ordering::Relaxed);
     let fb_bytes = BOUNCE_FB_BYTES.load(Ordering::Relaxed);
     let chunk = BOUNCE_CHUNK_BYTES.load(Ordering::Relaxed);
@@ -71,6 +98,7 @@ fn dma_out_ch0_isr() {
     off += chunk;
     if off >= fb_bytes {
         off = 0;
+        FRAME_COUNT.fetch_add(1, Ordering::Relaxed);
     }
     BOUNCE_OFFSET.store(off, Ordering::Relaxed);
 }
@@ -296,6 +324,7 @@ impl S3RgbDisplay {
     /// Copy the backbuffer to the frontbuffer (when double-buffered); the SRAM bounce-buffer ISR
     /// reads through the CPU D-cache so no slow PSRAM cache writeback stall is needed.
     pub fn present(&mut self) {
+        PRESENT_COUNT.fetch_add(1, Ordering::Relaxed);
         if !cfg!(feature = "drv-ch422g") {
             unsafe {
                 let front = core::slice::from_raw_parts_mut(self.front_ptr, self.fb_len);

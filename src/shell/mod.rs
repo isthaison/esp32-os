@@ -1085,6 +1085,16 @@ fn cmd_ui(args: &[&str]) {
                     esp_hal::mipi_dsi::dpi::vdma_isr_count(),
                 ));
             }
+            #[cfg(feature = "drv-s3-rgb")]
+            {
+                let (isr, frames, presents, eof) = crate::drivers::display::s3_rgb::stats();
+                let (lcd_user, lcd_misc, dma_st) = crate::drivers::display::s3_rgb::regs_diag();
+                console::print_fmt(format_args!(
+                    "s3_rgb: isr={} scanout_frames={} presents={} eof={:#010x}\r\n\
+                     s3_rgb2: lcd_user={:#010x} lcd_misc={:#010x} dma_out_state={:#010x}\r\n",
+                    isr, frames, presents, eof, lcd_user, lcd_misc, dma_st,
+                ));
+            }
         }
         "on" | "enable" => {
             gui::set_enabled(true);

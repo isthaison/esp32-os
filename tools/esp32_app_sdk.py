@@ -40,6 +40,12 @@ VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "to
 VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "i2c:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins", "i2c_devs"}
 VALID_VIEW_PROVIDERS = {"cam", "photo"}
+VALID_ICONS = {
+    "camera", "volume", "bell", "brightness", "lock", "chip", "play", "stop",
+    "info", "trash", "check", "globe", "power", "control", "map", "search",
+    "oslogo", "dashboard", "wifi", "bluetooth", "tasks", "folder", "gear",
+    "calc", "note",
+}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 
 
@@ -172,6 +178,10 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
             if len(parts) < 2 or parts[1] not in VALID_VIEW_PROVIDERS:
                 prov = parts[1] if len(parts) >= 2 else ""
                 errors.append(f"{app_name}:app.eapp:{lineno}: unknown NativeView provider '{prov}'")
+        elif op == "ICON":
+            if len(parts) < 2 or parts[1] not in VALID_ICONS:
+                icon_name = parts[1] if len(parts) >= 2 else ""
+                errors.append(f"{app_name}:app.eapp:{lineno}: unknown Icon '{icon_name}'")
         elif op == "TOG":
             if len(parts) < 3 or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: TOG requires TOG|label|state_key|[action]")
@@ -3857,6 +3867,8 @@ export default function FlowPipeApp() {
         ("unclosed_while", any("unclosed 'while'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|while x>0;set x=x-1\n"))),
         ("stray_end", any("stray 'end'" in e for e in validate_eapp_text("bad", "H|T|S\nON|ev1|set x=1;end\n"))),
         ("bad_view_provider", any("unknown NativeView provider" in e for e in validate_eapp_text("bad", "H|T|S\nVIEW|unknown|1\n"))),
+        ("valid_icon", len(validate_eapp_text("ok", "ICON|chip\nH|T|S\n")) == 0),
+        ("bad_icon", any("unknown Icon" in e for e in validate_eapp_text("bad", "ICON|draw_ms\nH|T|S\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:

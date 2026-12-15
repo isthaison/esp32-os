@@ -3,6 +3,10 @@ H|Diagnostics|{board} · {os_ver}
 COL|8|1|0
 BAR|Heap Usage ({heap_pct} · {ram_free})|heap_pct|100
 ROW|8|0|44|0|10|card|14
+TEXT|Display / UI|1|accent||0|110
+TEXT|{draw_ms} ({fps}) · {theme} {brightness}|1|muted|right|1
+END
+ROW|8|0|44|0|10|card|14
 TEXT|Wireless|1|accent||0|110
 TEXT|{wifi_ssid} ({ip}) · BLE {ble_state}|1|muted|right|1
 END

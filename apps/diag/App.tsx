@@ -16,6 +16,10 @@ export default function DiagApp() {
       <ScrollView style={styles.col}>
         <ProgressBar label="Heap Usage ({heap_pct} · {ram_free})" state="heap_pct" max={100} />
         <View style={styles.row}>
+          <Text style={styles.lbl}>Display / UI</Text>
+          <Text style={styles.val}>{draw_ms} ({fps}) · {theme} {brightness}</Text>
+        </View>
+        <View style={styles.row}>
           <Text style={styles.lbl}>Wireless</Text>
           <Text style={styles.val}>{wifi_ssid} ({ip}) · BLE {ble_state}</Text>
         </View>

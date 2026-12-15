@@ -13,21 +13,15 @@ BTN|Short 5m|ev2|secondary|1
 BTN|Long 15m|ev3|secondary|1
 END
 COL|4|0|84|0|14|card|16
-COL|8|0|0
 IF|mode==0
 TEXT|Focus 25m - {running?Running:Paused} ({sessions}/8)|1|muted|center
 ENDIF
-END
-COL|8|0|0
 IF|mode==1
 TEXT|Short 5m - {running?Running:Paused} ({sessions}/8)|1|muted|center
 ENDIF
-END
-COL|8|0|0
 IF|mode==2
 TEXT|Long 15m - {running?Running:Paused} ({sessions}/8)|1|muted|center
 ENDIF
-END
 TEXT|{mins}m {rem}s|2|accent|center|1
 END
 IF|sessions>=8

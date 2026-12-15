@@ -9,21 +9,15 @@ BTN|Tasks|ev2|secondary|1
 BTN|Ideas|ev3|secondary|1
 END
 COL|4|0|92|0|14|card|16
-COL|8|0|0
 IF|slot==1
 TEXT|Quick - /home/note.txt|1|orange
 ENDIF
-END
-COL|8|0|0
 IF|slot==2
 TEXT|Tasks - /home/tasks.txt|1|orange
 ENDIF
-END
-COL|8|0|0
 IF|slot==3
 TEXT|Ideas - /home/ideas.txt|1|orange
 ENDIF
-END
 TEXT|{note}|1|||1
 END
 INP|Edit Note|note|Tap to type via keyboard...

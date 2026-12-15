@@ -4,31 +4,31 @@ H|About|{os_ver}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|OS Version|1|||1
-TEXT|{os_ver}|1|muted|right|0|240
+TEXT|{os_ver}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Model / Board|1|||1
-TEXT|{board}|1|muted|right|0|240
+TEXT|{board}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Wi-Fi Network|1|||1
-TEXT|{wifi_ssid} ({wifi})|1|muted|right|0|240
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Kernel Heap|1|||1
-TEXT|{heap}|1|muted|right|0|240
+TEXT|{heap}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Internal Storage|1|||1
-TEXT|{int_storage}|1|muted|right|0|240
+TEXT|{int_storage}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|External SD Card|1|||1
-TEXT|{sd_storage}|1|muted|right|0|240
+TEXT|{sd_storage}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Uptime|1|||1
-TEXT|{uptime}s|1|muted|right|0|240
+TEXT|{uptime}s|1|muted|right|1
 END
 ROW|8|0|44
 BTN|App Store|net:store|primary|1

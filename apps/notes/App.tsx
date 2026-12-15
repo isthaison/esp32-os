@@ -79,11 +79,9 @@ export default function NotesApp() {
           ))}
         </View>
         <View style={styles.noteCard}>
-          {SLOTS.map((s) => (
-            <View key={s.id}>
-              {slot === s.id && <Text style={styles.noteHdr}>{s.label} - /home/{s.file}</Text>}
-            </View>
-          ))}
+          {slot === 1 && <Text style={styles.noteHdr}>Quick - /home/note.txt</Text>}
+          {slot === 2 && <Text style={styles.noteHdr}>Tasks - /home/tasks.txt</Text>}
+          {slot === 3 && <Text style={styles.noteHdr}>Ideas - /home/ideas.txt</Text>}
           <Text style={styles.noteBody}>{note}</Text>
         </View>
         <TextInput label="Edit Note" state="note" placeholder="Tap to type via keyboard..." />

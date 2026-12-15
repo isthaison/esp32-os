@@ -28,7 +28,7 @@ export default function FilesApp() {
   };
 
   return (
-    <Navigator initial="main" icon="search">
+    <Navigator initial="main" icon="folder">
       <Screen name="main" title="Files">
         <ScrollView style={styles.list}>
           <TouchableOpacity style={styles.row} onPress={() => navigation.navigate("internal")}>
@@ -143,7 +143,7 @@ const styles = StyleSheet.create({
   bgOrange: { backgroundColor: "#FF9500" },
   bgYellow: { backgroundColor: "#FFCC00" },
   title: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 170 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   previewCard: { height: 92, padding: 14, gap: 6, backgroundColor: "card", borderRadius: 16 },
   previewHdr: { color: "accent" },

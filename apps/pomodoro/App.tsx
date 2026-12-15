@@ -106,13 +106,15 @@ export default function PomodoroApp() {
           ))}
         </View>
         <View style={styles.hero}>
-          {MODES.map((m) => (
-            <View key={m.id}>
-              {mode === m.id && (
-                <Text style={styles.heroSub}>{m.label} - {running ? "Running" : "Paused"} ({sessions}/8)</Text>
-              )}
-            </View>
-          ))}
+          {mode === 0 && (
+            <Text style={styles.heroSub}>Focus 25m - {running ? "Running" : "Paused"} ({sessions}/8)</Text>
+          )}
+          {mode === 1 && (
+            <Text style={styles.heroSub}>Short 5m - {running ? "Running" : "Paused"} ({sessions}/8)</Text>
+          )}
+          {mode === 2 && (
+            <Text style={styles.heroSub}>Long 15m - {running ? "Running" : "Paused"} ({sessions}/8)</Text>
+          )}
           <Text style={styles.heroNum}>{mins}m {rem}s</Text>
         </View>
         {sessions >= 8 && (

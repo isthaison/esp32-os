@@ -13,6 +13,7 @@ L|gpio_pins|pin|1
 ROW|8|0|44
 BTN|{mode==1?Stop ADC:Log ADC}|ev1|primary|1
 BTN|{mode==2?Stop Dig:Log Dig}|ev2|secondary|1
+BTN|Save CSV|fs:append:sensor.csv:{clock},{gpio_reading}|secondary|1
 BTN|Alert|notify:push:Sensor:pin|secondary|1
 BTN|Reset|ev3|danger|1
 END

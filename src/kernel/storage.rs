@@ -300,6 +300,48 @@ pub fn write(name: &str, data: &[u8]) -> Result<(), &'static str> {
     })
 }
 
+/// Append a line (plus `\n`) to `/home/<name>`, keeping the newest lines within [`MAX_FILE_SIZE`].
+pub fn append_line(name: &str, line: &[u8]) -> Result<(), &'static str> {
+    if !valid_name(name) {
+        return Err("invalid filename");
+    }
+    let clean_len = line.iter().take_while(|&&b| b != 0).count();
+    let trimmed_len = core::cmp::min(clean_len, MAX_FILE_SIZE.saturating_sub(1));
+    let entry_line = &line[..trimmed_len];
+    let need = entry_line.len() + 1;
+
+    let mut buf = vec![0u8; MAX_FILE_SIZE];
+    let cur_len = match read(name, &mut buf) {
+        Ok(n) => n.min(MAX_FILE_SIZE),
+        Err(_) => 0,
+    };
+
+    let mut out = alloc::vec::Vec::with_capacity((cur_len + need).min(MAX_FILE_SIZE));
+    if cur_len > 0 {
+        let mut keep_start = 0usize;
+        while cur_len - keep_start + need > MAX_FILE_SIZE {
+            match buf[keep_start..cur_len].iter().position(|&b| b == b'\n') {
+                Some(nl) => keep_start += nl + 1,
+                None => {
+                    keep_start = cur_len;
+                    break;
+                }
+            }
+        }
+        if keep_start < cur_len {
+            out.extend_from_slice(&buf[keep_start..cur_len]);
+            if !out.ends_with(b"\n") && out.len() + need < MAX_FILE_SIZE {
+                out.push(b'\n');
+            }
+        }
+    }
+    out.extend_from_slice(entry_line);
+    if out.len() < MAX_FILE_SIZE {
+        out.push(b'\n');
+    }
+    write(name, &out)
+}
+
 /// Delete a file from `/home`.
 pub fn remove(name: &str) -> Result<(), &'static str> {
     if !valid_name(name) {

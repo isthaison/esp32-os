@@ -161,6 +161,7 @@ export declare const NativeModules: {
   };
   Fs: {
     save(filename: string, stateKey: string): void;
+    append(filename: string, templateOrStateKey: string): void;
     load(filename: string, stateKey: string): void;
     loadSd(filename: string, stateKey: string): void;
     importSd(filenameOrStateKey: string): void;
@@ -226,8 +227,13 @@ export type IconName =
   | "volume"
   | "bell"
   | "brightness"
-  | "draw_ms"
-  | "fps"
+  | "lock"
+  | "chip"
+  | "play"
+  | "stop"
+  | "info"
+  | "trash"
+  | "check"
   | "globe"
   | "power"
   | "control"

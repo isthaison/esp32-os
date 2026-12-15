@@ -92,6 +92,25 @@ pub fn resolve_var(tag: &str, out: &mut dyn Write) -> bool {
     false
 }
 
+/// Expand `{tag}` placeholders in `raw` using registered OS Services.
+pub fn expand_vars(raw: &str, out: &mut dyn Write) {
+    let mut rest = raw;
+    while let Some(open) = rest.find('{') {
+        let _ = out.write_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            let _ = out.write_str(&rest[open..]);
+            return;
+        };
+        let tag = after[..close].trim();
+        if !resolve_var(tag, out) {
+            let _ = out.write_str(&rest[open..open + 1 + close + 1]);
+        }
+        rest = &after[close + 1..];
+    }
+    let _ = out.write_str(rest);
+}
+
 /// Dispatch a `<service>:<cmd>` call to the owning OS Service.
 /// Returns `Some(status_opt)` if a service matched the namespace, or `None` otherwise.
 pub fn dispatch(action: &str) -> Option<Option<&'static str>> {

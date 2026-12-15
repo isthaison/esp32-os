@@ -993,7 +993,7 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Fs\.installSd\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:sd_install:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Fs\.(save|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(r'^NativeModules\.Fs\.(save|append|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"
     m = re.match(r'^NativeModules\.Fs\.remove\(\s*["\']([^"\']+)["\']\s*\)$', s)
@@ -3889,6 +3889,7 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Audio.testMic()}><Text>Mic</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Audio.echoTest()}><Text>Echo</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Pkg.install("msg")}><Text>PkgInst</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Fs.append("sensor.csv", "{clock},{gpio_reading}")}><Text>FsApp</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Camera.clear()}><Text>CamClr</Text></TouchableOpacity>'
         '<NativeView provider="photo" />'
         '</SafeAreaView>);\n'
@@ -3915,6 +3916,7 @@ export default function FlowPipeApp() {
         "BTN|Mic|beep:mic|primary|1",
         "BTN|Echo|beep:echo|primary|1",
         "BTN|PkgInst|pkg:install:msg|primary|1",
+        "BTN|FsApp|fs:append:sensor.csv:{clock},{gpio_reading}|primary|1",
         "BTN|CamClr|cam:clear|primary|1",
         "VIEW|photo|1",
     ]

@@ -99,6 +99,32 @@ impl OsService for FsService {
                 Err(e) => Some(e),
             };
         }
+        if let Some(rest) = cmd.strip_prefix("append:") {
+            if let Some((file_arg, payload)) = rest.split_once(':') {
+                let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
+                let file = resolve_filename(file_arg, &mut fbuf);
+                if file.is_empty() {
+                    return Some("Enter a filename first");
+                }
+                let mut expanded = alloc::string::String::new();
+                if payload.contains('{') {
+                    super::expand_vars(payload, &mut expanded);
+                } else {
+                    let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
+                    if let Some(n) = app_vm::read_str(payload.trim(), &mut vbuf) {
+                        if let Ok(s) = core::str::from_utf8(&vbuf[..n]) {
+                            expanded.push_str(s);
+                        }
+                    } else {
+                        expanded.push_str(payload);
+                    }
+                }
+                return match storage::append_line(file, expanded.as_bytes()) {
+                    Ok(()) => Some("Appended to Flash"),
+                    Err(e) => Some(e),
+                };
+            }
+        }
         if let Some(rest) = cmd.strip_prefix("save:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];

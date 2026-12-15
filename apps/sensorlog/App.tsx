@@ -52,6 +52,12 @@ export default function SensorLogApp() {
           </TouchableOpacity>
           <TouchableOpacity
             variant="secondary"
+            onPress={() => NativeModules.Fs.append("sensor.csv", "{clock},{gpio_reading}")}
+          >
+            <Text>Save CSV</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            variant="secondary"
             onPress={() => Notifications.send("Sensor", pin)}
           >
             <Text>Alert</Text>

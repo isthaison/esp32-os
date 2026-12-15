@@ -318,7 +318,10 @@ impl StudioApp {
         let busy = self.frame_busy.clone();
         let slot = self.pending_frame.clone();
         std::thread::spawn(move || {
-            if let Ok(frame) = bridge.capture_frame_from(&port) {
+            if let Ok(frame) = bridge
+                .capture_frame_fast_from(&port)
+                .or_else(|_| bridge.capture_frame_from(&port))
+            {
                 if let Ok(mut g) = slot.lock() {
                     *g = Some((port, frame));
                 }

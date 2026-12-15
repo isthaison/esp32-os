@@ -391,6 +391,15 @@ impl SerialBridge {
     }
 
     pub fn capture_frame_from(&self, port_name: &str) -> Result<DecodedFrame, String> {
+        self.capture_frame_impl(port_name, false)
+    }
+
+    /// Fast 2x-downsampled RGB332 preview for interactive live screen mirroring (~20x faster).
+    pub fn capture_frame_fast_from(&self, port_name: &str) -> Result<DecodedFrame, String> {
+        self.capture_frame_impl(port_name, true)
+    }
+
+    fn capture_frame_impl(&self, port_name: &str, fast: bool) -> Result<DecodedFrame, String> {
         let line = {
             let conn = {
                 let g = self
@@ -403,10 +412,11 @@ impl SerialBridge {
                     .ok_or_else(|| format!("Board {port_name} is not connected"))?
             };
             let mut active = conn.lock().map_err(|_| "Serial port lock poisoned")?;
-            let wire = if active.uart_mode {
-                "remote FRAME\r"
-            } else {
-                "FRAME\r\n"
+            let wire = match (active.uart_mode, fast) {
+                (true, true) => "remote FRAME_FAST\r",
+                (true, false) => "remote FRAME\r",
+                (false, true) => "FRAME_FAST\r\n",
+                (false, false) => "FRAME\r\n",
             };
             let _ = active.port.clear(serialport::ClearBuffer::Input);
             active

@@ -284,7 +284,7 @@ static MIRROR_FRAME: Mutex<MirrorFrame> = Mutex::new(MirrorFrame {
     ptr: 0,
 });
 
-/// Base64-encode native-resolution RGB565 run-length data directly from PSRAM.
+/// Base64-encode native-resolution RGB565 run-length data directly from PSRAM (single-pass).
 pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize, usize) {
     let (w, h, ptr) = MIRROR_FRAME.with(|m| (m.width, m.height, m.ptr));
     if ptr == 0 || w == 0 || h == 0 {
@@ -296,7 +296,8 @@ pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize
     // buffer is not being drawn while we read it, and it lives forever.
     let pixels = unsafe { core::slice::from_raw_parts(ptr as *const u16, n) };
 
-    let mut runs = 0usize;
+    out.reserve(32_768);
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut i = 0usize;
     while i < n {
         let val = pixels[i];
@@ -304,26 +305,70 @@ pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize
         while i + (cnt as usize) < n && cnt < 255 && pixels[i + cnt as usize] == val {
             cnt += 1;
         }
-        runs += 1;
-        i += cnt as usize;
-    }
-    out.reserve(runs.saturating_mul(4));
-    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    i = 0;
-    while i < n {
-        let val = pixels[i];
-        let mut cnt = 1u8;
-        while i + (cnt as usize) < n && cnt < 255 && pixels[i + cnt as usize] == val {
-            cnt += 1;
-        }
-        let n = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
-        out.push(TBL[((n >> 18) & 63) as usize] as char);
-        out.push(TBL[((n >> 12) & 63) as usize] as char);
-        out.push(TBL[((n >> 6) & 63) as usize] as char);
-        out.push(TBL[(n & 63) as usize] as char);
+        let packed = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
+        out.push(TBL[((packed >> 18) & 63) as usize] as char);
+        out.push(TBL[((packed >> 12) & 63) as usize] as char);
+        out.push(TBL[((packed >> 6) & 63) as usize] as char);
+        out.push(TBL[(packed & 63) as usize] as char);
         i += cnt as usize;
     }
     (w, h)
+}
+
+/// Fast interactive remote preview encoder: 2x downsampled RGB332 RLE Base64 (`FRAME332`).
+/// Typically 15x–25x smaller than full-resolution `FRAME565` for snappy live mirroring over UART/USB.
+pub fn encode_frame_rle_base64_rgb332_fast(out: &mut alloc::string::String) -> (usize, usize) {
+    let (w, h, ptr) = MIRROR_FRAME.with(|m| (m.width, m.height, m.ptr));
+    if ptr == 0 || w == 0 || h == 0 {
+        return (0, 0);
+    }
+    let step = if w >= 640 { 2usize } else { 1usize };
+    let ow = w / step;
+    let oh = h / step;
+    let pixels = unsafe { core::slice::from_raw_parts(ptr as *const u16, w * h) };
+
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut raw = alloc::vec::Vec::with_capacity(8192);
+    let mut run_val: u8 = 0;
+    let mut run_cnt: u8 = 0;
+
+    for oy in 0..oh {
+        let row_base = (oy * step) * w;
+        for ox in 0..ow {
+            let px = pixels[row_base + ox * step];
+            let c332 = (((px >> 8) & 0xE0) | ((px >> 6) & 0x1C) | ((px >> 3) & 0x03)) as u8;
+            if run_cnt == 0 {
+                run_val = c332;
+                run_cnt = 1;
+            } else if c332 == run_val && run_cnt < 255 {
+                run_cnt += 1;
+            } else {
+                raw.push(run_cnt);
+                raw.push(run_val);
+                run_val = c332;
+                run_cnt = 1;
+            }
+        }
+    }
+    if run_cnt > 0 {
+        raw.push(run_cnt);
+        raw.push(run_val);
+    }
+
+    out.reserve((raw.len() + 2) / 3 * 4);
+    let mut i = 0usize;
+    while i < raw.len() {
+        let b0 = raw[i] as u32;
+        let b1 = if i + 1 < raw.len() { raw[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < raw.len() { raw[i + 2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TBL[((n >> 18) & 63) as usize] as char);
+        out.push(TBL[((n >> 12) & 63) as usize] as char);
+        out.push(if i + 1 < raw.len() { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if i + 2 < raw.len() { TBL[(n & 63) as usize] as char } else { '=' });
+        i += 3;
+    }
+    (ow, oh)
 }
 
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).

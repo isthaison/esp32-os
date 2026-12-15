@@ -62,7 +62,7 @@ async fn usb_remote_task(mut jtag: UsbSerialJtag<'static, Blocking>) {
                 line.push(b);
             }
         }
-        time::sleep_ms(if got_any { 5 } else { 20 }).await;
+        time::sleep_ms(if got_any { 2 } else { 5 }).await;
     }
 }
 
@@ -101,6 +101,22 @@ pub fn handle_command(line: &str) -> String {
             out
         }
         "STATE" | "STATUS" => build_state_json(),
+        "FRAME_FAST" => {
+            #[cfg(feature = "has-display")]
+            {
+                let mut out = String::new();
+                out.push_str("                                ");
+                let (w, h) = crate::gui::encode_frame_rle_base64_rgb332_fast(&mut out);
+                if w == 0 || h == 0 || out.len() <= 32 {
+                    return String::from("{\"ok\":false,\"err\":\"no frame\"}");
+                }
+                let header = alloc::format!("FRAME332 {} {} ", w, h);
+                out.replace_range(..32, &header);
+                out
+            }
+            #[cfg(not(feature = "has-display"))]
+            String::from("{\"ok\":false,\"err\":\"no display\"}")
+        }
         "FRAME" => {
             #[cfg(feature = "has-display")]
             {

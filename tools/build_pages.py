@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "docs"
 SHOTS_DIR = DOCS_DIR / "screenshots"
 STORE_DIR = DOCS_DIR / "store"
+FIRMWARE_DIR = DOCS_DIR / "firmware"
 APPS_DIR = REPO_ROOT / "apps"
 INDEX_JSON = APPS_DIR / "index.json"
 
@@ -100,7 +101,17 @@ def load_apps() -> list[dict]:
     return enriched
 
 
-def render_html(apps: list[dict]) -> str:
+def load_firmware_catalog() -> dict | None:
+    cat_path = FIRMWARE_DIR / "firmware-catalog.json"
+    if not cat_path.is_file():
+        return None
+    try:
+        return json.loads(cat_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     shots = [s for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file()]
     total_eapp_kb = sum(a["size_b"] for a in apps) / 1024.0
     categories = sorted({a["category"] for a in apps})
@@ -302,6 +313,47 @@ def render_html(apps: list[dict]) -> str:
     .app-id {{ font-size: 11px; color: #79b8ff; font-family: ui-monospace, monospace; margin-bottom: 6px; }}
     .app-desc {{ font-size: 12.5px; color: var(--muted); }}
     .table-wrap {{ overflow-x: auto; padding: 8px 16px; }}
+    .flasher-panel {{ padding: 26px 26px 24px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 22px; align-items: center; }}
+    @media (max-width: 820px) {{ .flasher-panel {{ grid-template-columns: 1fr; }} }}
+    .flasher-select {{
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(18, 22, 32, 0.85);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-size: 14px;
+      font-weight: 500;
+      margin: 10px 0 14px;
+      outline: none;
+    }}
+    .flasher-select:focus {{ border-color: var(--accent); }}
+    .flasher-meta {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }}
+    .flasher-kv {{ background: rgba(16, 20, 30, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 10px 12px; }}
+    .flasher-k {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }}
+    .flasher-v {{ font-size: 13.5px; font-weight: 600; margin-top: 2px; word-break: break-word; }}
+    .flasher-cta-box {{
+      background: rgba(16, 22, 34, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: stretch;
+    }}
+    .flash-cta {{
+      width: 100%;
+      padding: 13px 20px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }}
+    .flasher-note {{ font-size: 12px; color: var(--muted); line-height: 1.5; }}
+    .flasher-note code {{ font-family: ui-monospace, monospace; color: #9ecbff; }}
+    .flasher-links {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+    esp-web-install-button {{ display: block; width: 100%; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
     th, td {{ text-align: left; padding: 12px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }}
     th {{ color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }}
@@ -333,16 +385,19 @@ def render_html(apps: list[dict]) -> str:
     #lightbox img {{ max-width: 96vw; max-height: 82vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
     #lightbox-cap {{ color: var(--text); font-size: 14px; }}
   </style>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 </head>
 <body>
   <div class="wrap">
     <header class="glass-card nav">
       <div class="brand"><span class="brand-dot"></span> ESP32-OS</div>
       <nav class="nav-links">
+        <a class="glass-pill primary" href="#flash">Web Flasher</a>
         <a class="glass-pill" href="#showcase">UI Showcase</a>
         <a class="glass-pill" href="#apps">Apps ({len(apps)})</a>
         <a class="glass-pill" href="#boards">Boards</a>
-        <a class="glass-pill primary" href="https://github.com/isthaison/esp32-os" target="_blank" rel="noreferrer">GitHub Repo</a>
+        <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">Releases</a>
+        <a class="glass-pill" href="https://github.com/isthaison/esp32-os" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
     </header>
 
@@ -352,16 +407,52 @@ def render_html(apps: list[dict]) -> str:
         ESP32-OS runs a pure <code>no_std</code> Rust kernel, unified OS Services bus, and a Mini-Yoga Flexbox + React Native Fabric UI engine directly on ESP32-P4 and ESP32-S3 hardware — captured live below at native resolution.
       </p>
       <div class="hero-actions">
-        <a class="glass-pill primary" href="#showcase">Explore Live Screenshots</a>
+        <a class="glass-pill primary" href="#flash">Flash ESP32-OS via USB</a>
+        <a class="glass-pill" href="#showcase">Live Screenshots</a>
         <a class="glass-pill" href="store/index.json">Official Store JSON</a>
-        <a class="glass-pill" href="#quickstart">Quick Start &amp; Hot Reload</a>
-        <a class="glass-pill" href="UI_DESIGN_SYSTEM.md">Liquid Glass Spec</a>
+        <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">GitHub Releases</a>
       </div>
       <div class="stats-grid">
         <div class="glass-card stat-box"><div class="stat-val">{len(apps)}</div><div class="stat-lbl">React Native TSX Apps</div></div>
         <div class="glass-card stat-box"><div class="stat-val">{total_eapp_kb:.1f} KiB</div><div class="stat-lbl">Total Compiled .eapp Size</div></div>
         <div class="glass-card stat-box"><div class="stat-val">14</div><div class="stat-lbl">Unified OS Services</div></div>
         <div class="glass-card stat-box"><div class="stat-val">60 FPS</div><div class="stat-lbl">Zero-Drift DSI &amp; RGB DMA</div></div>
+      </div>
+    </section>
+
+    <section id="flash">
+      <div class="sec-head">
+        <div>
+          <h2>Web Flasher — Install Directly from Browser</h2>
+          <p>Plug your ESP32-P4 or ESP32-S3 board into USB-C and flash the latest GitHub Release right from Chrome, Edge, or Opera — zero toolchain required.</p>
+        </div>
+        <span class="pill-badge" id="fw-version-badge">{html.escape((fw_catalog or {}).get("version", "Latest Release"))}</span>
+      </div>
+      <div class="glass-card flasher-panel">
+        <div>
+          <label for="board-select" style="font-size:13px;color:var(--muted);font-weight:600;">1. Select your target board</label>
+          <select id="board-select" class="flasher-select" onchange="selectBoard(this.value)"></select>
+          <div class="flasher-meta">
+            <div class="flasher-kv"><div class="flasher-k">Chip Family</div><div class="flasher-v" id="fw-chip">—</div></div>
+            <div class="flasher-kv"><div class="flasher-k">Display</div><div class="flasher-v" id="fw-display">—</div></div>
+            <div class="flasher-kv"><div class="flasher-k">Image Size / Flash</div><div class="flasher-v" id="fw-size">—</div></div>
+            <div class="flasher-kv"><div class="flasher-k">Peripherals</div><div class="flasher-v" id="fw-periph">—</div></div>
+          </div>
+          <div class="flasher-note" id="fw-sha">SHA-256: <code>—</code></div>
+        </div>
+        <div class="flasher-cta-box">
+          <div style="font-size:13px;color:var(--muted);font-weight:600;">2. Connect USB-C &amp; flash</div>
+          <esp-web-install-button id="web-flasher-btn" manifest="">
+            <button slot="activate" class="glass-pill primary flash-cta" id="flash-btn-label">Install ESP32-OS via USB</button>
+            <span slot="unsupported" class="flasher-note">WebSerial requires Chrome, Edge, or Opera on desktop over HTTPS. You can still download the merged <code>.bin</code> below.</span>
+            <span slot="not-allowed" class="flasher-note">WebSerial is only available over HTTPS.</span>
+          </esp-web-install-button>
+          <div class="flasher-links">
+            <a class="glass-pill" id="fw-download-btn" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">Download .bin</a>
+            <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">All Releases</a>
+          </div>
+          <div class="flasher-note" id="fw-cli">CLI: <code>espflash write-bin 0x0 esp32-os.bin</code></div>
+        </div>
       </div>
     </section>
 
@@ -447,6 +538,64 @@ python3 tools/build_pages.py</pre>
   </div>
 
   <script>
+    const INLINE_FW_CATALOG = {json.dumps(fw_catalog)};
+    let fwCatalog = INLINE_FW_CATALOG;
+
+    function formatBytes(b) {{
+      if (!b) return '—';
+      if (b >= 1048576) return (b / 1048576).toFixed(2) + ' MB';
+      return (b / 1024).toFixed(1) + ' KiB';
+    }}
+
+    function selectBoard(id) {{
+      if (!fwCatalog || !fwCatalog.boards || !fwCatalog.boards.length) return;
+      const b = fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0];
+      document.getElementById('fw-chip').textContent = b.chipFamily || b.chip || '—';
+      document.getElementById('fw-display').textContent = b.display || '—';
+      document.getElementById('fw-size').textContent = formatBytes(b.size) + ' / ' + (b.flash_size || '16mb').toUpperCase();
+      document.getElementById('fw-periph').textContent = b.peripherals || '—';
+      document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (b.sha256 ? b.sha256.slice(0, 24) + '…' : '—') + '</code>';
+      document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + b.binary + '</code>';
+      const btn = document.getElementById('web-flasher-btn');
+      btn.setAttribute('manifest', 'firmware/' + b.manifest);
+      const dl = document.getElementById('fw-download-btn');
+      dl.href = 'firmware/' + b.binary;
+      dl.setAttribute('download', b.binary);
+      document.getElementById('flash-btn-label').textContent = 'Install ' + b.name;
+    }}
+
+    function initFlasher(cat) {{
+      const sel = document.getElementById('board-select');
+      sel.innerHTML = '';
+      if (!cat || !cat.boards || !cat.boards.length) {{
+        const opt = document.createElement('option');
+        opt.textContent = 'No published firmware release found yet — see GitHub Releases';
+        sel.appendChild(opt);
+        document.getElementById('fw-version-badge').textContent = 'Publish v0.1.0 Release';
+        document.getElementById('web-flasher-btn').style.display = 'none';
+        return;
+      }}
+      fwCatalog = cat;
+      document.getElementById('fw-version-badge').textContent = cat.version + ' · ' + cat.boards.length + ' boards';
+      document.getElementById('web-flasher-btn').style.display = 'block';
+      cat.boards.forEach(b => {{
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = b.name + ' (' + (b.chipFamily || b.chip) + ' · ' + b.display + ')';
+        sel.appendChild(opt);
+      }});
+      selectBoard(cat.boards[0].id);
+    }}
+
+    if (fwCatalog && fwCatalog.boards && fwCatalog.boards.length) {{
+      initFlasher(fwCatalog);
+    }} else {{
+      fetch('firmware/firmware-catalog.json')
+        .then(r => r.ok ? r.json() : null)
+        .then(cat => initFlasher(cat))
+        .catch(() => initFlasher(null));
+    }}
+
     function openLightbox(src, cap) {{
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox-cap').textContent = cap;
@@ -499,13 +648,15 @@ def publish_store(apps: list[dict]) -> int:
 
 def main() -> int:
     apps = load_apps()
+    fw_catalog = load_firmware_catalog()
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     published = publish_store(apps)
     out = DOCS_DIR / "index.html"
-    out.write_text(render_html(apps), encoding="utf-8")
+    out.write_text(render_html(apps, fw_catalog), encoding="utf-8")
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")
     shots_found = sum(1 for s in SHOWCASE_ITEMS if (SHOTS_DIR / s["file"]).is_file())
-    print(f"Built {out.relative_to(REPO_ROOT)} ({out.stat().st_size} B, {shots_found} screenshots, {published} store apps)")
+    fw_count = len((fw_catalog or {}).get("boards", []))
+    print(f"Built {out.relative_to(REPO_ROOT)} ({out.stat().st_size} B, {shots_found} screenshots, {published} store apps, {fw_count} flasher images)")
     return 0
 
 

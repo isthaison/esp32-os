@@ -3,6 +3,8 @@ name: Deploy GitHub Pages & Official App Store
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +33,18 @@ jobs:
           python3 tools/esp32_app_sdk.py test
           python3 tools/esp32_app_sdk.py build all
           python3 tools/esp32_app_sdk.py validate all
+
+      - name: Download latest GitHub Release firmware for Web Flasher (docs/firmware/)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p docs/firmware
+          if gh release download --pattern "esp32-os-*.bin" --pattern "manifest-*.json" --pattern "firmware-catalog.json" --pattern "SHA256SUMS.txt" --dir docs/firmware --clobber; then
+            echo "Downloaded latest release firmware into docs/firmware/:"
+            ls -lh docs/firmware/
+          else
+            echo "No GitHub Release firmware found yet — Web Flasher will display release instructions."
+          fi
 
       - name: Build GitHub Pages UI Showcase & Official App Store (docs/store/)
         run: python3 tools/build_pages.py

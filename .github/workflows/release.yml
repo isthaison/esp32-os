@@ -1,0 +1,93 @@
+name: Build & Publish Firmware Release (Web Flasher)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+      boards:
+        description: "Comma-separated board IDs or 'all'"
+        required: true
+        default: "all"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version & board list
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "boards=${{ inputs.boards }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "boards=all" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Espressif Rust toolchain (espup) & espflash
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y espup espflash
+          espup install --targets esp32s3,esp32p4 --export-file ~/export-esp.sh
+          source ~/export-esp.sh
+          rustup target add --toolchain esp riscv32imafc-unknown-none-elf || true
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/esp32-os-target
+          key: ${{ runner.os }}-esp32-os-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-esp32-os-
+
+      - name: Build merged firmware images & ESP Web Tools manifests
+        run: |
+          source ~/export-esp.sh
+          python3 tools/build_release.py \
+            --version "${{ steps.meta.outputs.version }}" \
+            --boards "${{ steps.meta.outputs.boards }}" \
+            --profile release \
+            --out build/release
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.version }}
+          name: "ESP32-OS ${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## ESP32-OS ${{ steps.meta.outputs.version }}
+
+            Pre-built merged firmware images (`.bin`) and ESP Web Tools manifests (`manifest-*.json`) for direct browser flashing!
+
+            ### Flash Directly from Browser (Zero Install)
+            Open **[https://isthaison.github.io/esp32-os/#flash](https://isthaison.github.io/esp32-os/#flash)** in Chrome, Edge, or Opera, plug in your ESP32-P4 / ESP32-S3 board over USB-C, pick your board, and click **Install ESP32-OS**.
+
+            ### Flash via CLI (`esptool` / `espflash`)
+            ```bash
+            espflash write-bin 0x0 esp32-os-<board>.bin
+            ```
+          files: |
+            build/release/esp32-os-*.bin
+            build/release/manifest-*.json
+            build/release/firmware-catalog.json
+            build/release/SHA256SUMS.txt

@@ -1,6 +1,6 @@
 ---
 name: esp32-os-architecture
-description: Authoritative architecture guide for ESP32-OS: pure Rust no_std kernel, unified OS Services (src/services/), and 100% React Native Fabric UI (apps/*/App.tsx -> .eapp).
+description: Authoritative architecture guide for ESP32-OS: pure Rust no_std kernel, unified OS Services (src/services/), 100% React Native Fabric UI (apps/*/App.tsx -> .eapp), HTTPS/TLS 1.3 App Store, and GitHub Pages Web Flasher.
 ---
 
 # ESP32-OS Architecture
@@ -10,31 +10,53 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
 ## 1. Core Layers
 
 1. **Kernel & Drivers (`src/kernel/`, `src/boards/`, `src/drivers/`)**
-   - `no_std` cooperative async executor, heap, Flash `/home` (`EspFS`) & `/apps` (`EspPkg`).
-   - **Boot ordering rule (ESP32-P4 MIPI-DSI)**: Mount Flash filesystems (`storage::init()`, `pkg::init()`) **before** `board::bring_up_board()` so SPI Flash ROM cache stalls never starve the MIPI-DSI DPI FIFO.
-   - `pkg.rs` caches installed `.eapp` bytecode in RAM at boot (`code_cache`) and embeds only 5 tiny bootstrap system `.eapp`s (`launcher`, `switcher`, `wifi`, `bluetooth`, `store`, ~1.46 KiB total), which are automatically overridden if a newer version is installed in `/apps`.
+   - `no_std` cooperative async executor, PSRAM-aware heap, Flash `/home` (`EspFS`) & `/apps` (`EspPkg`).
+   - **ESP32-P4 MIPI-DSI stability rules**:
+     - Mount Flash filesystems (`storage::init()`, `pkg::init()`) and bring up audio/camera/SDIO **before** initializing MIPI-DSI + GT911 + GUI at the end of `src/boards/p4_common.rs` so Flash cache stalls never starve the DPI FIFO.
+     - `vendor/esp-hal/src/mipi_dsi/dpi.rs` tracks `VDMA_ISR_COUNT` and recovers stalled bridge/VDMA channels automatically.
+   - **ESP32-S3 RGB LCD stability rules**:
+     - `src/drivers/display/s3_rgb.rs` uses a 4-line IRAM ping-pong SRAM bounce buffer (`BOUNCE_LINES = 4`, 12.8 KiB total — do not exceed 4 lines or `s3-lcd-ev-v1-5` DRAM stack overflows alongside `esp-radio`) with `DMA_OUT_CH0` `Priority3` ISR and 14 MHz ST7262 porches (`hsw=4, hbp=88, hfp=40, vsw=4, vbp=32, vfp=13`). Never enable `lcd_always_out_en` in RGB mode.
+   - **Shared HTTP/HTTPS (TLS 1.3) client (`src/drivers/wireless/http.rs`)**:
+     - Both `net_c6.rs` (ESP32-P4 via ESP32-C6 SDIO) and `net_s3.rs` (ESP32-S3 native Wi-Fi) share `http.rs`: `embedded-tls` TLS 1.3 (`run_https_request<D: Device>`), HTTP status code validation, automatic `301/302/303/307/308` redirect following (including HTTP -> HTTPS upgrade, max 3 hops), `Transfer-Encoding: chunked` decoding, and RFC 7231 `Date:` header RTC sync.
+   - **Official App Store & Package Manager (`src/kernel/pkg.rs`)**:
+     - Default repo is `https://isthaison.github.io:443/esp32-os/store/` (served from GitHub Pages).
+     - Caches installed `.eapp` bytecode in RAM at boot (`code_cache`) and embeds only 5 tiny bootstrap system `.eapp`s (`launcher`, `switcher`, `wifi`, `bluetooth`, `store`), automatically overridden by newer versions in `/apps`. `MAX_CODE_SIZE = 3968` bytes (`apps/settings/app.eapp` is ~3816 B — watch size budget).
 
 2. **Unified OS Services (`src/services/`)**
    - Single source of truth implementing `OsService` (`name()`, `kind()`, `detail()`, `is_available()`, `resolve_var()`, `call()`).
    - Registered into `kernel::service` at boot (`services::init()`).
    - Serves **both** React Native `NativeModules` (`fabric.rs`) and Serial Shell (`svc`, `svc call <ns> <cmd>`, `svc get <tag>`).
-   - Registered services: `net`, `ble`, `pkg`, `cam`, `beep`, `display`, `fs`, `gpio`, `i2c`, `led`, `locale`, `notify`, `power`, `sys`.
+   - Registered services (14): `net`, `ble`, `pkg`, `cam`, `beep`, `display`, `fs`, `gpio`, `i2c`, `led`, `locale`, `notify`, `power`, `sys`.
+   - Camera (`src/drivers/camera/sc2336.rs`, `src/services/camera.rs`) supports persistent `/home/photo.ppm` (`40x30` P6 PPM) capture + RAM thumbnail cache rendered via `<NativeView provider="photo" />`.
 
 3. **100% React Native Fabric UI (`src/gui/runtime/`) & Liquid Glass Design System (`docs/UI_DESIGN_SYSTEM.md`)**
    - `Screen::AppHost` is the **only** UI screen in `src/gui/apps/mod.rs` (`APP_TABLE`); zero legacy Rust app screens remain.
-   - **Authoritative UI Design Spec**: Follow `docs/UI_DESIGN_SYSTEM.md` (based on Apple WWDC 2025 Session 356 — *Liquid Glass*): 2-layer separation (Content Layer vs. Liquid Glass Control Layer, no Glass-on-Glass), Capsule/Concentric/Fixed geometry, pure React Native `style` + `StyleSheet.create` (no redundant custom components), ≥ 44 px touch targets, zero Flash I/O during live touch drags (`set_brightness_live()`).
-   - **Multi-Screen Navigation**: Apps with sub-views use `<Navigator initial="main" icon="...">` + `<Screen name="..." title="...">` + `navigation.navigate("name")` / `navigation.goBack()` (`SCR|...|ENDSCR`, `NAV_STACK` depth 6, automatic `< Back` vs `< Home` pinned iOS Navigation Bar).
-   - All screens — including `launcher`, `switcher`, `wifi`, `bluetooth`, `store`, `control`, `files`, `settings`, `camera`, `tasks`, `sysmon`, and user/example apps (30 apps total in `apps/index.json`) — are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
-   - Core Fabric primitives: `<Navigator>`, `<Screen>`, `<SafeAreaView>`, `<ScrollView>`, `<View>`, `<TouchableOpacity>`, `<Text>` (with full `style` support: `flexDirection`, `flex`, `width`, `height`, `padding`, `gap`, `backgroundColor`, `borderRadius`, `color`, `textAlign`, `fontSize`), `<AppGrid />`, `<Dock />`, `<RecentList />`, `<List>` / `<FlatList>` (`wifi_aps`, `ble_devices`, `pkg_remote`, `pkg_installed`, `fs_files`, `sd_files`, `tasks`, `services`, `dmesg`, `notifs`, `gpio_pins`, `i2c_devs`, or static `data` + `renderItem`), `<NativeView provider="cam" />`, `<TextInput />` (auto-pops up touch QWERTY keyboard), `<Slider />`, `<ProgressBar />` (binds to app state or live OS telemetry like `heap_pct`/`battery`/`brightness`/`volume`/`gpio_adc_pct`), `<Switch />`.
-   - Full React Hooks (`useState`, `useReducer`, `useRef`, `useMemo`, `useCallback`, `useEffect`, `useInterval`), JSX list rendering (`.map()`, `.flatMap()`, `.filter()`, `.slice()`, `.reverse()`, `Array.from()`), and function control flow (`for`, `while`, `do...while`, `for...of`, `.forEach()`, `if/else if/else`, `switch/case`).
-   - **Live USB / Studio Hot-Reload**: `python3 tools/esp32_app_sdk.py reload <app>` (or `watch <app>`, or PC Studio's *Apps (Hot Reload)* tab / MCP `reload_app`) pushes `.eapp` over chunked USB serial (`pkg push-begin/chunk/commit`) without flashing firmware.
+   - **Authoritative UI Design Spec**: Follow `docs/UI_DESIGN_SYSTEM.md` (Apple WWDC 2025 Session 356 — *Liquid Glass*):
+     - Dark smoked translucent cards (`smoked_card()`), 45° diagonal specular rim (`liquid_glass()`), Capsule buttons/Dock/slider thumbs, 2-layer separation (Content Layer vs. Liquid Glass Control Layer, no Glass-on-Glass), ≥ 44 px touch targets, zero Flash I/O during live touch drags (`set_brightness_live()`).
+     - `src/gui/canvas.rs` (`Canvas::lookup_bitmap()`) includes Unicode UI glyphs (`·`, `•`, `°`, `—`, `–`, `→`, `←`, `±`, `×`, `÷`, `…`).
+   - **Multi-Screen Navigation**: `<Navigator initial="main" icon="...">` + `<Screen name="..." title="...">` + `navigation.navigate("name")` / `navigation.goBack()` (`SCR|...|ENDSCR`, `NAV_STACK` depth 6, automatic `< Back` vs `< Home` pinned iOS Navigation Bar).
+   - All 30 apps (`apps/index.json`) are authored in TypeScript/TSX (`apps/<id>/App.tsx` using `@esp32-os/react-native`), compiled to `.eapp` by `tools/esp32_app_sdk.py`, laid out by Mini-Yoga Flexbox (`layout.rs`), rendered by Mini-Fabric (`fabric.rs`), and executed by `kernel::app_vm`.
+   - Core Fabric primitives: `<Navigator>`, `<Screen>`, `<SafeAreaView>`, `<ScrollView>`, `<View>`, `<TouchableOpacity>`, `<Text>`, `<AppGrid />`, `<Dock />`, `<RecentList />`, `<List>` / `<FlatList>`, `<NativeView provider="cam" | "photo" />`, `<TextInput />`, `<Slider />`, `<ProgressBar />`, `<Switch />`.
+   - Full React Hooks (`useState`, `useReducer`, `useRef`, `useMemo`, `useCallback`, `useEffect`, `useInterval`), JSX list rendering (`.map()`, `.flatMap()`, `.filter()`, `.slice()`, `.reverse()`, `Array.from()`), and function control flow (`for`, `while`, `do...while`, `for...of`, `.forEach()`, `if/else`, `switch/case`).
 
-## 2. Adding a New App or OS Capability
+4. **GitHub Pages, Releases & Web Flasher (`tools/`, `.github/workflows/`)**
+   - `tools/build_release.py`: Builds `--release` merged `.bin` images (`espflash save-image --merge --skip-padding`, using `partitions/bootloader-p4-v01.bin` for P4), ESP Web Tools manifests (`manifest-<board>.json`), `firmware-catalog.json`, and `SHA256SUMS.txt`.
+   - `tools/build_pages.py`: Generates `docs/index.html` (Liquid Glass UI Showcase + **ESP Web Tools** `#flash` Web Flasher + 30-app catalog) and mirrors all compiled `.eapp` packages into `docs/store/` (gitignored, built in CI).
+   - `tools/capture_showcase.py`: Captures native PNG screenshots from connected P4/S3 boards via PC Studio HTTP MCP (`127.0.0.1:8765/mcp`) into `docs/screenshots/`.
+   - `.github/workflows/release.yml`: Triggered on `v*` tags / `workflow_dispatch` to build & attach merged `.bin` + manifests to GitHub Releases.
+   - `.github/workflows/pages.yml`: Triggered on `push` to `main` or `release: [published]`; downloads latest release firmware into `docs/firmware/` (same-origin, zero CORS) and deploys GitHub Pages.
 
-1. **Add capability (if needed)** in `src/services/<domain>.rs`, register in `SERVICES` (`src/services/mod.rs`), and declare its TypeScript signature in `sdk/react-native/index.d.ts` + mapping in `tools/esp32_app_sdk.py`.
-2. **Create app** in `apps/<id>/App.tsx` + `apps/<id>/manifest.json`, and register it in `apps/index.json`.
-3. **Compile & validate** all apps before building firmware:
+## 2. Standard Verification Checklist
+
+1. **Apps & SDK**:
    ```bash
-   python3 tools/esp32_app_sdk.py test && python3 tools/esp32_app_sdk.py build all && python3 tools/esp32_app_sdk.py validate all
+   tsc -p apps/tsconfig.json
+   python3 tools/esp32_app_sdk.py test
+   python3 tools/esp32_app_sdk.py build all
+   python3 tools/esp32_app_sdk.py validate all
+   python3 tools/build_pages.py
    ```
-4. **Build firmware** for target boards (`build_firmware(board="p4-function-ev")` and `cargo +esp build-s3-lcd-ev-v1-5`).
+2. **Firmware Builds**:
+   - ESP32-P4: `build_firmware(board="p4-function-ev")` (or `cargo build-p4`)
+   - ESP32-S3: `source ~/export-esp.sh && cargo +esp build-s3-lcd-ev-v1-5`
+3. **Git Hygiene**: Never run `git add -A` (avoid committing `build/`, `tools/__pycache__/`, or temporary files); stage only explicitly modified files.

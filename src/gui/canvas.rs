@@ -8,7 +8,7 @@ use core::fmt;
 
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 
-use super::theme::Color;
+use super::theme::{self, Color, ThemeMode};
 
 /// Width of a glyph cell, in pixels.
 pub const GLYPH_W: i32 = 8;
@@ -128,7 +128,7 @@ impl<'a> Canvas<'a> {
 
     /// Blend a single pixel with `alpha` (`0..=255`).
     #[inline(always)]
-    fn pixel_alpha(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
+    pub fn pixel_alpha(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
         if x >= 0 && y >= 0 && x < self.width && y < self.height && alpha > 0 {
             let idx = (y * self.width + x) as usize;
             if alpha == 255 {
@@ -267,17 +267,30 @@ impl<'a> Canvas<'a> {
         }
         // 2. Uniform smoked translucent glass body (no plastic top-half sheen)
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Diagonal 45-degree specular rim (top-left + bottom-right glass refraction)
+        // 3. Subtle 45-degree specular rim (cool-slate in Dark mode, pearl in Light mode;
+        //    never harsh pure-white chalky borders).
+        let is_light = theme::mode() == ThemeMode::Light;
+        let rim_hi = if is_light {
+            theme::rgb(255, 255, 255)
+        } else {
+            theme::rgb(176, 194, 224)
+        };
+        let rim_lo = if is_light {
+            theme::rgb(174, 184, 200)
+        } else {
+            theme::rgb(148, 166, 196)
+        };
         for row in 0..h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
             if row == 0 || row == h - 1 {
                 let inner_x = x + dx + 1;
                 let inner_w = w - 2 * (dx + 1);
+                let rim_c = if row == 0 { rim_hi } else { rim_lo };
                 if inner_w > 0 {
                     let segs: [u8; 4] = if row == 0 {
-                        [142, 102, 66, 40]
+                        [62, 40, 24, 14]
                     } else {
-                        [34, 54, 86, 122]
+                        [12, 20, 32, 46]
                     };
                     let seg_w = (inner_w / 4).max(1);
                     for (si, &sa) in segs.iter().enumerate() {
@@ -288,42 +301,42 @@ impl<'a> Canvas<'a> {
                             seg_w
                         };
                         if sw > 0 {
-                            self.fill_rect_alpha(sx, y + row, sw, 1, Color(0xFFFF), sa);
+                            self.fill_rect_alpha(sx, y + row, sw, 1, rim_c, sa);
                         }
                     }
                 }
-                let left_a = if row == 0 { 142u32 } else { 34u32 };
-                let right_a = if row == 0 { 40u32 } else { 122u32 };
+                let left_a = if row == 0 { 62u32 } else { 12u32 };
+                let right_a = if row == 0 { 14u32 } else { 46u32 };
                 let laa = ((edge_a as u32 * left_a) >> 8) as u8;
                 let raa = ((edge_a as u32 * right_a) >> 8) as u8;
                 if laa > 0 {
-                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), laa);
+                    self.pixel_alpha(x + dx, y + row, rim_c, laa);
                 }
                 if raa > 0 && w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), raa);
+                    self.pixel_alpha(x + w - 1 - dx, y + row, rim_c, raa);
                 }
             } else {
                 let left_rim: u32 = if row < r {
-                    126
+                    48
                 } else if row < h / 2 {
-                    72
+                    24
                 } else {
-                    34
+                    10
                 };
                 let right_rim: u32 = if row >= h - r {
-                    112
+                    40
                 } else if row >= h / 2 {
-                    64
+                    20
                 } else {
-                    32
+                    10
                 };
                 let laa = ((edge_a as u32 * left_rim) >> 8) as u8;
                 let raa = ((edge_a as u32 * right_rim) >> 8) as u8;
                 if laa > 0 {
-                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), laa);
+                    self.pixel_alpha(x + dx, y + row, rim_hi, laa);
                 }
                 if raa > 0 && w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), raa);
+                    self.pixel_alpha(x + w - 1 - dx, y + row, rim_lo, raa);
                 }
             }
         }
@@ -348,36 +361,39 @@ impl<'a> Canvas<'a> {
         let sh_x = x + (r / 2).max(2);
         let sh_w = (w - r.max(4)).max(0);
         if sh_w > 0 {
-            self.fill_rect_alpha(sh_x, y + h, sh_w, 2, Color(0x0000), 26);
+            self.fill_rect_alpha(sh_x, y + h, sh_w, 2, Color(0x0000), 22);
         }
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        for row in 0..h {
+        // Whisper-quiet top-only hairline (cool slate in Dark mode, soft gray in Light mode)
+        // so cards blend smoothly without a chalky white outline.
+        let rim = if theme::mode() == ThemeMode::Light {
+            theme::rgb(184, 192, 206)
+        } else {
+            theme::rgb(132, 146, 172)
+        };
+        let top_rows = r.max(1).min(h);
+        for row in 0..top_rows {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
             let rim_a: u32 = if row == 0 {
-                48
-            } else if row < r {
-                34
-            } else if row == h - 1 {
-                24
+                26
             } else {
-                18
+                // Fade out smoothly around the upper corner arc
+                ((18 * (top_rows - row)) / top_rows).max(0) as u32
             };
-            let aa = ((edge_a as u32 * rim_a) >> 8) as u8;
-            if row == 0 || row == h - 1 {
+            if rim_a == 0 {
+                continue;
+            }
+            if row == 0 {
                 let inner_w = w - 2 * (dx + 1);
                 if inner_w > 0 {
-                    self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), rim_a as u8);
+                    self.fill_rect_alpha(x + dx + 1, y, inner_w, 1, rim, rim_a as u8);
                 }
-                if aa > 0 {
-                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
-                    if w - 1 - dx > dx {
-                        self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
-                    }
-                }
-            } else if aa > 0 {
-                self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
+            }
+            let aa = ((edge_a as u32 * rim_a) >> 8) as u8;
+            if aa > 0 {
+                self.pixel_alpha(x + dx, y + row, rim, aa);
                 if w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
+                    self.pixel_alpha(x + w - 1 - dx, y + row, rim, aa);
                 }
             }
         }
@@ -456,6 +472,207 @@ impl<'a> Canvas<'a> {
         // Top and bottom edges between the corner arcs.
         self.hline(x + r, y, w - 2 * r, color);
         self.hline(x + r, y + h - 1, w - 2 * r, color);
+    }
+
+    /// Anti-aliased filled circle using Q4 fixed-point coordinates (`16 = 1 px`).
+    pub fn aa_circle(&mut self, cx_q4: i32, cy_q4: i32, r_q4: i32, color: Color) {
+        if r_q4 <= 0 {
+            return;
+        }
+        let x0 = ((cx_q4 - r_q4 - 16) >> 4).max(0);
+        let y0 = ((cy_q4 - r_q4 - 16) >> 4).max(0);
+        let x1 = ((cx_q4 + r_q4 + 31) >> 4).min(self.width);
+        let y1 = ((cy_q4 + r_q4 + 31) >> 4).min(self.height);
+        for py in y0..y1 {
+            let dy = py * 16 + 8 - cy_q4;
+            let dy2 = (dy * dy) as u32;
+            for px in x0..x1 {
+                let dx = px * 16 + 8 - cx_q4;
+                let d = isqrt32((dx * dx) as u32 + dy2) as i32;
+                let sd = d - r_q4;
+                if sd <= -8 {
+                    self.pixel(px, py, color);
+                } else if sd < 8 {
+                    let a = (((8 - sd) * 255) >> 4) as u8;
+                    self.pixel_alpha(px, py, color, a);
+                }
+            }
+        }
+    }
+
+    /// Anti-aliased hollow ring using Q4 fixed-point coordinates (`16 = 1 px`).
+    pub fn aa_ring(&mut self, cx_q4: i32, cy_q4: i32, r_out_q4: i32, r_in_q4: i32, color: Color) {
+        if r_out_q4 <= r_in_q4 || r_out_q4 <= 0 {
+            return;
+        }
+        let x0 = ((cx_q4 - r_out_q4 - 16) >> 4).max(0);
+        let y0 = ((cy_q4 - r_out_q4 - 16) >> 4).max(0);
+        let x1 = ((cx_q4 + r_out_q4 + 31) >> 4).min(self.width);
+        let y1 = ((cy_q4 + r_out_q4 + 31) >> 4).min(self.height);
+        for py in y0..y1 {
+            let dy = py * 16 + 8 - cy_q4;
+            let dy2 = (dy * dy) as u32;
+            for px in x0..x1 {
+                let dx = px * 16 + 8 - cx_q4;
+                let d = isqrt32((dx * dx) as u32 + dy2) as i32;
+                let sd = (d - r_out_q4).max(r_in_q4 - d);
+                if sd <= -8 {
+                    self.pixel(px, py, color);
+                } else if sd < 8 {
+                    let a = (((8 - sd) * 255) >> 4) as u8;
+                    self.pixel_alpha(px, py, color, a);
+                }
+            }
+        }
+    }
+
+    /// Anti-aliased 90-degree top arc with rounded end-caps (Q4 fixed-point, `16 = 1 px`).
+    /// Ideal for crisp SF-Symbols-style Wi-Fi signal waves.
+    pub fn aa_arc_top(&mut self, cx_q4: i32, cy_q4: i32, r_mid_q4: i32, half_w_q4: i32, color: Color) {
+        if r_mid_q4 <= 0 || half_w_q4 <= 0 {
+            return;
+        }
+        let r_out = r_mid_q4 + half_w_q4;
+        // Endpoints at +/-45 degrees around straight up: cos(45°) ≈ 181/256
+        let cap_xy = (r_mid_q4 * 181) >> 8;
+        let x0 = ((cx_q4 - cap_xy - half_w_q4 - 16) >> 4).max(0);
+        let y0 = ((cy_q4 - r_out - 16) >> 4).max(0);
+        let x1 = ((cx_q4 + cap_xy + half_w_q4 + 31) >> 4).min(self.width);
+        let y1 = ((cy_q4 - cap_xy + half_w_q4 + 31) >> 4).min(self.height);
+        for py in y0..y1 {
+            let dy = py * 16 + 8 - cy_q4;
+            for px in x0..x1 {
+                let dx = px * 16 + 8 - cx_q4;
+                let adx = dx.abs();
+                let dist = if dy < 0 && adx <= -dy {
+                    let d = isqrt32((dx * dx + dy * dy) as u32) as i32;
+                    (d - r_mid_q4).abs()
+                } else {
+                    let ex = adx - cap_xy;
+                    let ey = dy + cap_xy;
+                    isqrt32((ex * ex + ey * ey) as u32) as i32
+                };
+                let sd = dist - half_w_q4;
+                if sd <= -8 {
+                    self.pixel(px, py, color);
+                } else if sd < 8 {
+                    let a = (((8 - sd) * 255) >> 4) as u8;
+                    self.pixel_alpha(px, py, color, a);
+                }
+            }
+        }
+    }
+
+    /// Anti-aliased capsule-capped line segment in Q4 fixed-point (`16 = 1 px`).
+    /// Uses pure 32-bit integer arithmetic for speed and RV32/Xtensa portability.
+    pub fn aa_line_thick(
+        &mut self,
+        x0_q4: i32,
+        y0_q4: i32,
+        x1_q4: i32,
+        y1_q4: i32,
+        half_w_q4: i32,
+        color: Color,
+    ) {
+        if half_w_q4 <= 0 {
+            return;
+        }
+        let pad = half_w_q4 + 24;
+        let bx0 = ((x0_q4.min(x1_q4) - pad) >> 4).max(0);
+        let by0 = ((y0_q4.min(y1_q4) - pad) >> 4).max(0);
+        let bx1 = ((x0_q4.max(x1_q4) + pad + 15) >> 4).min(self.width);
+        let by1 = ((y0_q4.max(y1_q4) + pad + 15) >> 4).min(self.height);
+        let vx = x1_q4 - x0_q4;
+        let vy = y1_q4 - y0_q4;
+        // Scale down projection vectors if the segment exceeds ~64 px so dot*256 stays in i32.
+        let shift: u32 = if vx.abs().max(vy.abs()) > 1024 { 2 } else { 0 };
+        let svx = vx >> shift;
+        let svy = vy >> shift;
+        let len2 = svx * svx + svy * svy;
+        for py in by0..by1 {
+            let wy = py * 16 + 8 - y0_q4;
+            let swy = wy >> shift;
+            for px in bx0..bx1 {
+                let wx = px * 16 + 8 - x0_q4;
+                let (qx, qy) = if len2 == 0 {
+                    (wx, wy)
+                } else {
+                    let swx = wx >> shift;
+                    let dot = swx * svx + swy * svy;
+                    let t_q8 = if dot <= 0 {
+                        0
+                    } else if dot >= len2 {
+                        256
+                    } else {
+                        ((dot as u32) << 8) as i32 / len2
+                    };
+                    (wx - ((vx * t_q8) >> 8), wy - ((vy * t_q8) >> 8))
+                };
+                let d = isqrt32((qx * qx + qy * qy) as u32) as i32;
+                let sd = d - half_w_q4;
+                if sd <= -8 {
+                    self.pixel(px, py, color);
+                } else if sd < 8 {
+                    let a = (((8 - sd) * 255) >> 4) as u8;
+                    self.pixel_alpha(px, py, color, a);
+                }
+            }
+        }
+    }
+
+    /// Anti-aliased filled triangle in Q4 fixed-point (`16 = 1 px`).
+    /// Uses pure 32-bit integer arithmetic.
+    #[allow(clippy::too_many_arguments)]
+    pub fn aa_triangle(
+        &mut self,
+        x0_q4: i32,
+        y0_q4: i32,
+        x1_q4: i32,
+        y1_q4: i32,
+        x2_q4: i32,
+        y2_q4: i32,
+        color: Color,
+    ) {
+        let bx0 = ((x0_q4.min(x1_q4).min(x2_q4) - 16) >> 4).max(0);
+        let by0 = ((y0_q4.min(y1_q4).min(y2_q4) - 16) >> 4).max(0);
+        let bx1 = ((x0_q4.max(x1_q4).max(x2_q4) + 31) >> 4).min(self.width);
+        let by1 = ((y0_q4.max(y1_q4).max(y2_q4) + 31) >> 4).min(self.height);
+        let area = (x1_q4 - x0_q4) * (y2_q4 - y0_q4) - (y1_q4 - y0_q4) * (x2_q4 - x0_q4);
+        if area == 0 {
+            return;
+        }
+        let sign: i32 = if area > 0 { 1 } else { -1 };
+        let edges = [
+            (x0_q4, y0_q4, x1_q4 - x0_q4, y1_q4 - y0_q4),
+            (x1_q4, y1_q4, x2_q4 - x1_q4, y2_q4 - y1_q4),
+            (x2_q4, y2_q4, x0_q4 - x2_q4, y0_q4 - y2_q4),
+        ];
+        let lens = [
+            (isqrt32((edges[0].2 * edges[0].2 + edges[0].3 * edges[0].3) as u32) as i32).max(1),
+            (isqrt32((edges[1].2 * edges[1].2 + edges[1].3 * edges[1].3) as u32) as i32).max(1),
+            (isqrt32((edges[2].2 * edges[2].2 + edges[2].3 * edges[2].3) as u32) as i32).max(1),
+        ];
+        for py in by0..by1 {
+            let qy = py * 16 + 8;
+            for px in bx0..bx1 {
+                let qx = px * 16 + 8;
+                let mut max_sd = i32::MIN;
+                for i in 0..3 {
+                    let (ex, ey, dx, dy) = edges[i];
+                    let cross = sign * ((qx - ex) * dy - (qy - ey) * dx);
+                    let sd = cross / lens[i];
+                    if sd > max_sd {
+                        max_sd = sd;
+                    }
+                }
+                if max_sd <= -8 {
+                    self.pixel(px, py, color);
+                } else if max_sd < 8 {
+                    let a = (((8 - max_sd) * 255) >> 4) as u8;
+                    self.pixel_alpha(px, py, color, a);
+                }
+            }
+        }
     }
 
     /// Vertical gradient rectangle.

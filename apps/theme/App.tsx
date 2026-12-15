@@ -1,15 +1,18 @@
 import {
+  useState,
   SafeAreaView,
   ScrollView,
   View,
   Text,
   TouchableOpacity,
   ProgressBar,
+  Slider,
   StyleSheet,
   NativeModules,
 } from "@esp32-os/react-native";
 
 export default function ThemeApp() {
+  const [bri, setBri] = useState(80);
   const accents = [
     { id: "teal" as const, label: "Teal", bg: styles.swTeal },
     { id: "blue" as const, label: "Blue", bg: styles.swBlue },
@@ -25,7 +28,8 @@ export default function ThemeApp() {
           <Text style={styles.label}>Mode / Accent</Text>
           <Text style={styles.val}>{theme} - {accent}</Text>
         </View>
-        <ProgressBar label="Backlight" state="brightness" max={100} />
+        <ProgressBar label="Backlight ({brightness})" state="brightness" max={100} />
+        <Slider label="Brightness %" state="bri" min={10} max={100} onValueChange="display:bright" />
         <View style={styles.swatchRow}>
           {accents.map((a) => (
             <TouchableOpacity

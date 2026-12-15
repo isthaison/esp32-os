@@ -16,6 +16,7 @@ import {
 } from "@esp32-os/react-native";
 
 export default function TimeApp() {
+  const [clkTick, setClkTick] = useState(0);
   const [swTicks, setSwTicks] = useState(0);
   const [swRun, setSwRun] = useState(false);
   const [laps, setLaps] = useState(0);
@@ -24,6 +25,10 @@ export default function TimeApp() {
   const swMin = useMemo(() => Math.floor(swTicks / 600), [swTicks]);
   const swSec = useMemo(() => Math.floor(swTicks / 10) % 60, [swTicks]);
   const swTenth = useMemo(() => swTicks % 10, [swTicks]);
+
+  useInterval(() => {
+    setClkTick(t => t + 1);
+  }, 1000);
 
   useInterval(() => {
     if (swRun) {

@@ -1,3 +1,4 @@
+STATE|bri=80
 ICON|brightness
 H|Appearance|{theme} - {accent}
 COL|8|1|0
@@ -5,7 +6,8 @@ ROW|8|0|44|0|10|card|14
 TEXT|Mode / Accent|1|||1
 TEXT|{theme} - {accent}|1|muted|right|0|180
 END
-BAR|Backlight|brightness|100
+BAR|Backlight ({brightness})|brightness|100
+SLD|Brightness %|bri|10|100|display:bright
 ROW|8|0|56
 COL|8|1|0|0|10|#30B0C7|16|display:accent:teal
 TEXT|Teal|1|white|center|1

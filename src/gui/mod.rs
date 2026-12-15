@@ -1131,6 +1131,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
     let width = display.width();
     let height = display.height();
     let mut tick: u8 = 0;
+    let mut last_clock_min: u32 = u32::MAX;
 
     loop {
         drain_input_events();
@@ -1161,6 +1162,16 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
 
         if tick % 5 == 0 {
             runtime::fabric::tick(now_ms);
+            if tick % 50 == 0 {
+                // Trigger one redraw when the displayed HH:MM minute rolls over (keeps S3 DMA bus idle otherwise).
+                let cur_min = time::wall_hms()
+                    .map(|(h, m, _)| (h as u32) * 60 + (m as u32))
+                    .unwrap_or_else(|| ((time::seconds() / 60) % 1440) as u32);
+                if cur_min != last_clock_min {
+                    last_clock_min = cur_min;
+                    STATE.with(|state| state.dirty = true);
+                }
+            }
             // Idle auto-dim (at 50% of timeout, min 10s) and auto-lock (at 100% of timeout)
             let timeout_s = crate::kernel::config::current().auto_lock_secs;
             if timeout_s > 0 {

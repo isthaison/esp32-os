@@ -1,3 +1,4 @@
+STATE|clkTick=0
 STATE|swTicks=0
 STATE|swRun=0
 STATE|laps=0
@@ -43,6 +44,7 @@ BTN|Reset|ev3|danger|1
 END
 END
 ENDSCR
+TIMER|1000|set clkTick=clkTick+1
 TIMER|100|if swRun then set swTicks=swTicks+1
 ON|ev1|set swRun=!swRun
 ON|ev2|set laps=laps+1;set lastLapSec=swTicks/10;beep:1046:50

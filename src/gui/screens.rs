@@ -84,9 +84,10 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
         draw_lock_screen(canvas, frame, 0);
         return;
     }
-    // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
+    // Home screen paints its own full-screen edge-to-edge wallpaper; other apps get a subtle
+    // ambient gradient backdrop so translucent Liquid Glass cards & pills visibly refract color.
     if !is_home_screen() {
-        canvas.fill(theme::bg());
+        draw_app_backdrop(canvas);
     }
     apps::draw(canvas, frame);
     top_bar(canvas, frame);
@@ -122,9 +123,10 @@ pub fn splash(canvas: &mut Canvas) {
     let cx = canvas.width() / 2;
     let cy = canvas.height() / 2;
     let compact = canvas.height() < 240;
-    // Home screen paints its own full-screen edge-to-edge wallpaper; skip redundant 1.2MB fill!
+    // Home screen paints its own full-screen edge-to-edge wallpaper; other apps get a subtle
+    // ambient gradient backdrop so translucent Liquid Glass cards & pills visibly refract color.
     if !is_home_screen() {
-        canvas.fill(theme::bg());
+        draw_app_backdrop(canvas);
     }
     if compact {
         icons::draw_os_logo(canvas, cx - 26, cy - 52, 52);
@@ -144,14 +146,53 @@ fn is_home_screen() -> bool {
     core::str::from_utf8(&buf[..len]).ok() == Some("launcher")
 }
 
+fn draw_app_backdrop(canvas: &mut Canvas) {
+    let w = canvas.width();
+    let h = canvas.height().max(1);
+    let is_light = theme::mode() == theme::ThemeMode::Light;
+    let (c_top, c_mid, c_bot) = if is_light {
+        (
+            theme::rgb(220, 234, 252),
+            theme::rgb(240, 242, 250),
+            theme::rgb(224, 240, 248),
+        )
+    } else {
+        (
+            theme::rgb(8, 18, 44),
+            theme::rgb(18, 22, 48),
+            theme::rgb(10, 32, 54),
+        )
+    };
+    let half = (h / 2).max(1);
+    for row in 0..h {
+        let col = if row < half {
+            let t = ((row * 255) / half) as u8;
+            Canvas::lerp_color(c_top, c_mid, t)
+        } else {
+            let t = (((row - half) * 255) / (h - half).max(1)) as u8;
+            Canvas::lerp_color(c_mid, c_bot, t)
+        };
+        canvas.fill_rect(0, row, w, 1, col);
+    }
+    // Soft luminous accent glow behind top glass controls
+    let orb_w = (w * 2 / 5).max(120);
+    let orb_h = (h / 3).max(80);
+    canvas.round_rect_alpha(
+        w / 6,
+        -orb_h / 3,
+        orb_w,
+        orb_h,
+        orb_h / 2,
+        theme::accent(),
+        if is_light { 26 } else { 34 },
+    );
+}
+
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     let width = canvas.width();
     let height = canvas.height();
     let bar_h = top_bar_h(height);
     let on_home = is_home_screen();
-    if !on_home {
-        canvas.fill_rect(0, 0, width, bar_h, theme::chrome());
-    }
 
     // Left: iPhone-style live clock (HH:MM or hh:MM AM/PM)
     let mut clock = FmtBuf::<16>::new();

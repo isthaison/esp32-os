@@ -238,8 +238,8 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// WWDC 2025 Liquid Glass floating surface: soft multi-layer shadow +
-    /// sub-pixel AA translucent body + soft curved glass sheen (zero jagged white border).
+    /// WWDC 2025 Liquid Glass floating surface: soft drop shadow + translucent
+    /// glass body + curved upper specular sheen + crisp lensing rim highlight.
     pub fn liquid_glass(
         &mut self,
         x: i32,
@@ -254,15 +254,15 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Soft feathered elevation drop shadow (single pass to halve PSRAM bandwidth)
-        self.round_rect_alpha(x, y + 4, w, h, r, Color(0x0000), 38);
+        // 1. Soft feathered elevation drop shadow
+        self.round_rect_alpha(x, y + 5, w, h, r, Color(0x0000), 64);
         // 2. Alpha-blended translucent glass body (sub-pixel AA corners)
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Gentle upper-half glass reflection sheen (strictly inside AA boundary)
-        let sheen_h = (h * 2 / 5).max(2);
+        // 3. Curved upper-half glass reflection sheen (clearly visible on RGB565)
+        let sheen_h = (h * 5 / 12).max(3);
         for row in 0..sheen_h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            let base_a = (24 - (row * 22 / sheen_h)).clamp(2, 24) as u8;
+            let base_a = (62 - (row * 56 / sheen_h)).clamp(4, 62) as u8;
             let inner_w = w - 2 * (dx + 1);
             if inner_w > 0 {
                 self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), base_a);
@@ -275,15 +275,21 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
-        // 4. Ultra-subtle anti-aliased inner glass rim (soft, never harsh or jagged)
+        // 4. Crisp specular lensing rim (bright top lip + soft side contours + bottom bounce)
         for row in 0..h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            let rim_a: u8 = if row < r {
-                70
+            let rim_a: u8 = if row == 0 {
+                175
+            } else if row == 1 {
+                105
+            } else if row < r {
+                118
+            } else if row == h - 1 {
+                88
             } else if row < h / 2 {
-                42
+                68
             } else {
-                26
+                48
             };
             let aa = ((edge_a as u32 * rim_a as u32) >> 8) as u8;
             if row == 0 || row == h - 1 {
@@ -476,6 +482,27 @@ impl<'a> Canvas<'a> {
 
     // ── Text ────────────────────────────────────────────────────────────────
 
+    /// Look up an 8x8 bitmap for common UI Unicode symbols (`·`, `•`, `°`, `—`, `→`, `×`, `÷`) or ASCII.
+    fn lookup_bitmap(base: char) -> [u8; 8] {
+        match base {
+            '·' => [0x00, 0x00, 0x00, 0x18, 0x18, 0x00, 0x00, 0x00],
+            '•' => [0x00, 0x00, 0x18, 0x3C, 0x3C, 0x18, 0x00, 0x00],
+            '°' => [0x18, 0x24, 0x24, 0x18, 0x00, 0x00, 0x00, 0x00],
+            '—' | '–' => [0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00],
+            '→' => [0x00, 0x10, 0x20, 0x7E, 0x20, 0x10, 0x00, 0x00],
+            '←' => [0x00, 0x08, 0x04, 0x7E, 0x04, 0x08, 0x00, 0x00],
+            '±' => [0x00, 0x18, 0x7E, 0x18, 0x00, 0x7E, 0x00, 0x00],
+            '×' => [0x00, 0x42, 0x24, 0x18, 0x24, 0x42, 0x00, 0x00],
+            '÷' => [0x00, 0x18, 0x00, 0x7E, 0x00, 0x18, 0x00, 0x00],
+            '…' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00],
+            _ => BASIC_FONTS.get(base).unwrap_or_else(|| {
+                BASIC_FONTS
+                    .get('?')
+                    .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
+            }),
+        }
+    }
+
     /// Compute tight proportional `(left_trim, advance_w)` for an 8x8 glyph.
     fn proportional_metrics(ch: char) -> (i32, i32) {
         if ch == ' ' {
@@ -485,11 +512,7 @@ impl<'a> Canvas<'a> {
             return (0, 12);
         }
         let (base, _, _) = decompose_vi(ch);
-        let bitmap = BASIC_FONTS.get(base).unwrap_or_else(|| {
-            BASIC_FONTS
-                .get('?')
-                .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
-        });
+        let bitmap = Self::lookup_bitmap(base);
         let mut min_c = 8i32;
         let mut max_c = -1i32;
         for &bits in &bitmap {
@@ -591,11 +614,7 @@ impl<'a> Canvas<'a> {
         if ch == ' ' {
             return 4;
         }
-        let bitmap = BASIC_FONTS.get(base).unwrap_or_else(|| {
-            BASIC_FONTS
-                .get('?')
-                .unwrap_or([0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF])
-        });
+        let bitmap = Self::lookup_bitmap(base);
         let (trim, adv) = Self::proportional_metrics(ch);
 
         if scale == 2 {

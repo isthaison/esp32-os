@@ -262,16 +262,15 @@ pub fn card(
     pressed: bool,
 ) {
     let p = theme::current();
-    // WWDC 2025 Liquid Glass card (soft shadow + translucent body + specular rim)
-    canvas.liquid_glass(
-        x,
-        y,
-        w,
-        h,
-        20,
-        if pressed { p.surface_hi } else { p.surface },
-        220,
-    );
+    let tint = if pressed {
+        p.surface_hi
+    } else if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(255, 255, 255)
+    } else {
+        theme::rgb(28, 40, 66)
+    };
+    // WWDC 2025 Liquid Glass card (translucent body so wallpaper/backdrop shines through + specular rim)
+    canvas.liquid_glass(x, y, w, h, 20, tint, 138);
     canvas.text_tracked(
         x + 16,
         y + 12,

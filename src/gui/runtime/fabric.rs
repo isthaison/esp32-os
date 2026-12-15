@@ -1020,9 +1020,14 @@ fn draw_script(
                     }
                     let r = radius.clamp(0, (h / 2).min(w / 2));
                     if bg == "card" || bg == "surface" {
-                        // Soft subtle elevation shadow + crisp grouped surface card
-                        canvas.round_rect_alpha(x, y + 2, w, h, r, theme::rgb(0, 0, 0), 20);
-                        canvas.round_rect_alpha(x, y, w, h, r, col, 240);
+                        let glass_tint = if pressed {
+                            theme::surface_hi()
+                        } else if theme::mode() == theme::ThemeMode::Light {
+                            theme::rgb(255, 255, 255)
+                        } else {
+                            theme::rgb(26, 36, 58)
+                        };
+                        canvas.liquid_glass(x, y, w, h, r, glass_tint, 152);
                     } else if w <= 48 && h <= 48 && r >= 4 {
                         let top_c = Canvas::lerp_color(col, theme::rgb(255, 255, 255), 45);
                         let bot_c = Canvas::lerp_color(col, theme::rgb(0, 0, 0), 30);
@@ -1219,7 +1224,14 @@ fn draw_script(
         if let NodeKind::Header { title, sub } = tree.kinds[hi] {
             let (x, y, w, h) = tree.layout.nodes[hi].rect;
             if w > 0 && h > 0 {
-                canvas.fill_rect(0, vp.1 - 12, width, h + 14, theme::bg());
+                if scroll > 0 {
+                    let bar_tint = if theme::mode() == theme::ThemeMode::Light {
+                        theme::rgb(232, 240, 252)
+                    } else {
+                        theme::rgb(12, 22, 46)
+                    };
+                    canvas.fill_rect_alpha(0, vp.1 - 12, width, h + 14, bar_tint, 210);
+                }
                 let compact = height < 240;
                 // WWDC 2025 Floating Liquid Glass Capsule Back/Home Pill
                 let pill_w = if compact { 64 } else { 78 };
@@ -1227,8 +1239,14 @@ fn draw_script(
                 let pill_y = y + (h - pill_h) / 2;
                 let pill_rect = (x, pill_y, pill_w, pill_h);
                 let back_pressed = components::is_pressed(frame.press_pos, pill_rect, 4);
-                let pill_tint = if back_pressed { theme::surface_hi() } else { theme::surface() };
-                canvas.liquid_glass(x, pill_y, pill_w, pill_h, pill_h / 2, pill_tint, 232);
+                let pill_tint = if back_pressed {
+                    theme::surface_hi()
+                } else if theme::mode() == theme::ThemeMode::Light {
+                    theme::rgb(255, 255, 255)
+                } else {
+                    theme::rgb(32, 46, 74)
+                };
+                canvas.liquid_glass(x, pill_y, pill_w, pill_h, pill_h / 2, pill_tint, 155);
                 let back_col = if back_pressed { theme::text() } else { theme::BLUE };
                 let back_lbl = if nav_depth() > 0 { "< Back" } else { "< Home" };
                 canvas.text_center(x + pill_w / 2, pill_y + (pill_h - 8) / 2, back_lbl, 1, back_col);
@@ -1247,8 +1265,8 @@ fn draw_script(
                         if !sub_txt.is_empty() && sub_w <= avail {
                             let sx = x + w - sub_w;
                             let sy = y + (h - 22) / 2;
-                            canvas.round_rect(sx, sy, sub_w, 22, 11, theme::surface());
-                            canvas.text_center(sx + sub_w / 2, sy + 7, sub_txt, 1, theme::text_dim());
+                            canvas.liquid_glass(sx, sy, sub_w, 22, 11, pill_tint, 145);
+                            canvas.text_center(sx + sub_w / 2, sy + 7, sub_txt, 1, theme::text());
                         } else if !sub_txt.is_empty() {
                             canvas.text_right(x + w - 4, y + (h - 8) / 2, sub_txt, 1, theme::text_dim());
                         }
@@ -1695,18 +1713,17 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
     // Smooth edge-to-edge iOS 26 Liquid Glass gradient + luminous aurora mesh orbs
     let (c_top, c_mid, c_bot) = if is_light {
         (
-            theme::rgb(68, 134, 245),  // Deep sapphire sky
-            theme::rgb(142, 118, 240), // Luminous iris violet
-            theme::rgb(96, 186, 238),  // Crisp coastal aqua
+            theme::rgb(74, 144, 248),  // Vivid sapphire sky
+            theme::rgb(154, 126, 245), // Luminous iris violet
+            theme::rgb(90, 200, 250),  // Crisp coastal aqua
         )
     } else {
         (
-            theme::rgb(6, 12, 38),     // Deep midnight sapphire
-            theme::rgb(32, 16, 70),    // Rich twilight violet
-            theme::rgb(8, 40, 72),     // Deep ocean aurora teal
+            theme::rgb(11, 29, 82),    // Deep luminous sapphire
+            theme::rgb(58, 28, 124),   // Vibrant twilight violet
+            theme::rgb(12, 84, 134),   // Rich ocean aurora teal
         )
     };
-    // Fast single-pass iOS 26 gradient (60 FPS even while dragging floating Control Center sliders)
     let half = (usable_h / 2).max(1);
     for row in 0..usable_h {
         let col = if row < half {
@@ -1718,6 +1735,27 @@ fn draw_ios_wallpaper(canvas: &mut Canvas, width: i32, height: i32) {
         };
         canvas.fill_rect(0, row, width, 1, col);
     }
+    // Two soft aurora orbs so translucent StatRow & Dock glass visibly refract colour
+    let orb1_w = (width * 2 / 5).max(160);
+    let orb1_h = (usable_h * 2 / 5).max(120);
+    canvas.round_rect_alpha(
+        width / 10,
+        usable_h / 14,
+        orb1_w,
+        orb1_h,
+        orb1_h / 2,
+        if is_light { theme::rgb(255, 255, 255) } else { theme::rgb(30, 144, 255) },
+        if is_light { 44 } else { 48 },
+    );
+    canvas.round_rect_alpha(
+        width / 2,
+        usable_h - orb1_h + 24,
+        orb1_w,
+        orb1_h,
+        orb1_h / 2,
+        if is_light { theme::rgb(255, 214, 245) } else { theme::rgb(0, 212, 180) },
+        if is_light { 46 } else { 42 },
+    );
 }
 
 fn draw_ios_squircle(
@@ -1919,11 +1957,11 @@ fn draw_ios_dock(
     let dock_bg = if theme::mode() == theme::ThemeMode::Light {
         theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(28, 30, 42)
+        theme::rgb(32, 48, 78)
     };
     let rad = (rh / 3).clamp(20, 28);
-    // WWDC 2025 Liquid Glass Floating Dock (concentric with squircle icons)
-    canvas.liquid_glass(dx, ry, dock_w, rh, rad, dock_bg, 165);
+    // WWDC 2025 Liquid Glass Floating Dock (high translucency so aurora wallpaper glows through)
+    canvas.liquid_glass(dx, ry, dock_w, rh, rad, dock_bg, 118);
 
     let mut ids = [""; 6];
     let mut n = 0usize;

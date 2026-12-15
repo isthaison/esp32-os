@@ -384,11 +384,9 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
     let k = frame.shade_anim;
-    let k_clamped = k.clamp(0, super::anim::ONE);
-    // Smoothly fade the iOS frosted dark backdrop scrim in sync with the sheet slide
-    let scrim_alpha = ((150 * k_clamped) >> 8) as u8;
-    if scrim_alpha > 4 {
-        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), scrim_alpha);
+    // Fast 1-instruction 50% bit-shift scrim once sheet enters view (avoids full-screen SWAR loop)
+    if k >= 64 {
+        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 128);
     }
 
     let base = shade_geometry(cw, ch);
@@ -587,9 +585,8 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
     let k = frame.notif_anim;
-    let scrim_alpha = ((115 * k.clamp(0, 256)) >> 8) as u8;
-    if scrim_alpha > 0 {
-        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), scrim_alpha);
+    if k >= 64 {
+        canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 128);
     }
 
     let base = notif_geometry(cw, ch);
@@ -720,29 +717,15 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
     let compact = ch < 240;
     let wide = cw >= 640 && ch >= 360;
 
-    // Rich full-screen aurora gradient backdrop (slides up smoothly on unlock)
-    let is_light = theme::mode() == theme::ThemeMode::Light;
-    let (c_top, c_mid, c_bot) = if is_light {
-        (theme::rgb(52, 118, 232), theme::rgb(122, 98, 224), theme::rgb(78, 168, 224))
-    } else {
-        (theme::rgb(8, 16, 46), theme::rgb(34, 18, 76), theme::rgb(10, 44, 78))
-    };
-    let half = (ch / 2).max(1);
-    for row in 0..ch {
-        let dy = row + y_off;
-        if dy < 0 || dy >= ch {
-            continue;
-        }
-        let col = if row < half {
-            Canvas::lerp_color(c_top, c_mid, ((row * 255) / half) as u8)
-        } else {
-            Canvas::lerp_color(c_mid, c_bot, (((row - half) * 255) / (ch - half).max(1)) as u8)
-        };
-        canvas.fill_rect(0, dy, cw, 1, col);
+    // Fast solid Obsidian/Paper Slate lock backdrop (slides up smoothly on unlock)
+    let top_y = y_off.max(0);
+    let bot_y = (ch + y_off).min(ch);
+    if bot_y > top_y {
+        canvas.fill_rect(0, top_y, cw, bot_y - top_y, theme::bg());
     }
 
-    let white = theme::rgb(255, 255, 255);
-    let dim_white = theme::rgb(210, 225, 248);
+    let fg = theme::text();
+    let fg_dim = theme::text_dim();
 
     // Live clock & date
     let mut clk = FmtBuf::<16>::new();
@@ -762,23 +745,23 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
 
     let left_cx = if wide { cw / 4 + 12 } else { cw / 2 };
     let clk_y = (if compact { 8 } else if wide { 76 } else { 28 }) + y_off;
-    canvas.text_center(left_cx, clk_y, dstr.as_str(), 1, dim_white);
+    canvas.text_center(left_cx, clk_y, dstr.as_str(), 1, fg_dim);
     canvas.text_center(
         left_cx,
         clk_y + if compact { 12 } else { 22 },
         clk.as_str(),
         if compact { 2 } else { 4 },
-        white,
+        fg,
     );
 
-    // On wide displays, show up to 3 frosted notification preview cards on the left half
+    // On wide displays, show up to 3 Tactile Slate notification preview cards on the left half
     if wide {
         let (items, count) = crate::services::notify::snapshot();
         let card_w = (cw / 2 - 48).min(360);
         let card_x = left_cx - card_w / 2;
         let mut cy = clk_y + 84;
         for item in &items[..count.min(3)] {
-            canvas.liquid_glass(card_x, cy, card_w, 58, 16, theme::surface(), 210);
+            canvas.smoked_card(card_x, cy, card_w, 58, 16, theme::surface(), 255);
             canvas.text(card_x + 14, cy + 10, item.title_str(), 1, theme::accent());
             canvas.text_right(card_x + card_w - 14, cy + 10, item.time_str(), 1, theme::text_faint());
             let max_ch = ((card_w - 28) / 8).max(16) as usize;
@@ -787,12 +770,12 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
                 cy + 30,
                 super::canvas::truncate(item.body_str(), max_ch),
                 1,
-                theme::text(),
+                fg,
             );
             cy += 68;
         }
         if count == 0 {
-            canvas.text_center(left_cx, cy + 14, "No notifications", 1, dim_white);
+            canvas.text_center(left_cx, cy + 14, "No notifications", 1, fg_dim);
         }
     }
 
@@ -813,7 +796,7 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
         hdr_y,
         prompt,
         1,
-        if frame.pin_error { theme::RED } else { white },
+        if frame.pin_error { theme::RED } else { fg },
     );
 
     // 4 PIN dots
@@ -823,25 +806,25 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
     let dot_x0 = pad_cx - (dot_step * 3) / 2;
     for i in 0..4 {
         let cx = dot_x0 + i * dot_step;
-        let dot_col = if (i as u8) < frame.pin_len { white } else { theme::rgb(80, 100, 145) };
+        let dot_col = if (i as u8) < frame.pin_len { theme::accent() } else { theme::surface_hi() };
         canvas.round_rect(cx - dot_r, dot_y - dot_r, dot_r * 2, dot_r * 2, dot_r, dot_col);
     }
 
-    // 3x4 Liquid Glass Keypad
+    // 3x4 Tactile Slate Keypad
     const LABELS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "DEL"];
     for (idx, &raw_rect) in layout.keys.iter().enumerate() {
         let rect = shift_rect(raw_rect, y_off);
         let pressed = y_off == 0 && components::is_pressed(frame.press_pos, rect, 2);
         let tint = if pressed { theme::surface_hi() } else { theme::surface() };
         let rad = (rect.3 / 2).min(20);
-        canvas.liquid_glass(rect.0, rect.1, rect.2, rect.3, rad, tint, if pressed { 245 } else { 215 });
+        canvas.liquid_glass(rect.0, rect.1, rect.2, rect.3, rad, tint, 255);
         let scale = if compact || idx == 9 || idx == 11 { 1 } else { 2 };
         canvas.text_center(
             rect.0 + rect.2 / 2,
             rect.1 + (rect.3 - 8 * scale) / 2,
             LABELS[idx],
             scale,
-            theme::text(),
+            fg,
         );
     }
 
@@ -852,7 +835,7 @@ fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
         } else {
             "Enter 4-digit PIN"
         };
-        canvas.text_center(pad_x + pad_w / 2, layout.keys[11].1 + layout.keys[11].3 + 12 + y_off, hint, 1, dim_white);
+        canvas.text_center(pad_x + pad_w / 2, layout.keys[11].1 + layout.keys[11].3 + 12 + y_off, hint, 1, fg_dim);
     }
 }
 

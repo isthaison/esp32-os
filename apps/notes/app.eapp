@@ -3,7 +3,7 @@ STATE|note="Hello ESP32-OS!"
 ICON|note
 H|Notes|Flash Notebook
 COL|8|1|0
-ROW|8|0|42
+ROW|8|0|44
 BTN|Quick|ev1|secondary|1
 BTN|Tasks|ev2|secondary|1
 BTN|Ideas|ev3|secondary|1

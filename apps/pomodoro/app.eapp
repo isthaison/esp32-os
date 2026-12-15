@@ -7,7 +7,7 @@ MEMO|rem=secs%60
 ICON|bell
 H|Focus|Pomodoro
 COL|8|1|0
-ROW|8|0|42
+ROW|8|0|44
 BTN|Focus 25m|ev1|secondary|1
 BTN|Short 5m|ev2|secondary|1
 BTN|Long 15m|ev3|secondary|1
@@ -31,7 +31,7 @@ END
 TEXT|{mins}m {rem}s|2|accent|center|1
 END
 IF|sessions>=8
-COL|8|0|42|0|10|surface_hi|14
+COL|8|0|44|0|10|surface_hi|14
 TEXT|Daily goal reached! Great work.|1|green|center
 END
 ENDIF

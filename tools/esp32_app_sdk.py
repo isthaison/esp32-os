@@ -338,17 +338,17 @@ def cmd_new(args: argparse.Namespace) -> int:
         f"  );\n"
         f"}}\n\n"
         f"const styles = StyleSheet.create({{\n"
-        f'  col: {{ flex: 1, gap: 10 }},\n'
-        f'  hero: {{ height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 20 }},\n'
+        f'  col: {{ flex: 1, gap: 8 }},\n'
+        f'  hero: {{ height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 }},\n'
         f'  heroSub: {{ color: "muted", textAlign: "center" }},\n'
         f'  heroNum: {{ fontSize: 26, textAlign: "center", flex: 1, color: "accent" }},\n'
-        f'  actions: {{ flexDirection: "row", gap: 8, height: 42 }},\n'
+        f'  actions: {{ flexDirection: "row", gap: 8, height: 44 }},\n'
         f"}});\n"
     )
     (app_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (app_dir / "App.tsx").write_text(tsx_template, encoding="utf-8")
     (app_dir / "app.eapp").write_text(compile_tsx_to_eapp(tsx_template), encoding="utf-8")
-    print(f"Created Liquid Glass React Native app in {app_dir} (App.tsx + app.eapp)")
+    print(f"Created Tactile Slate React Native app in {app_dir} (App.tsx + app.eapp)")
     print(f"Hot-reload to board: python3 tools/esp32_app_sdk.py reload {app_id}  (or watch {app_id})")
     print(f"Next: python3 tools/esp32_app_sdk.py build {app_id}")
     return 0

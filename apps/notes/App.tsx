@@ -111,7 +111,7 @@ export default function NotesApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  tabs: { flexDirection: "row", gap: 8, height: 42 },
+  tabs: { flexDirection: "row", gap: 8, height: 44 },
   noteCard: { height: 92, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   noteHdr: { color: "orange" },
   noteBody: { flex: 1 },

@@ -16,3 +16,6 @@
 /tools/c6-bootstrap/build/
 /tools/c6-bootstrap/sdkconfig
 /tools/c6-bootstrap/sdkconfig.old
+
+# Generated GitHub Pages App Store mirror (rebuilt by tools/build_pages.py in CI)
+/docs/store/

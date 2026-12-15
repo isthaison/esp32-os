@@ -101,7 +101,12 @@ impl OsService for PkgService {
                     _ => return Some("Invalid port (1..65535)"),
                 }
             };
-            pkg::set_repo(host, port, "/");
+            let base = if host.eq_ignore_ascii_case("isthaison.github.io") {
+                "/esp32-os/store/"
+            } else {
+                "/"
+            };
+            pkg::set_repo(host, port, base);
             return Some("Repo server saved");
         }
         if let Some(arg) = cmd.strip_prefix("install:") {

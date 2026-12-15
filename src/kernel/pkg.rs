@@ -196,20 +196,25 @@ struct RepoConfig {
 impl RepoConfig {
     const fn default_repo() -> Self {
         let mut host = [0u8; 48];
-        let h = b"192.168.1.100";
+        let h = b"isthaison.github.io";
         let mut i = 0;
         while i < h.len() {
             host[i] = h[i];
             i += 1;
         }
         let mut base = [0u8; 32];
-        base[0] = b'/';
+        let b = b"/esp32-os/store/";
+        let mut j = 0;
+        while j < b.len() {
+            base[j] = b[j];
+            j += 1;
+        }
         Self {
             host,
             host_len: h.len(),
-            port: 8088,
+            port: 80,
             base,
-            base_len: 1,
+            base_len: b.len(),
         }
     }
 

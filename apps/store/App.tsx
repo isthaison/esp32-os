@@ -15,8 +15,8 @@ import {
 
 export default function StoreApp() {
   const [appid, setAppid] = useState("");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("8088");
+  const [host, setHost] = useState("isthaison.github.io");
+  const [port, setPort] = useState("80");
 
   const handleSaveRepo = () => {
     NativeModules.Pkg.setRepo("host", "port");
@@ -76,8 +76,8 @@ export default function StoreApp() {
             <Text style={styles.title}>Wi-Fi IP</Text>
             <Text style={styles.valWide}>{wifi}</Text>
           </View>
-          <TextInput label="Server Host / IP" state="host" placeholder="e.g. 192.168.1.100" />
-          <TextInput label="Port" state="port" placeholder="8088" />
+          <TextInput label="Server Host / IP" state="host" placeholder="isthaison.github.io" />
+          <TextInput label="Port" state="port" placeholder="80" />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={handleSaveRepo}>
               <Text>Save &amp; Sync</Text>

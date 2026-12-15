@@ -1,0 +1,45 @@
+name: Capture Live UI Showcase via MCP
+
+on:
+  workflow_dispatch:
+    inputs:
+      mcp_url:
+        description: "ESP32-OS PC Studio MCP endpoint"
+        default: "http://127.0.0.1:8765/mcp"
+      p4_port:
+        description: "ESP32-P4 serial port (blank = auto-detect)"
+        default: ""
+      s3_port:
+        description: "ESP32-S3 serial port (blank = auto-detect)"
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    # Requires a self-hosted runner on the workstation where the ESP32-P4 / ESP32-S3
+    # boards and ESP32-OS PC Studio MCP server (127.0.0.1:8765) are connected.
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Capture live screenshots from connected boards via MCP
+        run: |
+          ARGS="--mcp-url ${{ inputs.mcp_url }}"
+          if [ -n "${{ inputs.p4_port }}" ]; then ARGS="$ARGS --p4 ${{ inputs.p4_port }}"; fi
+          if [ -n "${{ inputs.s3_port }}" ]; then ARGS="$ARGS --s3 ${{ inputs.s3_port }}"; fi
+          python3 tools/capture_showcase.py $ARGS
+
+      - name: Commit & push updated showcase screenshots
+        run: |
+          git config user.name "esp32-os-bot"
+          git config user.email "esp32-os-bot@users.noreply.github.com"
+          git add docs/screenshots/ docs/index.html docs/.nojekyll
+          if git diff --cached --quiet; then
+            echo "No screenshot changes to commit."
+            exit 0
+          fi
+          git commit -m "docs(showcase): auto-capture live UI screenshots via MCP"
+          git push origin main

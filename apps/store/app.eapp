@@ -1,6 +1,6 @@
 STATE|appid=""
-STATE|host=""
-STATE|port="8088"
+STATE|host="isthaison.github.io"
+STATE|port="80"
 ICON|oslogo
 SCR|discover|App Store|
 COL|8|1|0
@@ -38,8 +38,8 @@ ROW|8|0|42|0|10|card|14
 TEXT|Wi-Fi IP|1|||1
 TEXT|{wifi}|1|muted|right|1
 END
-INP|Server Host / IP|host|e.g. 192.168.1.100
-INP|Port|port|8088
+INP|Server Host / IP|host|isthaison.github.io
+INP|Port|port|80
 ROW|8|0|40
 BTN|Save &amp; Sync|ev1|primary|1
 BTN|Cancel|nav:back|secondary|1

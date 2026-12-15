@@ -683,7 +683,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 let label = parts.next().unwrap_or("Switch");
                 let state_key = state_key_from_token(parts.next().unwrap_or("0"));
                 let action = parts.next().unwrap_or("");
-                let h = if compact { 30 } else { 36 };
+                let h = if compact { 32 } else { 44 };
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
                     tree.kinds[id] = NodeKind::Toggle { label, state_key, action };
                     tree.layout.add_child(parent, id);

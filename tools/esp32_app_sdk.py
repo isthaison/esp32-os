@@ -185,19 +185,43 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
         elif op == "TOG":
             if len(parts) < 3 or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: TOG requires TOG|label|state_key|[action]")
-            elif len(parts) >= 4 and parts[3]:
-                if not _is_valid_action(parts[3], defined_events):
-                    errors.append(f"{app_name}:app.eapp:{lineno}: unknown Switch action '{parts[3]}'")
-                else:
-                    check_nav_target(lineno, parts[3])
+            else:
+                if len(parts[2].encode("utf-8")) > 16:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: TOG state_key '{parts[2]}' must be 1..16 bytes")
+                if len(parts) >= 4 and parts[3]:
+                    if not _is_valid_action(parts[3], defined_events):
+                        errors.append(f"{app_name}:app.eapp:{lineno}: unknown Switch action '{parts[3]}'")
+                    else:
+                        check_nav_target(lineno, parts[3])
+        elif op in ("P", "BAR"):
+            if len(parts) < 4 or not parts[2]:
+                errors.append(f"{app_name}:app.eapp:{lineno}: BAR requires BAR|label|state_key|max")
+            else:
+                try:
+                    if int(parts[3]) <= 0:
+                        errors.append(f"{app_name}:app.eapp:{lineno}: BAR max must be > 0 (got '{parts[3]}')")
+                except ValueError:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: BAR max must be an integer (got '{parts[3]}')")
         elif op == "SLD":
             if len(parts) < 5 or not parts[2]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: SLD requires SLD|label|state_key|min|max|[on_change]")
-            elif len(parts) >= 6 and parts[5]:
-                if not _is_valid_action(parts[5], defined_events):
-                    errors.append(f"{app_name}:app.eapp:{lineno}: unknown Slider action '{parts[5]}'")
-                else:
-                    check_nav_target(lineno, parts[5])
+            else:
+                try:
+                    s_min = int(parts[3])
+                    s_max = int(parts[4])
+                    if s_max <= s_min:
+                        errors.append(f"{app_name}:app.eapp:{lineno}: SLD max ({s_max}) must be > min ({s_min})")
+                except ValueError:
+                    errors.append(f"{app_name}:app.eapp:{lineno}: SLD min/max must be integers")
+                if len(parts) >= 6 and parts[5]:
+                    if not _is_valid_action(parts[5], defined_events):
+                        errors.append(f"{app_name}:app.eapp:{lineno}: unknown Slider action '{parts[5]}'")
+                    else:
+                        check_nav_target(lineno, parts[5])
+        elif op == "INP":
+            if len(parts) < 3 or not parts[2] or len(parts[2].encode("utf-8")) > 16:
+                sk = parts[2] if len(parts) >= 3 else ""
+                errors.append(f"{app_name}:app.eapp:{lineno}: INP requires INP|label|state_key|[placeholder] with 1..16 B state_key (got '{sk}')")
         elif op == "STATE":
             if len(parts) < 2 or "=" not in parts[1]:
                 errors.append(f"{app_name}:app.eapp:{lineno}: STATE requires STATE|key=val")
@@ -3869,6 +3893,9 @@ export default function FlowPipeApp() {
         ("bad_view_provider", any("unknown NativeView provider" in e for e in validate_eapp_text("bad", "H|T|S\nVIEW|unknown|1\n"))),
         ("valid_icon", len(validate_eapp_text("ok", "ICON|chip\nH|T|S\n")) == 0),
         ("bad_icon", any("unknown Icon" in e for e in validate_eapp_text("bad", "ICON|draw_ms\nH|T|S\n"))),
+        ("bad_bar_zero", any("BAR max must be > 0" in e for e in validate_eapp_text("bad", "H|T|S\nBAR|Heap|heap_pct|0\n"))),
+        ("bad_sld_range", any("SLD max" in e for e in validate_eapp_text("bad", "H|T|S\nSLD|Lvl|n|100|10\n"))),
+        ("bad_inp_key", any("INP requires" in e for e in validate_eapp_text("bad", "H|T|S\nINP|Lbl|key_longer_than_16b|\n"))),
     ]
     vfailed = [name for name, ok in val_checks if not ok]
     if vfailed:

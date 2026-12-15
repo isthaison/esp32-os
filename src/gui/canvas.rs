@@ -238,8 +238,10 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// WWDC 2025 Liquid Glass floating surface: soft drop shadow + translucent
-    /// glass body + curved upper specular sheen + crisp lensing rim highlight.
+    /// WWDC 2025 Apple Liquid Glass floating surface:
+    /// two-layer soft elevation shadow + uniform smoked translucent body +
+    /// 45-degree diagonal specular lensing rim (bright top-left & bottom-right,
+    /// zero Web 2.0 glossy bar).
     pub fn liquid_glass(
         &mut self,
         x: i32,
@@ -254,48 +256,106 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        // 1. Soft feathered elevation drop shadow
-        self.round_rect_alpha(x, y + 5, w, h, r, Color(0x0000), 64);
-        // 2. Alpha-blended translucent glass body (sub-pixel AA corners)
+        // 1. Two-layer soft feathered drop shadow (floating glass depth)
+        self.round_rect_alpha(x, y + 6, w, h, r, Color(0x0000), 22);
+        self.round_rect_alpha(x, y + 3, w, h, r, Color(0x0000), 46);
+        // 2. Uniform smoked translucent glass body (no plastic top-half sheen)
         self.round_rect_alpha(x, y, w, h, r, tint, alpha);
-        // 3. Curved upper-half glass reflection sheen (clearly visible on RGB565)
-        let sheen_h = (h * 5 / 12).max(3);
-        for row in 0..sheen_h {
+        // 3. Diagonal 45-degree specular rim (top-left + bottom-right glass refraction)
+        for row in 0..h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            let base_a = (62 - (row * 56 / sheen_h)).clamp(4, 62) as u8;
-            let inner_w = w - 2 * (dx + 1);
-            if inner_w > 0 {
-                self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), base_a);
-            }
-            let aa = ((edge_a as u32 * base_a as u32) >> 8) as u8;
-            if aa > 0 {
-                self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);
-                if w - 1 - dx > dx {
-                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), aa);
+            if row == 0 || row == h - 1 {
+                let inner_x = x + dx + 1;
+                let inner_w = w - 2 * (dx + 1);
+                if inner_w > 0 {
+                    let segs: [u8; 4] = if row == 0 {
+                        [142, 102, 66, 40]
+                    } else {
+                        [34, 54, 86, 122]
+                    };
+                    let seg_w = (inner_w / 4).max(1);
+                    for (si, &sa) in segs.iter().enumerate() {
+                        let sx = inner_x + si as i32 * seg_w;
+                        let sw = if si == 3 {
+                            (inner_x + inner_w) - sx
+                        } else {
+                            seg_w
+                        };
+                        if sw > 0 {
+                            self.fill_rect_alpha(sx, y + row, sw, 1, Color(0xFFFF), sa);
+                        }
+                    }
+                }
+                let left_a = if row == 0 { 142u32 } else { 34u32 };
+                let right_a = if row == 0 { 40u32 } else { 122u32 };
+                let laa = ((edge_a as u32 * left_a) >> 8) as u8;
+                let raa = ((edge_a as u32 * right_a) >> 8) as u8;
+                if laa > 0 {
+                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), laa);
+                }
+                if raa > 0 && w - 1 - dx > dx {
+                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), raa);
+                }
+            } else {
+                let left_rim: u32 = if row < r {
+                    126
+                } else if row < h / 2 {
+                    72
+                } else {
+                    34
+                };
+                let right_rim: u32 = if row >= h - r {
+                    112
+                } else if row >= h / 2 {
+                    64
+                } else {
+                    32
+                };
+                let laa = ((edge_a as u32 * left_rim) >> 8) as u8;
+                let raa = ((edge_a as u32 * right_rim) >> 8) as u8;
+                if laa > 0 {
+                    self.pixel_alpha(x + dx, y + row, Color(0xFFFF), laa);
+                }
+                if raa > 0 && w - 1 - dx > dx {
+                    self.pixel_alpha(x + w - 1 - dx, y + row, Color(0xFFFF), raa);
                 }
             }
         }
-        // 4. Crisp specular lensing rim (bright top lip + soft side contours + bottom bounce)
+    }
+
+    /// Quiet smoked-glass content surface (Content Layer rows/cards under floating Liquid Glass).
+    pub fn smoked_card(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        tint: Color,
+        alpha: u8,
+    ) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let r = radius.min(w / 2).min(h / 2).max(0);
+        self.round_rect_alpha(x, y + 2, w, h, r, Color(0x0000), 22);
+        self.round_rect_alpha(x, y, w, h, r, tint, alpha);
         for row in 0..h {
             let (dx, edge_a) = if r > 0 { corner_aa(row, h, r) } else { (0, 255) };
-            let rim_a: u8 = if row == 0 {
-                175
-            } else if row == 1 {
-                105
-            } else if row < r {
-                118
-            } else if row == h - 1 {
-                88
-            } else if row < h / 2 {
-                68
-            } else {
+            let rim_a: u32 = if row == 0 {
                 48
+            } else if row < r {
+                34
+            } else if row == h - 1 {
+                24
+            } else {
+                18
             };
-            let aa = ((edge_a as u32 * rim_a as u32) >> 8) as u8;
+            let aa = ((edge_a as u32 * rim_a) >> 8) as u8;
             if row == 0 || row == h - 1 {
                 let inner_w = w - 2 * (dx + 1);
                 if inner_w > 0 {
-                    self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), rim_a);
+                    self.fill_rect_alpha(x + dx + 1, y + row, inner_w, 1, Color(0xFFFF), rim_a as u8);
                 }
                 if aa > 0 {
                     self.pixel_alpha(x + dx, y + row, Color(0xFFFF), aa);

@@ -159,9 +159,21 @@ pub fn button(
         }
     };
 
-    // WWDC 2025 Capsule geometry (r = h / 2) with sub-pixel AA corners
+    // WWDC 2025 Capsule geometry (r = h / 2):
+    // Secondary uses floating Liquid Glass capsule; Primary/Danger/Success use vibrant filled glass pills.
     let rad = (h / 2).max(8);
-    canvas.round_rect(x, y, w, h, rad, fill);
+    if matches!(style, ButtonStyle::Secondary) || matches!(style, ButtonStyle::Toggle(false)) {
+        let glass_tint = if pressed {
+            p.border
+        } else if theme::mode() == theme::ThemeMode::Light {
+            theme::rgb(255, 255, 255)
+        } else {
+            theme::rgb(42, 47, 59)
+        };
+        canvas.liquid_glass(x, y, w, h, rad, glass_tint, 198);
+    } else {
+        canvas.liquid_glass(x, y, w, h, rad, fill, 232);
+    }
     let dy = if pressed { 1 } else { 0 };
     let label = truncate(label, ((w - 12) / 6).max(1) as usize);
     canvas.text_center(x + w / 2, y + (h - 8) / 2 + dy, label, 1, fg);
@@ -267,10 +279,10 @@ pub fn card(
     } else if theme::mode() == theme::ThemeMode::Light {
         theme::rgb(255, 255, 255)
     } else {
-        theme::rgb(28, 40, 66)
+        theme::rgb(36, 42, 54)
     };
-    // WWDC 2025 Liquid Glass card (translucent body so wallpaper/backdrop shines through + specular rim)
-    canvas.liquid_glass(x, y, w, h, 20, tint, 138);
+    // WWDC 2025 Liquid Glass card (smoked translucent body + 45-degree specular rim)
+    canvas.liquid_glass(x, y, w, h, 20, tint, 178);
     canvas.text_tracked(
         x + 16,
         y + 12,
@@ -433,21 +445,25 @@ pub fn slider(
 
     let track_h = 6;
     let track_y = y + (h - track_h) / 2;
-    let knob_d = 24.min(h.max(18));
-    let usable = (w - knob_d).max(1) as u32;
+    let knob_w = 34.min(w / 4).max(22);
+    let knob_h = 20.min(h.max(16));
+    let usable = (w - knob_w).max(1) as u32;
     let knob_x = x + (clamped.saturating_mul(usable) / span) as i32;
-    let knob_y = y + (h - knob_d) / 2;
+    let knob_y = y + (h - knob_h) / 2;
 
     canvas.round_rect(x, track_y, w, track_h, track_h / 2, p.surface_hi);
-    let fill_w = (knob_x - x + knob_d / 2).clamp(track_h, w);
+    let fill_w = (knob_x - x + knob_w / 2).clamp(track_h, w);
     canvas.round_rect(x, track_y, fill_w, track_h, track_h / 2, accent);
 
-    // Soft iOS drop shadow under thumb knob
-    canvas.round_rect_alpha(knob_x, knob_y + 2, knob_d, knob_d, knob_d / 2, theme::rgb(0, 0, 0), 55);
-    canvas.round_rect(knob_x, knob_y, knob_d, knob_d, knob_d / 2, theme::rgb(255, 255, 255));
-    if active {
-        canvas.round_rect_stroke(knob_x, knob_y, knob_d, knob_d, knob_d / 2, accent);
-    }
+    // WWDC 2025 Liquid Glass capsule thumb
+    let thumb_tint = if active {
+        theme::rgb(235, 242, 255)
+    } else if theme::mode() == theme::ThemeMode::Light {
+        theme::rgb(255, 255, 255)
+    } else {
+        theme::rgb(72, 80, 96)
+    };
+    canvas.liquid_glass(knob_x, knob_y, knob_w, knob_h, knob_h / 2, thumb_tint, if active { 230 } else { 190 });
 }
 
 /// Map a touch X coordinate inside `rect` to `[min, max]`.

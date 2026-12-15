@@ -150,17 +150,18 @@ fn draw_app_backdrop(canvas: &mut Canvas) {
     let w = canvas.width();
     let h = canvas.height().max(1);
     let is_light = theme::mode() == theme::ThemeMode::Light;
+    // Smooth Apple Dark Slate Charcoal / Soft Silver backdrop (zero hard-edged shapes)
     let (c_top, c_mid, c_bot) = if is_light {
         (
-            theme::rgb(220, 234, 252),
-            theme::rgb(240, 242, 250),
-            theme::rgb(224, 240, 248),
+            theme::rgb(233, 237, 245),
+            theme::rgb(242, 244, 249),
+            theme::rgb(228, 233, 242),
         )
     } else {
         (
-            theme::rgb(8, 18, 44),
-            theme::rgb(18, 22, 48),
-            theme::rgb(10, 32, 54),
+            theme::rgb(22, 26, 34),
+            theme::rgb(30, 35, 46),
+            theme::rgb(20, 24, 32),
         )
     };
     let half = (h / 2).max(1);
@@ -174,18 +175,6 @@ fn draw_app_backdrop(canvas: &mut Canvas) {
         };
         canvas.fill_rect(0, row, w, 1, col);
     }
-    // Soft luminous accent glow behind top glass controls
-    let orb_w = (w * 2 / 5).max(120);
-    let orb_h = (h / 3).max(80);
-    canvas.round_rect_alpha(
-        w / 6,
-        -orb_h / 3,
-        orb_w,
-        orb_h,
-        orb_h / 2,
-        theme::accent(),
-        if is_light { 26 } else { 34 },
-    );
 }
 
 fn top_bar(canvas: &mut Canvas, frame: &Frame) {

@@ -106,7 +106,8 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
             let ty = super::anim::lerp_i32(-34, target_y, frame.toast_anim);
             let alpha = ((238 * frame.toast_anim.clamp(0, 256)) >> 8) as u8;
             canvas.liquid_glass(tx, ty, tw, 28, 14, theme::surface(), alpha.max(60));
-            canvas.text_center(canvas.width() / 2, ty + 10, msg, 1, theme::text());
+            let msg_fit = super::canvas::truncate_px(msg, (tw - 16).max(24), 1);
+            canvas.text_center(canvas.width() / 2, ty + 10, msg_fit, 1, theme::text());
         }
     }
     if frame.lock_anim > 0 {
@@ -188,7 +189,7 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     }
     if crate::services::notify::is_dnd() {
         let dw = 36;
-        canvas.round_rect(badge_x, by, dw, bh, bh / 2, theme::rgb(138, 92, 246));
+        canvas.round_rect(badge_x, by, dw, bh, bh / 2, theme::PURPLE);
         canvas.text_center(badge_x + dw / 2, by + (bh - 8) / 2, "DND", 1, theme::rgb(255, 255, 255));
     }
 

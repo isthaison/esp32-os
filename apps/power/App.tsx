@@ -109,6 +109,6 @@ const styles = StyleSheet.create({
   bgOrange: { backgroundColor: "#FF9500" },
   bgGray: { backgroundColor: "#8E8E93" },
   label: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 220 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

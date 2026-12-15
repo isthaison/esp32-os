@@ -8,28 +8,28 @@ COL|8|0|28|28|0|#34C759|7
 TEXT|P|1|white|center|1
 END
 TEXT|Power / Voltage|1|||1
-TEXT|{power_mode} · {battery_mv}|1|muted|right|0|220
+TEXT|{power_mode} · {battery_mv}|1|muted|right|1
 END
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#007AFF|7
 TEXT|L|1|white|center|1
 END
 TEXT|Lock / Auto-Lock|1|||1
-TEXT|{lock_state} / {auto_lock}|1|muted|right|0|220
+TEXT|{lock_state} / {auto_lock}|1|muted|right|1
 END
 ROW|10|0|46|0|9|card|14|nav:alerts
 COL|8|0|28|28|0|#FF9500|7
 TEXT|N|1|white|center|1
 END
 TEXT|Notifications (DND: {dnd_state})|1|||1
-TEXT|{notif_count} ({notif_unread} new) >|1|muted|right|0|220
+TEXT|{notif_count} ({notif_unread} new) >|1|muted|right|1
 END
 ROW|10|0|46|0|9|card|14
 COL|8|0|28|28|0|#8E8E93|7
 TEXT|U|1|white|center|1
 END
 TEXT|Uptime / Board|1|||1
-TEXT|{uptime}s - {board}|1|muted|right|0|220
+TEXT|{uptime}s - {board}|1|muted|right|1
 END
 ROW|8|0|44
 BTN|Low Power|power:save|primary|1

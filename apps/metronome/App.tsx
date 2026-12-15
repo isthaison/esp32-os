@@ -28,13 +28,13 @@ export default function MetronomeApp() {
     if (running === 1) {
       setAccum(a => a + bpm);
       if (accum >= 600) {
-        setAccum(a => a - 600);
         if (beat === 1) {
           NativeModules.Audio.beep(988, 45);
         } else {
           NativeModules.Audio.beep(659, 35);
         }
         setBeat(b => (b >= 4 ? 1 : b + 1));
+        setAccum(a => a - 600);
       }
     }
   }, 100);

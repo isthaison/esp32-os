@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   bgRed: { backgroundColor: "#FF3B30" },
   bgOrange: { backgroundColor: "#FF9500" },
   label: { flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 220 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

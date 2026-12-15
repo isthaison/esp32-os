@@ -22,7 +22,7 @@ BTN|+5 BPM|ev6|secondary|1
 BTN|{running==1?Stop:Start}|ev7|primary|1
 END
 END
-TIMER|100|if running==1 then set accum=accum+bpm;if running==1 then if accum>=600 then set accum=accum-600;if running==1 then if accum>=600 then set _b2=0;if running==1 then if accum>=600 then if beat==1 then set _b2=1;if running==1 then if accum>=600 then if _b2==1 then beep:988:45;if running==1 then if accum>=600 then if _b2==0 then beep:659:35;if running==1 then if accum>=600 then set beat=(beat>=4?1:beat+1)
+TIMER|100|if running==1 then set accum=accum+bpm;if running==1 then if accum>=600 then set _b2=0;if running==1 then if accum>=600 then if beat==1 then set _b2=1;if running==1 then if accum>=600 then if _b2==1 then beep:988:45;if running==1 then if accum>=600 then if _b2==0 then beep:659:35;if running==1 then if accum>=600 then set beat=(beat>=4?1:beat+1);if running==1 then if accum>=600 then set accum=accum-600
 ON|ev1|set bpm=60
 ON|ev2|set bpm=90
 ON|ev3|set bpm=120

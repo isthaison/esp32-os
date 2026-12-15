@@ -3,11 +3,11 @@ H|Language & Region|{lang}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
 TEXT|Active Language|1|||1
-TEXT|{lang}|1|muted|right|0|220
+TEXT|{lang}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Local Clock|1|||1
-TEXT|{clock}|1|muted|right|0|220
+TEXT|{clock}|1|muted|right|1
 END
 ROW|10|0|46|0|9|card|14|locale:en
 COL|8|0|28|28|0|#007AFF|7

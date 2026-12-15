@@ -2,12 +2,12 @@ STATE|shots=0
 ICON|camera
 SCR|viewfinder|Camera|{cam_last}
 COL|8|1|0
-ROW|8|0|42|0|10|card|14|nav:gallery
+ROW|8|0|44|0|10|card|14|nav:gallery
 TEXT|{cam}|1|muted||1
 TEXT|Gallery >|1|accent|right|0|72
 END
 VIEW|cam|1
-ROW|6|0|44
+ROW|8|0|44
 BTN|Capture ({shots})|ev1|primary|1
 BTN|Filter|cam:filter|secondary|1
 BTN|Zoom|cam:zoom|secondary|1
@@ -19,12 +19,12 @@ END
 ENDSCR
 SCR|gallery|Saved Photo|{cam_sensor}
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|{cam_last}|1|muted||1
 TEXT|{int_storage}|1|accent|right|0|170
 END
 VIEW|photo|1
-ROW|6|0|44
+ROW|8|0|44
 BTN|New Shot|ev1|primary|1
 BTN|Files|sys:app:files|secondary|1
 BTN|Delete|cam:clear|danger|1

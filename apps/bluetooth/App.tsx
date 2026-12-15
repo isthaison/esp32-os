@@ -77,12 +77,12 @@ export default function BluetoothApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  statusRow: { flexDirection: "row", height: 42, padding: 10, gap: 6, backgroundColor: "card", borderRadius: 14 },
-  infoRow: { flexDirection: "row", height: 42, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  statusRow: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  infoRow: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   lbl: { color: "accent", width: 110 },
   val: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
   infoLbl: { width: 130 },
   infoVal: { color: "muted", textAlign: "right", flex: 1 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

@@ -4,13 +4,13 @@ STATE|samples=0
 ICON|tasks
 H|Sensor Log|{board} · #{samples}
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|{pin} · {gpio_reading}|1|accent||1
 TEXT|{mode==0?Paused:mode === 1 ? "ADC 1Hz" : "DIG 1Hz"}|1|muted|right|0|96
 END
 BAR|Level ({gpio_adc_pct})|gpio_adc_pct|100
 L|gpio_pins|pin|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|{mode==1?Stop ADC:Log ADC}|ev1|primary|1
 BTN|{mode==2?Stop Dig:Log Dig}|ev2|secondary|1
 BTN|Alert|notify:push:Sensor:pin|secondary|1

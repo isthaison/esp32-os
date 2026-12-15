@@ -1,4 +1,4 @@
-//! Package Manager & App Store OS service (`pkg:*`, `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}`).
+//! Package Manager & App Store OS service (`pkg:*`, `{pkg_count}`, `{pkg_installed}`, `{pkg_remote}`, `{pkg_repo}`, `{pkg_status}`).
 
 use core::fmt::Write;
 
@@ -71,6 +71,11 @@ impl OsService for PkgService {
             "pkg_repo" => {
                 let (host, port, base) = pkg::repo_info();
                 let _ = write!(out, "{}:{}{}", host, port, base);
+                true
+            }
+            "pkg_status" => {
+                let (_, _, status) = pkg::remote_catalog();
+                let _ = out.write_str(status);
                 true
             }
             _ => false,

@@ -26,7 +26,7 @@ export default function StoreApp() {
 
   return (
     <Navigator initial="discover" icon="oslogo">
-      <Screen name="discover" title="App Store">
+      <Screen name="discover" title="App Store" subtitle="{pkg_status}">
         <View style={styles.col}>
           <TouchableOpacity style={styles.banner} onPress={() => navigation.navigate("repo")}>
             <Text style={styles.title}>Repo Server</Text>
@@ -112,10 +112,10 @@ export default function StoreApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  banner: { flexDirection: "row", height: 42, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  banner: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
   title: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 150 },
   valWide: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },
-  actions: { flexDirection: "row", gap: 8, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

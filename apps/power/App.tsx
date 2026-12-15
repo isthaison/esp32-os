@@ -100,7 +100,7 @@ export default function PowerApp() {
 }
 
 const styles = StyleSheet.create({
-  list: { flex: 1, gap: 6 },
+  list: { flex: 1, gap: 8 },
   row: { flexDirection: "row", height: 46, padding: 9, gap: 10, backgroundColor: "card", borderRadius: 14 },
   badge: { width: 28, height: 28, borderRadius: 7 },
   badgeTxt: { color: "white", textAlign: "center", flex: 1 },
@@ -110,5 +110,5 @@ const styles = StyleSheet.create({
   bgGray: { backgroundColor: "#8E8E93" },
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", width: 220 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

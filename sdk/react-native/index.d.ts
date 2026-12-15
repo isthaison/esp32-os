@@ -441,6 +441,7 @@ declare global {
   const pkg_installed: string;
   const pkg_remote: string;
   const pkg_repo: string;
+  const pkg_status: string;
   const battery: string;
   const battery_mv: string;
   const power_mode: string;

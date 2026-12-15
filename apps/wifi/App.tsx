@@ -90,11 +90,11 @@ export default function WifiApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  statusRow: { flexDirection: "row", height: 40, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  statusRow: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   lbl: { color: "accent", width: 110 },
   val: { color: "muted", textAlign: "right", flex: 1 },
-  respCard: { height: 96, padding: 12, gap: 4, backgroundColor: "card", borderRadius: 16 },
+  respCard: { height: 96, padding: 14, gap: 4, backgroundColor: "card", borderRadius: 16 },
   respHdr: { color: "accent" },
   respBody: { flex: 1 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

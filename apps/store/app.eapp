@@ -2,15 +2,15 @@ STATE|appid=""
 STATE|host="isthaison.github.io"
 STATE|port="443"
 ICON|oslogo
-SCR|discover|App Store|
+SCR|discover|App Store|{pkg_status}
 COL|8|1|0
-ROW|8|0|42|0|10|card|14|nav:repo
+ROW|8|0|44|0|10|card|14|nav:repo
 TEXT|Repo Server|1|||1
 TEXT|{pkg_repo}|1|muted|right|0|150
 TEXT|>|1|faint|center|0|14
 END
 L|pkg_remote|appid|1
-ROW|8|0|40
+ROW|8|0|44
 BTN|Sync|pkg:sync|primary|1
 BTN|Install|pkg:install:appid|secondary|1
 BTN|Apps ({apps_count})|nav:installed|secondary|1
@@ -22,7 +22,7 @@ SCR|installed|Installed Apps|
 COL|8|1|0
 L|pkg_installed|appid|1
 INP|Selected App ID|appid|Tap app above
-ROW|8|0|40
+ROW|8|0|44
 BTN|Open|pkg:open:appid|primary|1
 BTN|Remove|pkg:remove:appid|danger|1
 END
@@ -30,17 +30,17 @@ END
 ENDSCR
 SCR|repo|Repo Server|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Active Repo|1|||1
 TEXT|{pkg_repo}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Wi-Fi IP|1|||1
 TEXT|{wifi}|1|muted|right|1
 END
 INP|Server Host / IP|host|isthaison.github.io
 INP|Port|port|443
-ROW|8|0|40
+ROW|8|0|44
 BTN|Save &amp; Sync|ev1|primary|1
 BTN|Cancel|nav:back|secondary|1
 END
@@ -48,12 +48,12 @@ END
 ENDSCR
 SCR|sd|SD Sideload|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|SD Card|1|||1
 TEXT|{sd_storage}|1|muted|right|1
 END
 L|sd_files|appid|1
-ROW|8|0|40
+ROW|8|0|44
 BTN|Install .eapp|fs:sd_install:appid|primary|1
 BTN|Refresh SD|fs:mount_sd|secondary|1
 END

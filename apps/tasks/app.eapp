@@ -4,14 +4,14 @@ STATE|sel_log="Tap a log line"
 STATE|tick=0
 ICON|tasks
 SCR|tasks|Activity Monitor|{ram_free}
-COL|6|1|0
-ROW|8|0|42|0|10|card|14|nav:services
+COL|8|1|0
+ROW|8|0|44|0|10|card|14|nav:services
 TEXT|{tasks} · {sel_task}|1|accent||1
 TEXT|Services >|1|muted|right|0|100
 END
 BAR|Heap Usage ({ram_free})|heap_pct|100
 L|tasks|sel_task|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|Spawn|sys:spawn|primary|1
 BTN|Kill|sys:kill:sel_task|danger|1
 BTN|Reap|sys:reap|secondary|1
@@ -20,25 +20,25 @@ END
 END
 ENDSCR
 SCR|services|OS Services|{services}
-COL|6|1|0
-ROW|8|0|42|0|10|card|14
+COL|8|1|0
+ROW|8|0|44|0|10|card|14
 TEXT|{sel_svc}|1|accent||1
 END
 L|services|sel_svc|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|Kernel Log|nav:dmesg|primary|1
 BTN|Diagnostics|sys:app:diag|secondary|1
 END
 END
 ENDSCR
 SCR|dmesg|Kernel Log|{dmesg_used}
-COL|6|1|0
-ROW|8|0|42|0|10|card|14
+COL|8|1|0
+ROW|8|0|44|0|10|card|14
 TEXT|{sel_log}|1|accent||1
 END
 BAR|Log Buffer ({dmesg_used})|dmesg_pct|100
 L|dmesg|sel_log|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|Speak|beep:say_state:sel_log|primary|1
 BTN|Save|sys:save_dmesg|secondary|1
 BTN|Clear|sys:clear_dmesg|danger|1

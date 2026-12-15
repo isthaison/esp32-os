@@ -1,38 +1,38 @@
 STATE|tick=0
 ICON|dashboard
 H|System Monitor|{board}
-COL|6|1|0
+COL|8|1|0
 BAR|Kernel Heap|heap_pct|100
 BAR|Battery Level|battery|100
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Board / OS|1|||0|130
 TEXT|{board} ({os_ver})|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|RAM Free|1|||0|130
 TEXT|{ram_free} ({heap})|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Scheduler|1|||0|130
 TEXT|{tasks} / {services}|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Network / IP|1|||0|130
 TEXT|{wifi_ssid} ({ip})|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Internal Flash|1|||0|130
 TEXT|{int_storage}|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|External SD|1|||0|130
 TEXT|{sd_storage}|1|muted|right|1
 END
-ROW|8|0|40|0|9|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Clock / Uptime|1|||0|130
 TEXT|{clock} - {uptime}s|1|muted|right|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Tasks &amp; Log|sys:tasks|primary|1
 BTN|Files|sys:app:files|secondary|1
 BTN|Power|sys:app:power|secondary|1

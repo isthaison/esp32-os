@@ -179,8 +179,8 @@ export default function SwitchesApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  ledCard: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  ledCard: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   ledTitle: { flex: 1, color: "accent" },
   ledVal: { color: "muted", textAlign: "right", width: 140 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

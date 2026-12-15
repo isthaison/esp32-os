@@ -73,8 +73,8 @@ export default function SensorLogApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  card: { flexDirection: "row", height: 42, padding: 10, backgroundColor: "card", borderRadius: 14 },
+  card: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
   title: { flex: 1, color: "accent" },
   val: { color: "muted", textAlign: "right", width: 96 },
-  actions: { flexDirection: "row", gap: 6, height: 40 },
+  actions: { flexDirection: "row", gap: 8, height: 44 },
 });

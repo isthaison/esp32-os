@@ -2,7 +2,7 @@
 
 use core::fmt::Write;
 
-use super::canvas::{Canvas, FmtBuf, truncate};
+use super::canvas::{Canvas, FmtBuf, truncate, truncate_px};
 use super::theme::{self, Color};
 
 /// Normalized UI interaction event delivered to screens and widgets.
@@ -175,7 +175,7 @@ pub fn button(
         canvas.liquid_glass(x, y, w, h, rad, fill, 232);
     }
     let dy = if pressed { 1 } else { 0 };
-    let label = truncate(label, ((w - 12) / 6).max(1) as usize);
+    let label = truncate_px(label, (w - 12).max(8), 1);
     canvas.text_center(x + w / 2, y + (h - 8) / 2 + dy, label, 1, fg);
 }
 
@@ -395,12 +395,24 @@ pub fn list_row(
 ) {
     let (x, y, w, h) = rect;
     let p = theme::current();
-    let fill = if pressed { p.accent } else { p.surface };
     let fg = if pressed { theme::rgb(255, 255, 255) } else { p.text };
     let r_col = if pressed { theme::rgb(255, 255, 255) } else { right_color };
-    canvas.round_rect_alpha(x, y, w, h, 14, fill, 220);
-    canvas.text(x + 14, y + (h - 8) / 2, left, 1, fg);
-    canvas.text_right(x + w - 14, y + (h - 8) / 2, right, 1, r_col);
+    if pressed {
+        canvas.smoked_card(x, y, w, h, 14, p.accent, 230);
+    } else {
+        let card_tint = if theme::mode() == theme::ThemeMode::Light {
+            theme::rgb(255, 255, 255)
+        } else {
+            theme::rgb(38, 43, 54)
+        };
+        canvas.smoked_card(x, y, w, h, 14, card_tint, 205);
+    }
+    let rw = Canvas::text_width(right, 1).min((w / 2).max(24));
+    let right_fit = truncate_px(right, rw, 1);
+    let left_max = (w - 28 - rw - 8).max(24);
+    let left_fit = truncate_px(left, left_max, 1);
+    canvas.text(x + 14, y + (h - 8) / 2, left_fit, 1, fg);
+    canvas.text_right(x + w - 14, y + (h - 8) / 2, right_fit, 1, r_col);
 }
 
 /// Rounded horizontal progress bar (`0..=100`).

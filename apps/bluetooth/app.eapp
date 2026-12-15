@@ -2,13 +2,13 @@ STATE|selected="Tap a device below"
 ICON|bluetooth
 SCR|scan|Bluetooth|
 COL|8|1|0
-ROW|6|0|42|0|10|card|14|nav:gatt
+ROW|8|0|44|0|10|card|14|nav:gatt
 TEXT|{ble_state}|1|accent||0|110
 TEXT|{selected}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 L|ble_devices|selected|1
-ROW|6|0|40
+ROW|8|0|44
 BTN|Scan|ble:scan|primary|1
 BTN|Connect|ble:connect:selected|secondary|1
 BTN|On / Off|ble:toggle|secondary|1
@@ -18,27 +18,27 @@ END
 ENDSCR
 SCR|gatt|BLE & GATT|
 COL|8|1|0
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Local Address|1|||0|130
 TEXT|{ble_addr}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Radio State|1|||0|130
 TEXT|{ble_state}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Connection|1|||0|130
 TEXT|{ble_conn}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|GATT / HCI|1|||0|130
 TEXT|{ble_gatt}|1|muted|right|1
 END
-ROW|8|0|42|0|10|card|14
+ROW|8|0|44|0|10|card|14
 TEXT|Discovered|1|||0|130
 TEXT|{ble_devices}|1|muted|right|1
 END
-ROW|6|0|40
+ROW|8|0|44
 BTN|Probe ID|ble:info|primary|1
 BTN|Advertise|ble:adv|secondary|1
 BTN|Disconnect|ble:disconnect|danger|1

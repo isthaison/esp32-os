@@ -12,7 +12,7 @@ use core::fmt::Write;
 use crate::board::{BOARD, ConsoleKind};
 use crate::kernel::{NAME, VERSION, config, dmesg, events, executor, heap, input, pkg, service, storage, time};
 
-const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/", "apps/"];
+const ROOT_ENTRIES: &[&str] = &["proc/", "etc/", "dev/", "var/", "home/", "apps/", "sd/"];
 const PROC_ENTRIES: &[&str] = &["version", "uptime", "meminfo", "cpuinfo", "tasks", "services", "events"];
 const ETC_ENTRIES: &[&str] = &["os-release", "board", "hostname", "config"];
 const DEV_ENTRIES: &[&str] = &["console", "input", "fb0", "flash0"];
@@ -32,7 +32,7 @@ fn normalize(path: &str) -> &str {
 pub fn is_dir(path: &str) -> bool {
     matches!(
         normalize(path),
-        "/" | "/proc" | "/etc" | "/dev" | "/var" | "/var/log" | "/home" | "/apps"
+        "/" | "/proc" | "/etc" | "/dev" | "/var" | "/var/log" | "/home" | "/apps" | "/sd"
     )
 }
 
@@ -281,14 +281,13 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
             if let Some(name) = strip_home_prefix(other) {
                 let mut buf = vec![0u8; storage::MAX_FILE_SIZE];
                 let len = storage::read(name, &mut buf)?;
-                if let Ok(text) = core::str::from_utf8(&buf[..len]) {
-                    let _ = write!(out, "{}", text);
-                    if !text.ends_with('\n') {
-                        let _ = writeln!(out);
-                    }
-                } else {
-                    let _ = writeln!(out, "<binary {} bytes>", len);
-                }
+                write_text_or_binary(out, &buf[..len]);
+                return Ok(());
+            }
+            if let Some(name) = strip_sd_prefix(other) {
+                let mut buf = vec![0u8; storage::MAX_FILE_SIZE];
+                let len = crate::drivers::sdcard::read_file(name, &mut buf)?;
+                write_text_or_binary(out, &buf[..len]);
                 return Ok(());
             }
             if let Some(id) = strip_apps_prefix(other) {
@@ -301,17 +300,29 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
                     entry.title_str(),
                     len
                 );
-                if let Ok(text) = core::str::from_utf8(&buf[..len]) {
-                    let _ = write!(out, "{}", text);
-                    if !text.ends_with('\n') {
-                        let _ = writeln!(out);
-                    }
-                }
+                write_text_or_binary(out, &buf[..len]);
                 return Ok(());
             }
             Err("no such file")
         }
     }
+}
+
+fn write_text_or_binary<W: Write>(out: &mut W, data: &[u8]) {
+    if let Ok(text) = core::str::from_utf8(data) {
+        let _ = write!(out, "{}", text);
+        if !text.ends_with('\n') {
+            let _ = writeln!(out);
+        }
+    } else {
+        let _ = writeln!(out, "<binary {} bytes>", data.len());
+    }
+}
+
+/// Extract filename from `/sd/<name>` or `sd/<name>`.
+pub fn strip_sd_prefix(path: &str) -> Option<&str> {
+    let p = normalize(path);
+    p.strip_prefix("/sd/").or_else(|| p.strip_prefix("sd/"))
 }
 
 /// Extract filename from `/home/<name>` or `home/<name>`.

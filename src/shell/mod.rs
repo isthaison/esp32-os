@@ -452,6 +452,29 @@ fn cmd_ls(args: &[&str]) {
         }
         return;
     }
+    if resolved == "/sd" {
+        if !crate::drivers::sdcard::info().mounted {
+            let _ = crate::drivers::sdcard::remount();
+        }
+        let sd = crate::drivers::sdcard::info();
+        if !sd.mounted {
+            console::print_fmt(format_args!("(sd card not mounted)\r\n"));
+            return;
+        }
+        let (files, count) = crate::drivers::sdcard::list();
+        if count == 0 {
+            console::print_fmt(format_args!("(empty)\r\n"));
+            return;
+        }
+        for entry in files[..count].iter().flatten() {
+            if entry.is_dir {
+                console::print_fmt(format_args!("{:<24} {:>7}\r\n", entry.name_str(), "<DIR>"));
+            } else {
+                console::print_fmt(format_args!("{:<24} {:>5} B\r\n", entry.name_str(), entry.size));
+            }
+        }
+        return;
+    }
     match crate::kernel::vfs::list_dir(&resolved) {
         Some(entries) => {
             for (i, name) in entries.iter().enumerate() {

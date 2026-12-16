@@ -9,19 +9,19 @@ END
 BAR|Backlight ({brightness})|brightness|100
 SLD|Brightness %|bri|10|100|display:bright
 ROW|8|0|56
-COL|8|1|0|0|10|#30B0C7|16|display:accent:teal
+COL|8|1|0|0|6|#30B0C7|16|display:accent:teal
 TEXT|Teal|1|white|center|1
 END
-COL|8|1|0|0|10|#007AFF|16|display:accent:blue
+COL|8|1|0|0|6|#007AFF|16|display:accent:blue
 TEXT|Blue|1|white|center|1
 END
-COL|8|1|0|0|10|#AF52DE|16|display:accent:violet
+COL|8|1|0|0|6|#AF52DE|16|display:accent:violet
 TEXT|Violet|1|white|center|1
 END
-COL|8|1|0|0|10|#34C759|16|display:accent:green
+COL|8|1|0|0|6|#34C759|16|display:accent:green
 TEXT|Green|1|white|center|1
 END
-COL|8|1|0|0|10|#FF9500|16|display:accent:amber
+COL|8|1|0|0|6|#FF9500|16|display:accent:amber
 TEXT|Amber|1|white|center|1
 END
 END

@@ -24,6 +24,8 @@ ROW|8|0|44
 BTN|Warm|led:preset:warm|secondary|1
 BTN|Cool|led:preset:cool|secondary|1
 BTN|Green|led:preset:green|secondary|1
+END
+ROW|8|0|44
 BTN|Blue|led:preset:blue|secondary|1
 BTN|Purple|led:preset:purple|secondary|1
 BTN|Off|led:preset:off|secondary|1

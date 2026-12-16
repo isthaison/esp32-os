@@ -14,12 +14,11 @@ import {
   navigation,
 } from "@esp32-os/react-native";
 
-const RGB_BUTTONS: { label: string; id: "red" | "green" | "blue" | "warm" | "off" }[] = [
+const RGB_BUTTONS: { label: string; id: "red" | "green" | "blue" | "warm" }[] = [
   { label: "Red", id: "red" },
   { label: "Green", id: "green" },
   { label: "Blue", id: "blue" },
   { label: "Warm", id: "warm" },
-  { label: "Off", id: "off" },
 ];
 
 export default function HwLabApp() {
@@ -142,6 +141,9 @@ export default function HwLabApp() {
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Led.setRgb(4, 40, 48)}>
               <Text>Cyan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="danger" onPress={() => NativeModules.Led.off()}>
+              <Text>Off</Text>
             </TouchableOpacity>
           </View>
         </View>

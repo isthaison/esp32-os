@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   label: { flex: 1 },
   val: { color: "muted", textAlign: "right", flex: 1 },
   swatchRow: { flexDirection: "row", gap: 8, height: 56 },
-  swatch: { flex: 1, borderRadius: 16, padding: 10 },
+  swatch: { flex: 1, borderRadius: 16, padding: 6 },
   swTeal: { backgroundColor: "#30B0C7" },
   swBlue: { backgroundColor: "#007AFF" },
   swViolet: { backgroundColor: "#AF52DE" },

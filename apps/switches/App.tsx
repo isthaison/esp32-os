@@ -16,10 +16,13 @@ import {
   Alert,
 } from "@esp32-os/react-native";
 
-const LED_PRESETS: { label: string; id: "warm" | "cool" | "green" | "blue" | "purple" | "off" }[] = [
+const LED_PRESETS_A: { label: string; id: "warm" | "cool" | "green" }[] = [
   { label: "Warm", id: "warm" },
   { label: "Cool", id: "cool" },
   { label: "Green", id: "green" },
+];
+
+const LED_PRESETS_B: { label: string; id: "blue" | "purple" | "off" }[] = [
   { label: "Blue", id: "blue" },
   { label: "Purple", id: "purple" },
   { label: "Off", id: "off" },
@@ -52,7 +55,18 @@ export default function SwitchesApp() {
             <Text style={styles.ledVal}>{led_state}</Text>
           </View>
           <View style={styles.actions}>
-            {LED_PRESETS.map((p) => (
+            {LED_PRESETS_A.map((p) => (
+              <TouchableOpacity
+                key={p.id}
+                variant="secondary"
+                onPress={() => NativeModules.Led.setPreset(p.id)}
+              >
+                <Text>{p.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={styles.actions}>
+            {LED_PRESETS_B.map((p) => (
               <TouchableOpacity
                 key={p.id}
                 variant="secondary"

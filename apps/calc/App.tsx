@@ -109,7 +109,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 7); }
             }}
           >
-            <Text style={styles.txtWhite}>7</Text>
+            <Text style={styles.txtDark}>7</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -119,7 +119,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 8); }
             }}
           >
-            <Text style={styles.txtWhite}>8</Text>
+            <Text style={styles.txtDark}>8</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -129,7 +129,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 9); }
             }}
           >
-            <Text style={styles.txtWhite}>9</Text>
+            <Text style={styles.txtDark}>9</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.key, styles.keyOp]} onPress={opMul}>
             <Text style={styles.txtWhite}>x</Text>
@@ -144,7 +144,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 4); }
             }}
           >
-            <Text style={styles.txtWhite}>4</Text>
+            <Text style={styles.txtDark}>4</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -154,7 +154,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 5); }
             }}
           >
-            <Text style={styles.txtWhite}>5</Text>
+            <Text style={styles.txtDark}>5</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -164,7 +164,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 6); }
             }}
           >
-            <Text style={styles.txtWhite}>6</Text>
+            <Text style={styles.txtDark}>6</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.key, styles.keyOp]} onPress={opSub}>
             <Text style={styles.txtWhite}>-</Text>
@@ -179,7 +179,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 1); }
             }}
           >
-            <Text style={styles.txtWhite}>1</Text>
+            <Text style={styles.txtDark}>1</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -189,7 +189,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 2); }
             }}
           >
-            <Text style={styles.txtWhite}>2</Text>
+            <Text style={styles.txtDark}>2</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.key, styles.keyNum]}
@@ -199,7 +199,7 @@ export default function CalculatorApp() {
               if (cur >= 0) { setCur(cur * 10 + 3); }
             }}
           >
-            <Text style={styles.txtWhite}>3</Text>
+            <Text style={styles.txtDark}>3</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.key, styles.keyOp]} onPress={opAdd}>
             <Text style={styles.txtWhite}>+</Text>
@@ -213,10 +213,10 @@ export default function CalculatorApp() {
               setCur(cur * 10);
             }}
           >
-            <Text style={styles.txtWhite}>0</Text>
+            <Text style={styles.txtDark}>0</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.key, styles.keyNum]} onPress={opMod}>
-            <Text style={styles.txtWhite}>%</Text>
+            <Text style={styles.txtDark}>%</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.key, styles.keyOp]} onPress={handleEquals}>
             <Text style={styles.txtWhite}>=</Text>

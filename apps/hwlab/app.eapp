@@ -56,12 +56,12 @@ BTN|Red|led:preset:red|secondary|1
 BTN|Green|led:preset:green|secondary|1
 BTN|Blue|led:preset:blue|secondary|1
 BTN|Warm|led:preset:warm|secondary|1
-BTN|Off|led:preset:off|secondary|1
 END
 ROW|8|0|44
 BTN|Toggle LED|led:toggle|primary|1
 BTN|Amber|led:rgb:48:36:4|secondary|1
 BTN|Cyan|led:rgb:4:40:48|secondary|1
+BTN|Off|led:off|danger|1
 END
 END
 ENDSCR

@@ -61,8 +61,8 @@ export default function SysmonApp() {
 
 const styles = StyleSheet.create({
   list: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
-  lbl: { width: 130 },
-  val: { color: "muted", textAlign: "right", flex: 1 },
+  row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  lbl: { flex: 1 },
+  val: { color: "muted", textAlign: "right", flex: 2 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

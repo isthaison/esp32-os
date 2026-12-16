@@ -6,8 +6,8 @@ ICON|wifi
 SCR|wifi|Wi-Fi|{wifi_rssi}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14|nav:http
-TEXT|{wifi_state}|1|accent||0|110
-TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
+TEXT|{wifi_state}|1|accent||1
+TEXT|{wifi_ssid} ({wifi})|1|muted|right|2
 END
 L|wifi_aps|ssid|1
 INP|Network SSID|ssid|Tap a network above or type SSID
@@ -23,16 +23,16 @@ ENDSCR
 SCR|http|HTTP & Link|{wifi_rssi}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
-TEXT|IP / Status|1|accent||0|110
-TEXT|{ip} - {fetch_status}|1|muted|right|1
+TEXT|IP / Status|1|accent||1
+TEXT|{ip} - {fetch_status}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
-TEXT|Signal / Saved|1|accent||0|110
-TEXT|{wifi_rssi} · {wifi_saved}|1|muted|right|1
+TEXT|Signal / Saved|1|accent||1
+TEXT|{wifi_rssi} · {wifi_saved}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
-TEXT|Traffic / Link|1|accent||0|110
-TEXT|{net_stats}|1|muted|right|1
+TEXT|Traffic / Link|1|accent||1
+TEXT|{net_stats}|1|muted|right|2
 END
 INP|GET URL|url|http://host/path
 COL|4|0|96|0|14|card|16

@@ -83,8 +83,8 @@ export default function DiagApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  row: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
-  lbl: { color: "accent", width: 110 },
-  val: { color: "muted", textAlign: "right", flex: 1 },
+  row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  lbl: { color: "accent", flex: 1 },
+  val: { color: "muted", textAlign: "right", flex: 2 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

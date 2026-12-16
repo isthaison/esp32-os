@@ -96,8 +96,8 @@ export default function TasksApp() {
 
 const styles = StyleSheet.create({
   col: { flex: 1, gap: 8 },
-  banner: { flexDirection: "row", height: 44, padding: 10, backgroundColor: "card", borderRadius: 14 },
-  lbl: { color: "accent", flex: 1 },
-  val: { color: "muted", textAlign: "right", width: 100 },
+  banner: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  lbl: { color: "accent", flex: 2 },
+  val: { color: "muted", textAlign: "right", flex: 1 },
   actions: { flexDirection: "row", gap: 8, height: 44 },
 });

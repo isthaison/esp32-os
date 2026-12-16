@@ -6,8 +6,8 @@ ICON|tasks
 SCR|tasks|Activity Monitor|{ram_free}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14|nav:services
-TEXT|{tasks} · {sel_task}|1|accent||1
-TEXT|Services >|1|muted|right|0|100
+TEXT|{tasks} · {sel_task}|1|accent||2
+TEXT|Services >|1|muted|right|1
 END
 BAR|Heap Usage ({ram_free})|heap_pct|100
 L|tasks|sel_task|1
@@ -22,7 +22,7 @@ ENDSCR
 SCR|services|OS Services|{services}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
-TEXT|{sel_svc}|1|accent||1
+TEXT|{sel_svc}|1|accent||2
 END
 L|services|sel_svc|1
 ROW|8|0|44
@@ -34,7 +34,7 @@ ENDSCR
 SCR|dmesg|Kernel Log|{dmesg_used}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14
-TEXT|{sel_log}|1|accent||1
+TEXT|{sel_log}|1|accent||2
 END
 BAR|Log Buffer ({dmesg_used})|dmesg_pct|100
 L|dmesg|sel_log|1

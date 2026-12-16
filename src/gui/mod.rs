@@ -371,28 +371,19 @@ pub fn encode_frame_rle_base64_rgb332_fast(out: &mut alloc::string::String) -> (
     (ow, oh)
 }
 
+/// Apply persisted theme mode, accent preset, and UI language from [`OsConfig`].
+pub fn apply_saved_appearance(cfg: &crate::kernel::config::OsConfig) {
+    theme::set_mode(theme::ThemeMode::from_id(cfg.theme_mode));
+    theme::set_accent(theme::AccentPreset::from_id(cfg.accent));
+    i18n::set_lang(i18n::Language::from_id(cfg.lang));
+}
+
 /// Spawn the GUI task (and a dedicated touch polling task when touch hardware is present).
 pub fn start(display: Box<dyn DisplayDevice>, touch: Option<Box<dyn TouchDevice>>) {
     let width = display.width();
     let height = display.height();
     let cfg = crate::kernel::config::current();
-    theme::set_mode(if cfg.theme_mode != 0 {
-        theme::ThemeMode::Light
-    } else {
-        theme::ThemeMode::Dark
-    });
-    theme::set_accent(match cfg.accent {
-        1 => theme::AccentPreset::Teal,
-        2 => theme::AccentPreset::Violet,
-        3 => theme::AccentPreset::Green,
-        4 => theme::AccentPreset::Amber,
-        _ => theme::AccentPreset::Blue,
-    });
-    i18n::set_lang(match cfg.lang {
-        1 => i18n::Language::Vi,
-        2 => i18n::Language::Zh,
-        _ => i18n::Language::En,
-    });
+    apply_saved_appearance(&cfg);
     STATE.with(|state| {
         state.touch_ready = touch.is_some();
         state.width = width;

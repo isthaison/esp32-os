@@ -68,24 +68,7 @@ pub const BOARD: Board = Board {
 };
 
 pub fn bring_up_board(flush_console: fn()) {
-    let cfg = crate::kernel::config::load();
-    gui::theme::set_mode(if cfg.theme_mode != 0 {
-        gui::theme::ThemeMode::Light
-    } else {
-        gui::theme::ThemeMode::Dark
-    });
-    gui::theme::set_accent(match cfg.accent {
-        1 => gui::theme::AccentPreset::Blue,
-        2 => gui::theme::AccentPreset::Violet,
-        3 => gui::theme::AccentPreset::Green,
-        4 => gui::theme::AccentPreset::Amber,
-        _ => gui::theme::AccentPreset::Teal,
-    });
-    gui::i18n::set_lang(match cfg.lang {
-        1 => gui::i18n::Language::Vi,
-        2 => gui::i18n::Language::Zh,
-        _ => gui::i18n::Language::En,
-    });
+    let cfg = crate::boards::init_nvs_storage();
     let mut touch: Option<Box<dyn drivers::TouchDevice>> = None;
     let mut use_gc9503_480x480 = false;
 

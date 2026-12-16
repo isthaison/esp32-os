@@ -318,6 +318,21 @@ pub struct Board {
     pub notes: &'static str,
 }
 
+/// Load persisted NVS configuration, register the `"storage"` kernel service,
+/// and apply saved theme/accent/language settings when a display is present.
+pub fn init_nvs_storage() -> crate::kernel::config::OsConfig {
+    let cfg = crate::kernel::config::load();
+    crate::kernel::service::register(
+        "storage",
+        "block",
+        crate::kernel::service::ServiceState::Running,
+        "NVS Flash 0xE000",
+    );
+    #[cfg(feature = "has-display")]
+    crate::gui::apply_saved_appearance(&cfg);
+    cfg
+}
+
 /// Record the outcome of a board driver bring-up in the kernel service registry.
 #[allow(dead_code)]
 pub fn report_service<T>(

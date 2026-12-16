@@ -268,13 +268,7 @@ pub fn handle_command(line: &str) -> String {
                 };
                 theme::set_mode(mode);
                 if let Some(acc) = parts.next() {
-                    let preset = match acc.to_ascii_lowercase().as_str() {
-                        "blue" => AccentPreset::Blue,
-                        "violet" => AccentPreset::Violet,
-                        "green" => AccentPreset::Green,
-                        "amber" => AccentPreset::Amber,
-                        _ => AccentPreset::Teal,
-                    };
+                    let preset = AccentPreset::from_name(acc).unwrap_or(AccentPreset::Blue);
                     theme::set_accent(preset);
                 }
                 crate::kernel::config::set_theme(mode as u8, theme::accent_preset() as u8);

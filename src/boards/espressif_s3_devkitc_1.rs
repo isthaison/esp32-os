@@ -31,6 +31,7 @@ pub const BOARD: Board = Board {
 };
 
 pub fn bring_up_board(_flush_console: fn()) {
+    let _cfg = crate::boards::init_nvs_storage();
     if let Some(btn_pin) = BOARD.button {
         crate::kernel::executor::spawn("button", crate::drivers::button::task(btn_pin));
         crate::kernel::service::register(

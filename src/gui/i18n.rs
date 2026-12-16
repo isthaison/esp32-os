@@ -10,14 +10,20 @@ pub enum Language {
     Zh = 2,
 }
 
+impl Language {
+    pub const fn from_id(id: u8) -> Self {
+        match id {
+            1 => Self::Vi,
+            2 => Self::Zh,
+            _ => Self::En,
+        }
+    }
+}
+
 static LANG: AtomicU8 = AtomicU8::new(Language::En as u8);
 
 pub fn lang() -> Language {
-    match LANG.load(Ordering::Relaxed) {
-        1 => Language::Vi,
-        2 => Language::Zh,
-        _ => Language::En,
-    }
+    Language::from_id(LANG.load(Ordering::Relaxed))
 }
 
 pub fn set_lang(l: Language) {

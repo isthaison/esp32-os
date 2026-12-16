@@ -43,6 +43,12 @@ pub enum ThemeMode {
     Light = 1,
 }
 
+impl ThemeMode {
+    pub const fn from_id(id: u8) -> Self {
+        if id != 0 { Self::Light } else { Self::Dark }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AccentPreset {
@@ -53,14 +59,61 @@ pub enum AccentPreset {
     Amber = 4,
 }
 
+impl AccentPreset {
+    /// Decode a persisted NVS preset ID (`0` = Blue, `1` = Teal, `2` = Violet, `3` = Green, `4` = Amber).
+    pub const fn from_id(id: u8) -> Self {
+        match id {
+            1 => Self::Teal,
+            2 => Self::Violet,
+            3 => Self::Green,
+            4 => Self::Amber,
+            _ => Self::Blue,
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let s = name.trim();
+        if s.eq_ignore_ascii_case("blue") {
+            Some(Self::Blue)
+        } else if s.eq_ignore_ascii_case("teal") {
+            Some(Self::Teal)
+        } else if s.eq_ignore_ascii_case("violet") {
+            Some(Self::Violet)
+        } else if s.eq_ignore_ascii_case("green") {
+            Some(Self::Green)
+        } else if s.eq_ignore_ascii_case("amber") {
+            Some(Self::Amber)
+        } else {
+            None
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Blue => "Blue",
+            Self::Teal => "Teal",
+            Self::Violet => "Violet",
+            Self::Green => "Green",
+            Self::Amber => "Amber",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Teal => Self::Blue,
+            Self::Blue => Self::Violet,
+            Self::Violet => Self::Green,
+            Self::Green => Self::Amber,
+            Self::Amber => Self::Teal,
+        }
+    }
+}
+
 static MODE: AtomicU8 = AtomicU8::new(ThemeMode::Dark as u8);
 static ACCENT_ID: AtomicU8 = AtomicU8::new(AccentPreset::Blue as u8);
 
 pub fn mode() -> ThemeMode {
-    match MODE.load(Ordering::Relaxed) {
-        1 => ThemeMode::Light,
-        _ => ThemeMode::Dark,
-    }
+    ThemeMode::from_id(MODE.load(Ordering::Relaxed))
 }
 
 pub fn set_mode(m: ThemeMode) {
@@ -68,13 +121,7 @@ pub fn set_mode(m: ThemeMode) {
 }
 
 pub fn accent_preset() -> AccentPreset {
-    match ACCENT_ID.load(Ordering::Relaxed) {
-        1 => AccentPreset::Teal,
-        2 => AccentPreset::Violet,
-        3 => AccentPreset::Green,
-        4 => AccentPreset::Amber,
-        _ => AccentPreset::Blue,
-    }
+    AccentPreset::from_id(ACCENT_ID.load(Ordering::Relaxed))
 }
 
 pub fn set_accent(p: AccentPreset) {

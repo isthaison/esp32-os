@@ -48,14 +48,7 @@ impl OsService for DisplayService {
                     true
                 }
                 "accent" => {
-                    let name = match theme::accent_preset() {
-                        theme::AccentPreset::Teal => "Teal",
-                        theme::AccentPreset::Blue => "Blue",
-                        theme::AccentPreset::Violet => "Violet",
-                        theme::AccentPreset::Green => "Green",
-                        theme::AccentPreset::Amber => "Amber",
-                    };
-                    let _ = out.write_str(name);
+                    let _ = out.write_str(theme::accent_preset().label());
                     true
                 }
                 "draw_ms" => {
@@ -97,15 +90,7 @@ impl OsService for DisplayService {
                 return None;
             }
             if let Some(acc_str) = cmd.strip_prefix("accent:") {
-                let next = match acc_str.trim() {
-                    "teal" => Some(AccentPreset::Teal),
-                    "blue" => Some(AccentPreset::Blue),
-                    "violet" => Some(AccentPreset::Violet),
-                    "green" => Some(AccentPreset::Green),
-                    "amber" => Some(AccentPreset::Amber),
-                    _ => None,
-                };
-                if let Some(preset) = next {
+                if let Some(preset) = AccentPreset::from_name(acc_str) {
                     theme::set_accent(preset);
                     let cfg = config::current();
                     config::set_theme(cfg.theme_mode, preset as u8);
@@ -128,13 +113,7 @@ impl OsService for DisplayService {
                     Some("Theme updated")
                 }
                 "accent" => {
-                    let next = match theme::accent_preset() {
-                        AccentPreset::Teal => AccentPreset::Blue,
-                        AccentPreset::Blue => AccentPreset::Violet,
-                        AccentPreset::Violet => AccentPreset::Green,
-                        AccentPreset::Green => AccentPreset::Amber,
-                        AccentPreset::Amber => AccentPreset::Teal,
-                    };
+                    let next = theme::accent_preset().next();
                     theme::set_accent(next);
                     let cfg = config::current();
                     config::set_theme(cfg.theme_mode, next as u8);

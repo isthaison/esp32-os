@@ -1329,6 +1329,46 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
     }
 }
 
+fn live_ble_enabled(fallback: bool) -> bool {
+    #[cfg(feature = "chip-esp32p4")]
+    {
+        let _ = fallback;
+        crate::drivers::ble::is_enabled()
+    }
+    #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
+    {
+        let _ = fallback;
+        crate::drivers::ble_s3::is_enabled()
+    }
+    #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
+    {
+        fallback
+    }
+}
+
+fn is_wifi_active_link() -> bool {
+    #[cfg(feature = "chip-esp32p4")]
+    {
+        matches!(
+            crate::drivers::wifi::connect_status(),
+            crate::drivers::wifi::ConnectStatus::Connected
+                | crate::drivers::wifi::ConnectStatus::Connecting
+        )
+    }
+    #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+    {
+        matches!(
+            crate::drivers::wifi_s3::connect_status(),
+            crate::drivers::wifi_s3::ConnectStatus::Connected
+                | crate::drivers::wifi_s3::ConnectStatus::Connecting
+        )
+    }
+    #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+    {
+        false
+    }
+}
+
 /// Capture everything the screens need for one frame.
 fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
     let heap = heap::stats();
@@ -1414,20 +1454,8 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         )
     });
 
-    #[allow(unused_mut)]
-    let mut wifi_enabled_val = wifi_enabled;
-    #[cfg(feature = "drv-wifi-s3")]
-    {
-        if crate::drivers::wifi_s3::is_ready() && !wifi_enabled_val {
-            wifi_enabled_val = true;
-        }
-    }
-    #[cfg(feature = "chip-esp32p4")]
-    {
-        if crate::drivers::wifi::is_ready() && !wifi_enabled_val {
-            wifi_enabled_val = true;
-        }
-    }
+    let wifi_enabled_val = wifi_enabled || is_wifi_active_link();
+    let ble_enabled_val = live_ble_enabled(ble_enabled);
 
     screens::Frame {
         screen,
@@ -1447,7 +1475,7 @@ fn snapshot(screen: Screen, width: usize, height: usize) -> screens::Frame {
         toast_len,
         reboot_armed,
         wifi_enabled: wifi_enabled_val,
-        ble_enabled,
+        ble_enabled: ble_enabled_val,
         control_shade,
         brightness,
         shade_anim,
@@ -1584,6 +1612,12 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
+    // Tapping top-right Wi-Fi / Bluetooth / Battery cluster opens Control Center.
+    if y < screens::top_bar_h(height as i32) + 4 && x > (width as i32 * 2) / 3 {
+        set_control_shade(true);
+        return;
+    }
+
     // Tapping the top Dynamic Island toggles React Native App Switcher from any screen.
     if y < screens::top_bar_h(height as i32) + 4
         && x >= (width as i32 / 2 - 70)
@@ -1661,25 +1695,10 @@ fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i
     if STATE.with(|s| s.control_shade) {
         let layout = screens::shade_geometry(width, height);
         if components::slider_hit(start_x, start_y, layout.vol_slider) {
-            #[allow(unused_mut)]
-            let mut changed = false;
-            #[cfg(feature = "drv-audio-es8311")]
-            {
-                let val = components::slider_value(cur_x, layout.vol_slider, 0, 100) as u8;
-                if crate::drivers::audio::info().map(|i| i.volume) != Some(val) {
-                    set_volume_live(val);
-                    changed = true;
-                }
-            }
-            return (true, changed);
+            return (true, apply_shade_slider(1, cur_x, layout));
         }
         if components::slider_hit(start_x, start_y, layout.bright_slider) {
-            let val = components::slider_value(cur_x, layout.bright_slider, 10, 100) as u8;
-            let changed = brightness() != val;
-            if changed {
-                set_brightness_live(val);
-            }
-            return (true, changed);
+            return (true, apply_shade_slider(2, cur_x, layout));
         }
         return (false, false);
     }
@@ -1717,15 +1736,19 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
             s.wifi_enabled
         });
         crate::kernel::config::set_wifi_enabled(on);
+        if !on && is_wifi_active_link() {
+            let _ = crate::services::dispatch("net:disconnect");
+        }
         show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
     } else if in_rect(x, y, layout.ble) {
+        let status = crate::services::dispatch("ble:toggle").flatten();
         let on = STATE.with(|s| {
-            s.ble_enabled = !s.ble_enabled;
+            let fallback = !s.ble_enabled;
+            s.ble_enabled = live_ble_enabled(fallback);
             s.ble_enabled
         });
-        let _ = crate::services::dispatch("ble:toggle");
         crate::kernel::config::set_ble(on, false);
-        show_toast(if on { "Bluetooth ON" } else { "Bluetooth OFF" });
+        show_toast(status.unwrap_or(if on { "Bluetooth ON" } else { "Bluetooth OFF" }));
     } else if in_rect(x, y, layout.dnd) {
         let on = crate::services::notify::toggle_dnd();
         show_toast(if on { "Do Not Disturb ON" } else { "Do Not Disturb OFF" });

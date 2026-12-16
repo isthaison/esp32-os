@@ -289,15 +289,15 @@ fn cmd_tasks() {
 
 fn cmd_services(args: &[&str]) {
     if args.get(1).copied() == Some("call") {
-        let action = match args.len() {
-            3 if args[2].contains(':') => alloc::string::String::from(args[2]),
-            4 => alloc::format!("{}:{}", args[2], args[3]),
-            _ => {
-                console::print_fmt(format_args!(
-                    "usage: svc call <service>:<cmd> | svc call <service> <cmd>\r\n"
-                ));
-                return;
-            }
+        let action = if args.len() >= 3 && args[2].contains(':') {
+            args[2..].join(" ")
+        } else if args.len() >= 4 {
+            alloc::format!("{}:{}", args[2], args[3..].join(" "))
+        } else {
+            console::print_fmt(format_args!(
+                "usage: svc call <service>:<cmd> | svc call <service> <cmd>\r\n"
+            ));
+            return;
         };
         match crate::services::dispatch(action.as_str()) {
             Some(Some(msg)) => console::print_fmt(format_args!("ok: {}\r\n", msg)),
@@ -865,6 +865,7 @@ fn cmd_time(args: &[&str]) {
                 return;
             }
             time::set_wall_hms(h, m, s);
+            crate::drivers::rtc_pcf85063::sync_from_wall();
             #[cfg(feature = "has-display")]
             crate::gui::mark_dirty();
             console::print_fmt(format_args!("time: set to {:02}:{:02}:{:02}\r\n", h, m, s));
@@ -1024,9 +1025,12 @@ fn cmd_rtc(args: &[&str]) {
             Err(e) => console::print_fmt(format_args!("rtc: {}\r\n", e)),
         },
         "save" => {
-            if let Some(dt) = crate::kernel::time::wall_datetime() {
+            if let Some(dt) = crate::kernel::time::utc_datetime() {
                 match rtc_pcf85063::write_datetime(dt) {
-                    Ok(()) => console::print_fmt(format_args!("rtc: saved current time\r\n")),
+                    Ok(()) => console::print_fmt(format_args!(
+                        "rtc: saved {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\r\n",
+                        dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
+                    )),
                     Err(e) => console::print_fmt(format_args!("rtc: {}\r\n", e)),
                 }
             } else {
@@ -2004,12 +2008,36 @@ fn cmd_net(args: &[&str]) {
             }
         },
         "get" => {
-            let host = args.get(2).copied().unwrap_or("clients3.google.com");
-            let path = args.get(3).copied().unwrap_or("/generate_204");
-            if net::request_http_get(host, 80, path) {
-                console::print_fmt(format_args!("net: fetching http://{}{}\r\n", host, path));
+            if let Some(path) = args.get(3).copied() {
+                let host = args.get(2).copied().unwrap_or("clients3.google.com");
+                if net::request_http_get(host, 80, path) {
+                    console::print_fmt(format_args!("net: fetching http://{}{}\r\n", host, path));
+                } else {
+                    console::print_fmt(format_args!("net: offline or busy\r\n"));
+                }
             } else {
-                console::print_fmt(format_args!("net: offline or busy\r\n"));
+                let raw = args
+                    .get(2)
+                    .copied()
+                    .unwrap_or("http://clients3.google.com/generate_204");
+                let Some(t) = crate::drivers::wireless::http::parse_url(raw, false) else {
+                    console::print_fmt(format_args!("net: invalid URL '{}'\r\n", raw));
+                    return;
+                };
+                let ok = if t.use_tls {
+                    net::request_https_get(&t.host, t.port, &t.path)
+                } else {
+                    net::request_http_get(&t.host, t.port, &t.path)
+                };
+                if ok {
+                    let scheme = if t.use_tls { "https" } else { "http" };
+                    console::print_fmt(format_args!(
+                        "net: fetching {}://{}:{}{}\r\n",
+                        scheme, t.host, t.port, t.path
+                    ));
+                } else {
+                    console::print_fmt(format_args!("net: offline or busy\r\n"));
+                }
             }
         }
         "resp" => match net::http_status() {

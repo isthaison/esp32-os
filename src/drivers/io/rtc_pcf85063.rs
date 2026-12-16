@@ -82,7 +82,7 @@ pub fn write_datetime(dt: DateTime) -> Result<(), &'static str> {
         bin_to_bcd(dt.minute.min(59)),
         bin_to_bcd(dt.hour.min(23)),
         bin_to_bcd(dt.day.clamp(1, 31)),
-        0, // weekday
+        dt.weekday % 7,
         bin_to_bcd(dt.month.clamp(1, 12)),
         bin_to_bcd((dt.year - 2000) as u8),
     ];

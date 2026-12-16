@@ -646,10 +646,25 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
             if cy + card_h > list_bottom {
                 break;
             }
-            canvas.round_rect(px + 14, cy, pw - 28, card_h, 14, theme::surface_hi());
+            let card_rect = (px + 14, cy, pw - 28, card_h);
+            let card_fill = if components::is_pressed(frame.press_pos, card_rect, 2) {
+                theme::border()
+            } else {
+                theme::surface_hi()
+            };
+            canvas.round_rect(card_rect.0, card_rect.1, card_rect.2, card_rect.3, 14, card_fill);
             let time_w = Canvas::text_width(item.time_str(), 1);
-            let title_fit = super::canvas::truncate_px(item.title_str(), (pw - 48 - time_w - 8).max(32), 1);
-            canvas.text(px + 24, cy + if compact { 6 } else { 10 }, title_fit, 1, theme::accent());
+            let title_x = if !item.read {
+                let dot_y = cy + if compact { 7 } else { 11 };
+                canvas.round_rect(px + 22, dot_y, 6, 6, 3, theme::accent());
+                px + 34
+            } else {
+                px + 24
+            };
+            let title_col = if !item.read { theme::accent() } else { theme::text_dim() };
+            let title_max = ((px + pw - 24 - time_w - 8) - title_x).max(32);
+            let title_fit = super::canvas::truncate_px(item.title_str(), title_max, 1);
+            canvas.text(title_x, cy + if compact { 6 } else { 10 }, title_fit, 1, title_col);
             canvas.text_right(
                 px + pw - 24,
                 cy + if compact { 6 } else { 10 },

@@ -1243,7 +1243,7 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     anim::approach_u8(state.disp_volume, target_vol, dt_ms, 28).clamp(0, 100);
                 anim_active = true;
             }
-            let scroll_job = if scroll_delta != 0 && !state.control_shade {
+            let scroll_job = if scroll_delta != 0 && !state.control_shade && !state.notif_shade && !state.locked {
                 Some((
                     state.anim.scroll_anchor_x,
                     state.anim.scroll_anchor_y,
@@ -1568,6 +1568,12 @@ fn notif_shade_touch(x: i32, y: i32, width: i32, height: i32) {
     }
     if in_rect(x, y, layout.lock_btn) {
         set_locked(true);
+        return;
+    }
+    if let Some(idx) = screens::notif_card_index_at(x, y, width, height) {
+        if !crate::services::notify::mark_read_at(idx) {
+            show_toast("Swipe left to dismiss");
+        }
     }
 }
 
@@ -1618,10 +1624,11 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
-    // Tapping the top Dynamic Island toggles React Native App Switcher from any screen.
+    // Tapping the centered top bar segment toggles React Native App Switcher from any screen
+    // without overlapping the left (Notification Center) or right (Control Center) hit zones.
     if y < screens::top_bar_h(height as i32) + 4
-        && x >= (width as i32 / 2 - 70)
-        && x <= (width as i32 / 2 + 70)
+        && x >= (width as i32 / 3)
+        && x <= (width as i32 * 2) / 3
     {
         if is_active_app("switcher") {
             open_home();

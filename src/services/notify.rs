@@ -163,6 +163,22 @@ pub fn mark_all_read() {
     let _ = changed;
 }
 
+/// Mark a single notification as read by index. Returns `true` if its state changed from unread to read.
+pub fn mark_read_at(idx: usize) -> bool {
+    let changed = STORE.with(|st| {
+        if idx >= st.count || st.items[idx].read {
+            return false;
+        }
+        st.items[idx].read = true;
+        true
+    });
+    #[cfg(feature = "has-display")]
+    if changed {
+        crate::gui::mark_dirty();
+    }
+    changed
+}
+
 /// Dismiss a single notification by numeric index (`"0"`, `"#0 ..."`) or matching `"Title. Body"` text.
 pub fn dismiss(query: &str) -> bool {
     let q = query.trim();

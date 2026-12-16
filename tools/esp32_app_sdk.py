@@ -291,6 +291,8 @@ def validate_app_dir(app_dir: Path) -> list[str]:
     title = str(manifest.get("title", ""))
     if not ID_RE.match(app_id):
         errors.append(f"{app_dir.name}: invalid id '{app_id}' (must match [A-Za-z0-9_-]{{1,24}})")
+    elif app_id != app_dir.name:
+        errors.append(f"{app_dir.name}: manifest id '{app_id}' does not match directory name '{app_dir.name}'")
     if not title or len(title.encode("utf-8")) > MAX_TITLE_LEN:
         errors.append(f"{app_dir.name}: title must be 1..{MAX_TITLE_LEN} UTF-8 bytes")
 
@@ -303,6 +305,18 @@ def validate_app_dir(app_dir: Path) -> list[str]:
     except UnicodeDecodeError as exc:
         errors.append(f"{app_dir.name}: app.eapp is not valid UTF-8 ({exc})")
         return errors
+
+    tsx_path = app_dir / "App.tsx"
+    if tsx_path.is_file():
+        try:
+            expected_eapp = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            errors.append(f"{app_dir.name}: App.tsx failed to compile ({exc})")
+        else:
+            if text != expected_eapp:
+                errors.append(
+                    f"{app_dir.name}: app.eapp is out of sync with App.tsx (run esp32_app_sdk.py build {app_dir.name})"
+                )
 
     errors.extend(validate_eapp_text(app_dir.name, text))
     return errors
@@ -406,7 +420,15 @@ def cmd_validate(args: argparse.Namespace) -> int:
     if args.target == "all" and INDEX_PATH.is_file():
         try:
             idx_data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-            idx_ids = {str(a.get("id", "")) for a in idx_data.get("apps", [])}
+            seen_ids: set[str] = set()
+            idx_ids: set[str] = set()
+            for entry in idx_data.get("apps", []):
+                eid = str(entry.get("id", ""))
+                if eid in seen_ids:
+                    total_errors += 1
+                    print(f"FAIL: apps/index.json contains duplicate id '{eid}'", file=sys.stderr)
+                seen_ids.add(eid)
+                idx_ids.add(eid)
             dir_ids = {d.name for d in targets}
             for missing in sorted(dir_ids - idx_ids):
                 total_errors += 1
@@ -4027,6 +4049,7 @@ const styles = StyleSheet.create({
             return 1
 
     # 13. Board self-test helper unit checks
+    import tempfile
     import board_selftest
 
     bst_checks = [
@@ -4038,7 +4061,32 @@ const styles = StyleSheet.create({
         print("BOARD SELFTEST HELPER TEST FAILED:", bst_checks, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks)
+    # 14. App directory sync & manifest consistency validator checks
+    dir_val_checks: list[bool] = []
+    with tempfile.TemporaryDirectory() as tmpd:
+        d = Path(tmpd) / "demo"
+        d.mkdir()
+        (d / "manifest.json").write_text('{"id":"wrong_id","title":"Demo"}', encoding="utf-8")
+        (d / "App.tsx").write_text(
+            'import { SafeAreaView, Text } from "@esp32-os/react-native";\n'
+            'export default function Demo() { return <SafeAreaView title="Demo"><Text>Hi</Text></SafeAreaView>; }\n',
+            encoding="utf-8",
+        )
+        compiled_demo = compile_tsx_to_eapp((d / "App.tsx").read_text(encoding="utf-8"))
+        (d / "app.eapp").write_text(compiled_demo, encoding="utf-8")
+        dir_val_checks.append(any("does not match directory" in e for e in validate_app_dir(d)))
+
+        (d / "manifest.json").write_text('{"id":"demo","title":"Demo"}', encoding="utf-8")
+        (d / "app.eapp").write_text("H|Demo\nTEXT|Stale|1\n", encoding="utf-8")
+        dir_val_checks.append(any("out of sync with App.tsx" in e for e in validate_app_dir(d)))
+
+        (d / "app.eapp").write_text(compiled_demo, encoding="utf-8")
+        dir_val_checks.append(validate_app_dir(d) == [])
+    if not all(dir_val_checks):
+        print("DIR VALIDATOR TEST FAILED:", dir_val_checks, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

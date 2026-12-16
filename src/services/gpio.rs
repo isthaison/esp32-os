@@ -31,6 +31,20 @@ fn resolve_gpio(arg: &str) -> Option<u8> {
     None
 }
 
+/// Resolve an expansion pin argument and execute `op`, surfacing validation/driver errors cleanly.
+fn call_pin(
+    arg: &str,
+    op: impl FnOnce(u8) -> Result<&'static str, &'static str>,
+) -> Option<&'static str> {
+    let Some(pin) = resolve_gpio(arg) else {
+        return Some("Select an expansion pin");
+    };
+    Some(match op(pin) {
+        Ok(msg) => msg,
+        Err(e) => e,
+    })
+}
+
 impl OsService for GpioService {
     fn name(&self) -> &'static str {
         "gpio"
@@ -103,70 +117,41 @@ impl OsService for GpioService {
             return Some("All expansion GPIOs LOW");
         }
         if let Some(arg) = cmd.strip_prefix("high:") {
-            let Some(pin) = resolve_gpio(arg) else {
-                return Some("Select an expansion pin");
-            };
-            return match gpio_ports::write(pin, true) {
-                Ok(_) => Some("GPIO set HIGH"),
-                Err(e) => Some(e),
-            };
+            return call_pin(arg, |pin| gpio_ports::write(pin, true).map(|_| "GPIO set HIGH"));
         }
         if let Some(arg) = cmd.strip_prefix("low:") {
-            let Some(pin) = resolve_gpio(arg) else {
-                return Some("Select an expansion pin");
-            };
-            return match gpio_ports::write(pin, false) {
-                Ok(_) => Some("GPIO set LOW"),
-                Err(e) => Some(e),
-            };
+            return call_pin(arg, |pin| gpio_ports::write(pin, false).map(|_| "GPIO set LOW"));
         }
         if let Some(arg) = cmd.strip_prefix("toggle:") {
-            let Some(pin) = resolve_gpio(arg) else {
-                return Some("Select an expansion pin");
-            };
-            return match gpio_ports::toggle(pin) {
-                Ok(true) => Some("GPIO -> HIGH"),
-                Ok(false) => Some("GPIO -> LOW"),
-                Err(e) => Some(e),
-            };
+            return call_pin(arg, |pin| {
+                gpio_ports::toggle(pin).map(|high| if high { "GPIO -> HIGH" } else { "GPIO -> LOW" })
+            });
         }
         if let Some(arg) = cmd.strip_prefix("read:") {
-            let Some(pin) = resolve_gpio(arg) else {
-                return Some("Select an expansion pin");
-            };
-            return match gpio_ports::read(pin) {
-                Ok(true) => Some("Digital IN = HIGH (1)"),
-                Ok(false) => Some("Digital IN = LOW (0)"),
-                Err(e) => Some(e),
-            };
+            return call_pin(arg, |pin| {
+                gpio_ports::read(pin)
+                    .map(|high| if high { "Digital IN = HIGH (1)" } else { "Digital IN = LOW (0)" })
+            });
         }
         if let Some(arg) = cmd.strip_prefix("adc:") {
-            let Some(pin) = resolve_gpio(arg) else {
-                return Some("Select an expansion pin");
-            };
-            return match gpio_ports::read_analog(pin) {
-                Ok(_) => Some("Analog ADC sampled"),
-                Err(e) => Some(e),
-            };
+            return call_pin(arg, |pin| {
+                gpio_ports::read_analog(pin).map(|_| "Analog ADC sampled")
+            });
         }
         if let Some(rest) = cmd.strip_prefix("pwm:") {
             let (pin_arg, duty_arg) = rest.split_once(':').unwrap_or((rest, "50"));
-            let Some(pin) = resolve_gpio(pin_arg) else {
-                return Some("Select an expansion pin");
-            };
-            let d_trimmed = duty_arg.trim();
-            let duty = if let Ok(v) = d_trimmed.parse::<i32>() {
-                v
-            } else if let Some(v) = app_vm::get_var(d_trimmed) {
-                v
-            } else {
-                50
-            }
-            .clamp(0, 100) as u8;
-            return match gpio_ports::set_pwm(pin, duty) {
-                Ok(_) => Some("PWM 1kHz updated"),
-                Err(e) => Some(e),
-            };
+            return call_pin(pin_arg, |pin| {
+                let d_trimmed = duty_arg.trim();
+                let duty = if let Ok(v) = d_trimmed.parse::<i32>() {
+                    v
+                } else if let Some(v) = app_vm::get_var(d_trimmed) {
+                    v
+                } else {
+                    50
+                }
+                .clamp(0, 100) as u8;
+                gpio_ports::set_pwm(pin, duty).map(|_| "PWM 1kHz updated")
+            });
         }
         None
     }

@@ -162,15 +162,26 @@ impl OsService for FsService {
                 };
             }
         }
+        fn sd_read_checked(
+            file: &str,
+            max_bytes: usize,
+            too_big_msg: &'static str,
+        ) -> Result<alloc::vec::Vec<u8>, &'static str> {
+            if let Some(sz) = crate::drivers::sdcard::file_size(file) {
+                if (sz as usize) > max_bytes {
+                    return Err(too_big_msg);
+                }
+            }
+            crate::drivers::sdcard::read_file_bounded(file, max_bytes)
+        }
         if let Some(arg) = cmd.strip_prefix("sd_import:") {
             let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
             let file = super::resolve_arg(arg, &mut fbuf);
             if file.is_empty() {
                 return Some("Select an SD file first");
             }
-            let mut buf = alloc::vec![0u8; storage::MAX_FILE_SIZE];
-            return match crate::drivers::sdcard::read_file(file, &mut buf) {
-                Ok(n) => match storage::write(file, &buf[..n]) {
+            return match sd_read_checked(file, storage::MAX_FILE_SIZE, "File exceeds 4 KiB /home limit") {
+                Ok(buf) => match storage::write(file, &buf) {
                     Ok(()) => Some("Imported to /home"),
                     Err(e) => Some(e),
                 },
@@ -183,12 +194,12 @@ impl OsService for FsService {
             if file.is_empty() {
                 return Some("Select an .eapp file first");
             }
-            let mut buf = alloc::vec![0u8; pkg::MAX_CODE_SIZE];
-            let n = match crate::drivers::sdcard::read_file(file, &mut buf) {
-                Ok(n) if n > 0 => n,
+            let buf = match sd_read_checked(file, pkg::MAX_CODE_SIZE, ".eapp exceeds 3968 B limit") {
+                Ok(b) if !b.is_empty() => b,
                 Ok(_) => return Some("Empty .eapp file"),
                 Err(e) => return Some(e),
             };
+            let n = buf.len();
             // Strip `.eapp` / `.EAPP` extension and lowercase FAT 8.3 names cleanly
             let stem = file
                 .strip_suffix(".eapp")

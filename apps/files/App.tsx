@@ -44,7 +44,7 @@ export default function FilesApp() {
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.row} onPress={() => NativeModules.App.open("notes")}>
-            <View style={[styles.badge, styles.bgYellow]}><Text style={styles.badgeTxt}>N</Text></View>
+            <View style={[styles.badge, styles.bgIndigo]}><Text style={styles.badgeTxt}>N</Text></View>
             <Text style={styles.title}>Quick Notes</Text>
             <Text style={styles.val}>/home/note.txt</Text>
             <Text style={styles.chev}>&gt;</Text>
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   badgeTxt: { color: "white", textAlign: "center", flex: 1 },
   bgBlue: { backgroundColor: "#007AFF" },
   bgOrange: { backgroundColor: "#FF9500" },
-  bgYellow: { backgroundColor: "#FFCC00" },
+  bgIndigo: { backgroundColor: "#5856D6" },
   title: { flex: 1 },
   val: { color: "muted", textAlign: "right", flex: 1 },
   chev: { color: "faint", textAlign: "center", width: 14 },

@@ -4,6 +4,9 @@
 //! D3/CS=42 with internal LDO4 3.3V) and ESP32-S3 boards without conflicting
 //! with the ESP32-C6 SDIO Slot 1 controller.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use esp_hal::delay::Delay;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
 
@@ -670,8 +673,7 @@ fn next_fat_cluster(spi: &mut SoftSpi, sdhc: bool, geom: FatGeom, clus: u32) -> 
     }
 }
 
-/// Read up to `out.len()` bytes of a root-directory file from the mounted FAT16/FAT32 SD card.
-pub fn read_file(name: &str, out: &mut [u8]) -> Result<usize, &'static str> {
+fn lookup_file(name: &str) -> Result<(SdCardProfile, SdInfo, FatGeom, SdFile), &'static str> {
     let target_name = name.trim();
     if target_name.is_empty() {
         return Err("Select an SD file first");
@@ -693,6 +695,16 @@ pub fn read_file(name: &str, out: &mut [u8]) -> Result<usize, &'static str> {
     if file.is_dir {
         return Err("Selected item is a folder");
     }
+    Ok((profile, info, geom, file))
+}
+
+fn read_file_inner(
+    profile: SdCardProfile,
+    info: SdInfo,
+    geom: FatGeom,
+    file: SdFile,
+    out: &mut [u8],
+) -> Result<usize, &'static str> {
     let want = out.len().min(file.size as usize);
     if want == 0 || file.first_cluster < 2 {
         return Ok(0);
@@ -728,6 +740,28 @@ pub fn read_file(name: &str, out: &mut [u8]) -> Result<usize, &'static str> {
     }
     spi.deselect();
     Ok(written)
+}
+
+/// Return the cached byte size of a root file on `/sd` without performing SPI I/O.
+pub fn file_size(name: &str) -> Option<u32> {
+    lookup_file(name).ok().map(|(_, _, _, f)| f.size)
+}
+
+/// Read up to `out.len()` bytes of a root-directory file from the mounted FAT16/FAT32 SD card.
+pub fn read_file(name: &str, out: &mut [u8]) -> Result<usize, &'static str> {
+    let (profile, info, geom, file) = lookup_file(name)?;
+    read_file_inner(profile, info, geom, file, out)
+}
+
+/// Read a root file from `/sd` into an exact-sized buffer capped at `max_bytes`
+/// (fails cleanly before allocating when `/sd` is unmounted or the file is absent).
+pub fn read_file_bounded(name: &str, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    let (profile, info, geom, file) = lookup_file(name)?;
+    let want = max_bytes.min(file.size as usize);
+    let mut buf = vec![0u8; want];
+    let read = read_file_inner(profile, info, geom, file, &mut buf)?;
+    buf.truncate(read);
+    Ok(buf)
 }
 
 /// Snapshot of external SD card status & capacity.

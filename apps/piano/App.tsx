@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 8, height: 44 },
   p1: { backgroundColor: "#FF3B30" },
   p2: { backgroundColor: "#FF9500" },
-  p3: { backgroundColor: "#FFCC00" },
+  p3: { backgroundColor: "#FF2D55" },
   p4: { backgroundColor: "#34C759" },
   p5: { backgroundColor: "#30B0C7" },
   p6: { backgroundColor: "#007AFF" },

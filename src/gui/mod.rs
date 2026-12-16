@@ -206,9 +206,6 @@ pub(self) fn set_control_shade(open: bool) {
 
 /// Open or close the OS Notification Center sheet with smooth spring/ease-out animation.
 pub fn set_notif_shade(open: bool) {
-    if open {
-        crate::services::notify::mark_all_read();
-    }
     let now = time::millis();
     STATE.with(|state| {
         if open && state.control_shade {

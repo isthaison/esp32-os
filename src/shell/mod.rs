@@ -1258,13 +1258,9 @@ fn cmd_audio(args: &[&str]) {
         }
         "wav" => {
             let file = args.get(2).copied().unwrap_or("alarm.wav");
-            let mut wav_buf = alloc::vec![0u8; 131_072];
-            match crate::drivers::sdcard::read_file(file, &mut wav_buf) {
-                Ok(n) => match audio::play_wav(&wav_buf[..n]) {
-                    Ok(()) => console::print_fmt(format_args!("audio: played /sd/{} ({} B)\r\n", file, n)),
-                    Err(e) => console::print_fmt(format_args!("audio: wav error ({})\r\n", e)),
-                },
-                Err(e) => console::print_fmt(format_args!("audio: sd read error ({})\r\n", e)),
+            match crate::services::audio::play_sd_wav(file) {
+                Ok(n) => console::print_fmt(format_args!("audio: played /sd/{} ({} B)\r\n", file, n)),
+                Err(e) => console::print_fmt(format_args!("audio: wav error ({})\r\n", e)),
             }
         }
         "tone" => {

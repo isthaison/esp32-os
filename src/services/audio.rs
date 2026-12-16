@@ -11,13 +11,26 @@ static MIC_SAMPLED: AtomicBool = AtomicBool::new(false);
 static MIC_PEAK: AtomicU16 = AtomicU16::new(0);
 static MIC_RMS: AtomicU16 = AtomicU16::new(0);
 
-/// Check if `/sd/alarm.wav` is present on a mounted SD card (header probe only).
+const MAX_WAV_BYTES: usize = 131_072;
+
+/// Check if `/sd/alarm.wav` is present in the cached SD root directory (zero SPI/heap overhead).
 fn has_sd_alarm_wav() -> bool {
-    if !crate::drivers::sdcard::info().mounted {
-        return false;
+    crate::drivers::sdcard::file_size("alarm.wav").is_some_and(|sz| sz >= 44)
+}
+
+/// Play a WAV file from `/sd` (allocating only its actual size up to 128 KiB).
+pub fn play_sd_wav(file: &str) -> Result<usize, &'static str> {
+    #[cfg(feature = "drv-audio-es8311")]
+    {
+        let wav_buf = crate::drivers::sdcard::read_file_bounded(file.trim(), MAX_WAV_BYTES)?;
+        crate::drivers::audio::play_wav(&wav_buf)?;
+        Ok(wav_buf.len())
     }
-    let mut hdr = [0u8; 44];
-    matches!(crate::drivers::sdcard::read_file("alarm.wav", &mut hdr), Ok(n) if n >= 44)
+    #[cfg(not(feature = "drv-audio-es8311"))]
+    {
+        let _ = file;
+        Err("No audio driver")
+    }
 }
 
 /// Play the speaking alarm through ES8311:
@@ -27,13 +40,8 @@ fn has_sd_alarm_wav() -> bool {
 pub fn speak_alarm_voice() {
     #[cfg(feature = "drv-audio-es8311")]
     {
-        if crate::drivers::sdcard::info().mounted {
-            let mut wav_buf = alloc::vec![0u8; 131_072];
-            if let Ok(n) = crate::drivers::sdcard::read_file("alarm.wav", &mut wav_buf) {
-                if n >= 44 && crate::drivers::audio::play_wav(&wav_buf[..n]).is_ok() {
-                    return;
-                }
-            }
+        if has_sd_alarm_wav() && play_sd_wav("alarm.wav").is_ok() {
+            return;
         }
         let _ = crate::drivers::audio::play_tone(523, 120);
         let _ = crate::drivers::audio::play_tone(659, 120);
@@ -190,40 +198,16 @@ impl OsService for AudioService {
             if fname.is_empty() {
                 return Some("Select a .wav file first");
             }
-            #[cfg(feature = "drv-audio-es8311")]
-            {
-                let mut wav_buf = alloc::vec![0u8; 131_072];
-                return match crate::drivers::sdcard::read_file(fname, &mut wav_buf) {
-                    Ok(n) => match crate::drivers::audio::play_wav(&wav_buf[..n]) {
-                        Ok(()) => Some("Played WAV"),
-                        Err(e) => Some(e),
-                    },
-                    Err(e) => Some(e),
-                };
-            }
-            #[cfg(not(feature = "drv-audio-es8311"))]
-            {
-                let _ = fname;
-                return Some("No audio driver");
-            }
+            return match play_sd_wav(fname) {
+                Ok(_) => Some("Played WAV"),
+                Err(e) => Some(e),
+            };
         }
         if let Some(wav_file) = cmd.strip_prefix("wav:") {
-            #[cfg(feature = "drv-audio-es8311")]
-            {
-                let mut wav_buf = alloc::vec![0u8; 131_072];
-                return match crate::drivers::sdcard::read_file(wav_file.trim(), &mut wav_buf) {
-                    Ok(n) => match crate::drivers::audio::play_wav(&wav_buf[..n]) {
-                        Ok(()) => Some("Played WAV"),
-                        Err(e) => Some(e),
-                    },
-                    Err(e) => Some(e),
-                };
-            }
-            #[cfg(not(feature = "drv-audio-es8311"))]
-            {
-                let _ = wav_file;
-                return Some("No audio driver");
-            }
+            return match play_sd_wav(wav_file) {
+                Ok(_) => Some("Played WAV"),
+                Err(e) => Some(e),
+            };
         }
         if cmd == "alarm_voice" {
             speak_alarm_voice();

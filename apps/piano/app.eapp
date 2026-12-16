@@ -13,7 +13,7 @@ END
 COL|8|1|0|0|12|#FF9500|16|ev2
 TEXT|D5|2|white|center|1
 END
-COL|8|1|0|0|12|#FFCC00|16|ev3
+COL|8|1|0|0|12|#FF2D55|16|ev3
 TEXT|E5|2|white|center|1
 END
 COL|8|1|0|0|12|#34C759|16|ev4

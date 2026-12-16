@@ -20,7 +20,7 @@ TEXT|{sd_storage}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 ROW|10|0|46|0|10|card|14|sys:app:notes
-COL|8|0|28|28|0|#FFCC00|7
+COL|8|0|28|28|0|#5856D6|7
 TEXT|N|1|white|center|1
 END
 TEXT|Quick Notes|1|||1

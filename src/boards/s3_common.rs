@@ -13,6 +13,31 @@ use crate::gui;
 
 /// Bring up an ESP32-S3 RGB LCD [`Board`] from its declarative manifest.
 pub fn bring_up_rgb(board: &Board, flush_console: fn()) {
+    let cfg = crate::kernel::config::load();
+    crate::kernel::service::register(
+        "storage",
+        "block",
+        crate::kernel::service::ServiceState::Running,
+        "NVS Flash 0xE000",
+    );
+    gui::theme::set_mode(if cfg.theme_mode != 0 {
+        gui::theme::ThemeMode::Light
+    } else {
+        gui::theme::ThemeMode::Dark
+    });
+    gui::theme::set_accent(match cfg.accent {
+        1 => gui::theme::AccentPreset::Teal,
+        2 => gui::theme::AccentPreset::Violet,
+        3 => gui::theme::AccentPreset::Green,
+        4 => gui::theme::AccentPreset::Amber,
+        _ => gui::theme::AccentPreset::Blue,
+    });
+    gui::i18n::set_lang(match cfg.lang {
+        1 => gui::i18n::Language::Vi,
+        2 => gui::i18n::Language::Zh,
+        _ => gui::i18n::Language::En,
+    });
+
     let mut touch: Option<Box<dyn drivers::TouchDevice>> = None;
 
     if let Some(touch_cfg) = board.touch {

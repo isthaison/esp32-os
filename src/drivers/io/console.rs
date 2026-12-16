@@ -15,7 +15,7 @@ use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
 
 use crate::kernel::sync::Mutex;
 
-const TX_CAPACITY: usize = 1024;
+const TX_CAPACITY: usize = 2048;
 /// Maximum number of bytes pushed into the hardware FIFO per flush call.
 const FLUSH_BUDGET: usize = 64;
 

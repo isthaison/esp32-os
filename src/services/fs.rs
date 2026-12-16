@@ -31,13 +31,19 @@ impl OsService for FsService {
     fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "fs_files" => {
-                let (used, total, _) = storage::stats();
-                let _ = write!(out, "{}/{} files", used, total);
+                let (used, _, _) = storage::stats();
+                let _ = write!(out, "{}/{} files", used, storage::MAX_FILES);
                 true
             }
             "int_storage" => {
-                let (used, total, _) = storage::stats();
-                let _ = write!(out, "Flash: {}/{} files ({} apps)", used, total, pkg::count());
+                let (used, _, _) = storage::stats();
+                let _ = write!(
+                    out,
+                    "Flash: {}/{} files ({} apps)",
+                    used,
+                    storage::MAX_FILES,
+                    pkg::count()
+                );
                 true
             }
             "ext_storage" | "sd_storage" => {
@@ -61,7 +67,9 @@ impl OsService for FsService {
                 true
             }
             "fs_free" => {
-                let (_, _, free_b) = storage::stats();
+                let (_, used_b, _) = storage::stats();
+                let total_b = storage::MAX_FILES * storage::MAX_FILE_SIZE;
+                let free_b = total_b.saturating_sub(used_b);
                 let _ = write!(out, "{} KiB", free_b / 1024);
                 true
             }

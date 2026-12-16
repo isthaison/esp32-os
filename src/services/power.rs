@@ -102,10 +102,7 @@ impl OsService for PowerService {
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(raw_pin) = cmd.strip_prefix("pin:") {
             let mut pbuf = [0u8; app_vm::MAX_STR_LEN];
-            let pin_s = match app_vm::read_str(raw_pin.trim(), &mut pbuf) {
-                Some(pl) => core::str::from_utf8(&pbuf[..pl]).unwrap_or("").trim(),
-                None => raw_pin.trim(),
-            };
+            let pin_s = super::resolve_arg(raw_pin, &mut pbuf);
             let pb = pin_s.as_bytes();
             if pb.len() == 4 && pb.iter().all(|b| b.is_ascii_digit()) {
                 let cfg = config::current();

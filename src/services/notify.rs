@@ -69,26 +69,16 @@ impl NotifyStore {
 static STORE: Mutex<NotifyStore> = Mutex::new(NotifyStore::new());
 
 fn format_now_hhmm(out: &mut [u8; 8]) -> usize {
-    struct Buf<'a>(&'a mut [u8], usize);
-    impl<'a> Write for Buf<'a> {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            for &b in s.as_bytes() {
-                if self.1 < self.0.len() {
-                    self.0[self.1] = b;
-                    self.1 += 1;
-                }
-            }
-            Ok(())
-        }
-    }
-    let mut b = Buf(out, 0);
+    let mut b = super::StackBuf::<8>::new();
     if let Some((h, m, _)) = time::wall_hms() {
         let _ = write!(b, "{:02}:{:02}", h, m);
     } else {
         let s = time::seconds();
         let _ = write!(b, "{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60);
     }
-    b.1
+    let bytes = b.as_str().as_bytes();
+    out[..bytes.len()].copy_from_slice(bytes);
+    bytes.len()
 }
 
 /// Push a new notification to the top of the Notification Center (newest first).
@@ -184,9 +174,10 @@ pub fn dismiss(query: &str) -> bool {
     }
     let idx_opt = STORE.with(|st| {
         for (idx, it) in st.items[..st.count].iter().enumerate() {
-            let mut full = alloc::string::String::new();
+            let mut full = super::StackBuf::<80>::new();
             let _ = write!(full, "{}. {}", it.title_str(), it.body_str());
-            if full == q || full.starts_with(q) || (q.len() >= 3 && full.contains(q)) {
+            let s = full.as_str();
+            if s == q || s.starts_with(q) || (q.len() >= 3 && s.contains(q)) {
                 return Some(idx);
             }
         }
@@ -226,9 +217,9 @@ pub fn speak_latest() -> &'static str {
     let body = items[0].body_str();
     #[cfg(feature = "drv-audio-es8311")]
     {
-        let mut msg = alloc::string::String::new();
+        let mut msg = super::StackBuf::<80>::new();
         let _ = write!(msg, "{}. {}", title, body);
-        let _ = crate::drivers::audio::speak_text(&msg);
+        let _ = crate::drivers::audio::speak_text(msg.as_str());
     }
     #[cfg(not(feature = "drv-audio-es8311"))]
     {
@@ -284,10 +275,7 @@ impl OsService for NotifyService {
         if let Some(rest) = cmd.strip_prefix("push:") {
             let (title, raw_body) = rest.split_once(':').unwrap_or(("Notice", rest));
             let mut bbuf = [0u8; app_vm::MAX_STR_LEN];
-            let body = match app_vm::read_str(raw_body.trim(), &mut bbuf) {
-                Some(bl) => core::str::from_utf8(&bbuf[..bl]).unwrap_or(raw_body),
-                None => raw_body,
-            };
+            let body = super::resolve_arg(raw_body, &mut bbuf);
             push(title, body);
             return if is_dnd() { None } else { Some("Notification sent") };
         }

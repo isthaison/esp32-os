@@ -8,13 +8,6 @@ use super::OsService;
 
 pub struct FsService;
 
-fn resolve_filename<'a>(arg: &'a str, buf: &'a mut [u8; app_vm::MAX_STR_LEN]) -> &'a str {
-    match app_vm::read_str(arg, buf) {
-        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-        None => arg.trim(),
-    }
-}
-
 impl OsService for FsService {
     fn name(&self) -> &'static str {
         "fs"
@@ -110,7 +103,7 @@ impl OsService for FsService {
         if let Some(rest) = cmd.strip_prefix("append:") {
             if let Some((file_arg, payload)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-                let file = resolve_filename(file_arg, &mut fbuf);
+                let file = super::resolve_arg(file_arg, &mut fbuf);
                 if file.is_empty() {
                     return Some("Enter a filename first");
                 }
@@ -136,7 +129,7 @@ impl OsService for FsService {
         if let Some(rest) = cmd.strip_prefix("save:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-                let file = resolve_filename(file_arg, &mut fbuf);
+                let file = super::resolve_arg(file_arg, &mut fbuf);
                 if file.is_empty() {
                     return Some("Enter a filename first");
                 }
@@ -151,7 +144,7 @@ impl OsService for FsService {
         if let Some(rest) = cmd.strip_prefix("sd_load:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-                let file = resolve_filename(file_arg, &mut fbuf);
+                let file = super::resolve_arg(file_arg, &mut fbuf);
                 if file.is_empty() {
                     return Some("Select an SD file first");
                 }
@@ -171,11 +164,11 @@ impl OsService for FsService {
         }
         if let Some(arg) = cmd.strip_prefix("sd_import:") {
             let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-            let file = resolve_filename(arg, &mut fbuf);
+            let file = super::resolve_arg(arg, &mut fbuf);
             if file.is_empty() {
                 return Some("Select an SD file first");
             }
-            let mut buf = alloc::vec![0u8; 1024];
+            let mut buf = alloc::vec![0u8; storage::MAX_FILE_SIZE];
             return match crate::drivers::sdcard::read_file(file, &mut buf) {
                 Ok(n) => match storage::write(file, &buf[..n]) {
                     Ok(()) => Some("Imported to /home"),
@@ -186,7 +179,7 @@ impl OsService for FsService {
         }
         if let Some(arg) = cmd.strip_prefix("sd_install:") {
             let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-            let file = resolve_filename(arg, &mut fbuf);
+            let file = super::resolve_arg(arg, &mut fbuf);
             if file.is_empty() {
                 return Some("Select an .eapp file first");
             }
@@ -228,7 +221,7 @@ impl OsService for FsService {
         if let Some(rest) = cmd.strip_prefix("load:") {
             if let Some((file_arg, key)) = rest.split_once(':') {
                 let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
-                let file = resolve_filename(file_arg, &mut fbuf);
+                let file = super::resolve_arg(file_arg, &mut fbuf);
                 if file.is_empty() {
                     return Some("Select a file first");
                 }
@@ -248,7 +241,7 @@ impl OsService for FsService {
         }
         if let Some(arg) = cmd.strip_prefix("rm:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let name = resolve_filename(arg, &mut buf);
+            let name = super::resolve_arg(arg, &mut buf);
             if name.is_empty() {
                 return Some("Select a file first");
             }

@@ -33,7 +33,7 @@ pub fn trigger_alarm_now() {
     ALARM_RING_STARTED_SEC.store(sec, Ordering::Relaxed);
     ALARM_LAST_CHIME_SEC.store(sec, Ordering::Relaxed);
     let cfg = config::current();
-    let mut msg = alloc::string::String::new();
+    let mut msg = super::StackBuf::<64>::new();
     let _ = write!(msg, "{:02}:{:02} - ", cfg.alarm_hour % 24, cfg.alarm_min % 60);
     let mut custom = [0u8; 40];
     let custom_txt = crate::kernel::storage::read("alarm.txt", &mut custom)
@@ -41,8 +41,8 @@ pub fn trigger_alarm_now() {
         .and_then(|n| core::str::from_utf8(&custom[..n]).ok())
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    msg.push_str(custom_txt.unwrap_or("Chao buoi sang! Thuc day thoi!"));
-    super::notify::push("Alarm", &msg);
+    let _ = msg.write_str(custom_txt.unwrap_or("Chao buoi sang! Thuc day thoi!"));
+    super::notify::push("Alarm", msg.as_str());
     #[cfg(feature = "has-display")]
     {
         crate::gui::note_activity();
@@ -185,9 +185,7 @@ impl OsService for LocaleService {
             }
             "clock" => {
                 if let Some((h, m, s)) = time::wall_hms() {
-                    let mut tmp = alloc::string::String::new();
-                    time::format_clock(&mut tmp, h, m, Some(s));
-                    let _ = out.write_str(&tmp);
+                    time::format_clock(out, h, m, Some(s));
                 } else {
                     let s = time::seconds();
                     let _ = write!(out, "{:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
@@ -196,9 +194,7 @@ impl OsService for LocaleService {
             }
             "date" => {
                 if let Some(dt) = time::wall_datetime() {
-                    let mut tmp = alloc::string::String::new();
-                    time::format_date(&mut tmp, &dt);
-                    let _ = out.write_str(&tmp);
+                    time::format_date(out, &dt);
                 } else {
                     let _ = out.write_str("Not synced");
                 }
@@ -214,9 +210,8 @@ impl OsService for LocaleService {
             }
             "datetime" => {
                 if let Some(dt) = time::wall_datetime() {
-                    let mut clk = alloc::string::String::new();
-                    time::format_clock(&mut clk, dt.hour, dt.minute, Some(dt.second));
-                    let _ = write!(out, "{:02}/{:02}/{:04} {}", dt.day, dt.month, dt.year, clk);
+                    let _ = write!(out, "{:02}/{:02}/{:04} ", dt.day, dt.month, dt.year);
+                    time::format_clock(out, dt.hour, dt.minute, Some(dt.second));
                 } else {
                     let s = time::seconds();
                     let _ = write!(out, "Uptime {:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60);
@@ -281,9 +276,7 @@ impl OsService for LocaleService {
             }
             "alarm_time" => {
                 let cfg = config::current();
-                let mut tmp = alloc::string::String::new();
-                time::format_clock(&mut tmp, cfg.alarm_hour, cfg.alarm_min, None);
-                let _ = out.write_str(&tmp);
+                time::format_clock(out, cfg.alarm_hour, cfg.alarm_min, None);
                 true
             }
             "alarm_state" => {

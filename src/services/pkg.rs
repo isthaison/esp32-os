@@ -8,13 +8,6 @@ use super::OsService;
 
 pub struct PkgService;
 
-fn resolve_arg<'a>(key_or_lit: &'a str, buf: &'a mut [u8; app_vm::MAX_STR_LEN]) -> &'a str {
-    match app_vm::read_str(key_or_lit, buf) {
-        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-        None => key_or_lit.trim(),
-    }
-}
-
 impl OsService for PkgService {
     fn name(&self) -> &'static str {
         "pkg"
@@ -93,8 +86,8 @@ impl OsService for PkgService {
             let (host_arg, port_arg) = rest.split_once(':').unwrap_or((rest, "8088"));
             let mut hbuf = [0u8; app_vm::MAX_STR_LEN];
             let mut pbuf = [0u8; app_vm::MAX_STR_LEN];
-            let host = resolve_arg(host_arg, &mut hbuf);
-            let port_s = resolve_arg(port_arg, &mut pbuf);
+            let host = super::resolve_arg(host_arg, &mut hbuf);
+            let port_s = super::resolve_arg(port_arg, &mut pbuf);
             if host.is_empty() {
                 return Some("Enter repo host IP first");
             }
@@ -117,7 +110,7 @@ impl OsService for PkgService {
         }
         if let Some(arg) = cmd.strip_prefix("install:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = resolve_arg(arg, &mut buf);
+            let id = super::resolve_arg(arg, &mut buf);
             if id.is_empty() {
                 return Some("Enter app ID first");
             }
@@ -128,7 +121,7 @@ impl OsService for PkgService {
         }
         if let Some(arg) = cmd.strip_prefix("remove:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = resolve_arg(arg, &mut buf);
+            let id = super::resolve_arg(arg, &mut buf);
             if id.is_empty() {
                 return Some("Enter app ID first");
             }
@@ -139,7 +132,7 @@ impl OsService for PkgService {
         }
         if let Some(arg) = cmd.strip_prefix("open:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = resolve_arg(arg, &mut buf);
+            let id = super::resolve_arg(arg, &mut buf);
             if id.is_empty() {
                 return Some("Enter app ID first");
             }

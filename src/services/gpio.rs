@@ -12,10 +12,7 @@ pub struct GpioService;
 /// Parse a GPIO number from a literal (`"4"`, `"GPIO4"`, `"#4"`) or an `app_vm` state key.
 fn resolve_gpio(arg: &str) -> Option<u8> {
     let mut buf = [0u8; app_vm::MAX_STR_LEN];
-    let raw = match app_vm::read_str(arg.trim(), &mut buf) {
-        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-        None => arg.trim(),
-    };
+    let raw = super::resolve_arg(arg, &mut buf);
     // Accept formats like "4", "#4", "GPIO4", "J1 GPIO4", "IO4".
     for token in raw.split(|c: char| !c.is_ascii_alphanumeric()) {
         let digits = token

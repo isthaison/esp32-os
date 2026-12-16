@@ -23,7 +23,54 @@ pub mod sys;
 
 use core::fmt::Write;
 
+use crate::kernel::app_vm;
 use crate::kernel::service::{self, ServiceState};
+
+/// Stack-backed `core::fmt::Write` buffer for `no_std` service formatting without heap allocation.
+pub struct StackBuf<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackBuf<N> {
+    /// Create an empty fixed-capacity stack buffer.
+    pub const fn new() -> Self {
+        Self {
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    /// Return the valid UTF-8 prefix written so far.
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl<const N: usize> Write for StackBuf<N> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let mut end = s.len().min(N.saturating_sub(self.len));
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        let b = &s.as_bytes()[..end];
+        self.buf[self.len..self.len + b.len()].copy_from_slice(b);
+        self.len += b.len();
+        Ok(())
+    }
+}
+
+/// Resolve an `app_vm` state key or literal argument string (trimmed) into `buf`.
+pub fn resolve_arg<'a>(
+    arg: &'a str,
+    buf: &'a mut [u8; app_vm::MAX_STR_LEN],
+) -> &'a str {
+    let key_or_lit = arg.trim();
+    match app_vm::read_str(key_or_lit, buf) {
+        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        None => key_or_lit,
+    }
+}
 
 /// Uniform interface implemented by every OS capability service.
 pub trait OsService: Sync {

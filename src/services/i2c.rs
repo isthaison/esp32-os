@@ -34,19 +34,15 @@ fn parse_u8_token(s: &str) -> Option<u8> {
     }
 }
 
-/// Resolve an I2C address from a literal (`"0x18"`, `"24"`) or an `app_vm` state key.
-fn resolve_addr(arg: &str) -> Option<u8> {
+/// Resolve an 8-bit integer or hex byte from a literal (`"0x18"`, `"24"`) or an `app_vm` state key.
+fn resolve_u8(arg: &str) -> Option<u8> {
     let mut buf = [0u8; app_vm::MAX_STR_LEN];
-    let raw = match app_vm::read_str(arg.trim(), &mut buf) {
-        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-        None => arg.trim(),
-    };
-    let addr = parse_u8_token(raw)?;
-    if (0x08..=0x77).contains(&addr) {
-        Some(addr)
-    } else {
-        None
-    }
+    parse_u8_token(super::resolve_arg(arg, &mut buf))
+}
+
+/// Resolve a 7-bit I2C address (`0x08..=0x77`) from a literal or an `app_vm` state key.
+fn resolve_addr(arg: &str) -> Option<u8> {
+    resolve_u8(arg).filter(|addr| (0x08..=0x77).contains(addr))
 }
 
 /// Read a single 8-bit register from a 7-bit I2C device and cache `(addr, reg, val)`.
@@ -198,7 +194,7 @@ impl OsService for I2cService {
             let Some(addr) = resolve_addr(addr_arg) else {
                 return Some("Select an I2C device");
             };
-            let reg = parse_u8_token(reg_arg).unwrap_or(0);
+            let reg = resolve_u8(reg_arg).unwrap_or(0);
             return match read_reg(addr, reg) {
                 Ok(_) => Some("I2C reg read OK"),
                 Err(e) => Some(e),
@@ -212,8 +208,8 @@ impl OsService for I2cService {
             let Some(addr) = resolve_addr(addr_arg) else {
                 return Some("Select an I2C device");
             };
-            let reg = parse_u8_token(reg_arg).unwrap_or(0);
-            let val = parse_u8_token(val_arg).unwrap_or(0);
+            let reg = resolve_u8(reg_arg).unwrap_or(0);
+            let val = resolve_u8(val_arg).unwrap_or(0);
             return match write_reg(addr, reg, val) {
                 Ok(()) => Some("I2C reg written"),
                 Err(e) => Some(e),

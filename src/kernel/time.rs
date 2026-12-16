@@ -343,7 +343,7 @@ pub fn wall_hms() -> Option<(u8, u8, u8)> {
 }
 
 /// Format calendar date as `Thu, 10/12/2026`.
-pub fn format_date<W: core::fmt::Write>(out: &mut W, dt: &DateTime) {
+pub fn format_date<W: core::fmt::Write + ?Sized>(out: &mut W, dt: &DateTime) {
     let _ = write!(
         out,
         "{}, {:02}/{:02}/{:04}",
@@ -355,7 +355,7 @@ pub fn format_date<W: core::fmt::Write>(out: &mut W, dt: &DateTime) {
 }
 
 /// Format `(hour, minute, opt_second)` into 12h AM/PM or 24h mode.
-pub fn format_clock<W: core::fmt::Write>(out: &mut W, hour: u8, minute: u8, sec: Option<u8>) {
+pub fn format_clock<W: core::fmt::Write + ?Sized>(out: &mut W, hour: u8, minute: u8, sec: Option<u8>) {
     if use_24h() {
         if let Some(s) = sec {
             let _ = write!(out, "{:02}:{:02}:{:02}", hour, minute, s);

@@ -340,10 +340,7 @@ impl OsService for NetService {
                 }
             };
             let mut ubuf = [0u8; app_vm::MAX_STR_LEN];
-            let url = match app_vm::read_str(url_tok, &mut ubuf) {
-                Some(ul) => core::str::from_utf8(&ubuf[..ul]).unwrap_or("").trim(),
-                None => url_tok,
-            };
+            let url = super::resolve_arg(url_tok, &mut ubuf);
             #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
             let Some(target) = crate::drivers::wireless::http::parse_url(url, false) else {
                 return Some("Invalid URL");
@@ -386,10 +383,7 @@ impl OsService for NetService {
             if let Some((ssid_key, pass_key)) = rest.split_once(':') {
                 let mut sb = [0u8; app_vm::MAX_STR_LEN];
                 let mut pb = [0u8; app_vm::MAX_STR_LEN];
-                let ssid = match app_vm::read_str(ssid_key, &mut sb) {
-                    Some(sl) => core::str::from_utf8(&sb[..sl]).unwrap_or("").trim(),
-                    None => ssid_key.trim(),
-                };
+                let ssid = super::resolve_arg(ssid_key, &mut sb);
                 let pass = match app_vm::read_str(pass_key, &mut pb) {
                     Some(pl) => core::str::from_utf8(&pb[..pl]).unwrap_or(""),
                     None => pass_key,

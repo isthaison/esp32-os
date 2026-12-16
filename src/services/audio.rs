@@ -51,7 +51,7 @@ pub fn speak_alarm_voice() {
         }
 
         let cfg = config::current();
-        let mut phrase = alloc::string::String::new();
+        let mut phrase = super::StackBuf::<96>::new();
         let (h, m) = (cfg.alarm_hour % 24, cfg.alarm_min % 60);
         if h < 11 {
             if m == 0 {
@@ -68,7 +68,7 @@ pub fn speak_alarm_voice() {
         } else {
             let _ = write!(phrase, "Den gio bao thuc! Da {} gio {} phut roi!", h, m);
         }
-        let _ = crate::drivers::audio::speak_text(&phrase);
+        let _ = crate::drivers::audio::speak_text(phrase.as_str());
     }
 }
 
@@ -186,10 +186,7 @@ impl OsService for AudioService {
         }
         if let Some(key) = cmd.strip_prefix("wav_state:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let fname = match app_vm::read_str(key.trim(), &mut buf) {
-                Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-                None => key.trim(),
-            };
+            let fname = super::resolve_arg(key, &mut buf);
             if fname.is_empty() {
                 return Some("Select a .wav file first");
             }

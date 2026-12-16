@@ -95,10 +95,7 @@ impl OsService for SysService {
         }
         if let Some(arg) = cmd.strip_prefix("kill:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let raw = match app_vm::read_str(arg.trim(), &mut buf) {
-                Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
-                None => arg.trim(),
-            };
+            let raw = super::resolve_arg(arg, &mut buf);
             let id_str = raw.strip_prefix('#').unwrap_or(raw).split_whitespace().next().unwrap_or("");
             let Ok(id) = id_str.parse::<u32>() else {
                 return Some("Select a task first");

@@ -175,6 +175,25 @@
     .shot-desc { font-size: 13px; color: var(--muted); }
     .board-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; }
     .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .app-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .app-search {
+      flex: 1 1 240px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 14px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      outline: none;
+    }
+    .app-search:focus { border-color: var(--accent); }
     .apps-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
@@ -260,8 +279,9 @@
       gap: 12px;
     }
     #lightbox.open { display: flex; }
-    #lightbox img { max-width: 96vw; max-height: 78vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }
-    #lightbox-cap { color: var(--text); font-size: 14px; text-align: center; }
+    #lightbox img { max-width: 96vw; max-height: 72vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }
+    #lightbox-cap { color: var(--text); font-size: 14px; text-align: center; max-width: 720px; }
+    .lightbox-nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
     /* Tablet & Mobile Responsive Breakpoints */
     @media (max-width: 860px) {
@@ -817,6 +837,10 @@
           <h2>React Native App Ecosystem (30 Apps)</h2>
           <p>Authored in TypeScript TSX (<code>@esp32-os/react-native</code>) with Hooks, Flexbox, and compiled into tiny <code>.eapp</code> packages.</p>
         </div>
+        <span class="pill-badge" id="app-count">30 / 30 shown</span>
+      </div>
+      <div class="app-controls">
+        <input id="app-search" class="app-search" type="search" placeholder="Search 30 apps by name, id, or feature..." oninput="applyAppFilters()" aria-label="Search React Native apps" />
       </div>
       <div class="filter-bar">
         <button class="glass-pill active" data-cat="all" onclick="filterApps('all', this)">All (30)</button><button class="glass-pill" data-cat="iot" onclick="filterApps('iot', this)">Iot (3)</button><button class="glass-pill" data-cat="media" onclick="filterApps('media', this)">Media (4)</button><button class="glass-pill" data-cat="productivity" onclick="filterApps('productivity', this)">Productivity (2)</button><button class="glass-pill" data-cat="settings" onclick="filterApps('settings', this)">Settings (7)</button><button class="glass-pill" data-cat="system" onclick="filterApps('system', this)">System (8)</button><button class="glass-pill" data-cat="utility" onclick="filterApps('utility', this)">Utility (6)</button>
@@ -1093,15 +1117,24 @@ python3 tools/build_pages.py</pre>
     </footer>
   </div>
 
-  <div id="lightbox" onclick="this.classList.remove('open')">
-    <img id="lightbox-img" src="" alt="" />
-    <div id="lightbox-cap"></div>
-    <div style="font-size:12px;color:#9ba5b8;">Tap anywhere or press Esc to close</div>
+  <div id="lightbox" onclick="closeLightbox()">
+    <img id="lightbox-img" src="" alt="" onclick="event.stopPropagation()" />
+    <div id="lightbox-cap" onclick="event.stopPropagation()"></div>
+    <div class="lightbox-nav" id="lightbox-nav" onclick="event.stopPropagation()">
+      <button class="glass-pill sm" onclick="lightboxStep(-1)">&larr; Prev</button>
+      <button class="glass-pill sm" onclick="lightboxStep(1)">Next &rarr;</button>
+      <button class="glass-pill sm primary" onclick="closeLightbox()">Close</button>
+    </div>
+    <div style="font-size:12px;color:#9ba5b8;">Tap backdrop or press Esc to close · Arrow keys navigate</div>
   </div>
 
   <script>
     const INLINE_FW_CATALOG = null;
+    const INLINE_BOARD_SPECS = [{"id": "p4-function-ev", "name": "ESP32-P4-Function-EV", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, C6 Wi-Fi/BLE"}, {"id": "waveshare-s3-lcd-4-3", "name": "Waveshare ESP32-S3-Touch-LCD-4.3", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, MicroSD, SRAM Bounce Buffer"}, {"id": "s3-lcd-ev-v1-5", "name": "ESP32-S3-LCD-EV-Board v1.5", "chip": "ESP32-S3", "display": "480\u00d7480 RGB565", "peripherals": "FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "p4-7b", "name": "Waveshare ESP32-P4-Module-DEV-KIT 7B", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "EK79007, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "jc1060p470", "name": "Guition JC1060P470C", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "s3-lcd-7", "name": "Waveshare ESP32-S3-Touch-LCD-7", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, 8MB Octal PSRAM"}, {"id": "t-display-s3-touch", "name": "LilyGO T-Display-S3 Touch", "chip": "ESP32-S3", "display": "1.9\" 320\u00d7170 I80", "peripherals": "CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE"}, {"id": "s3-box-3", "name": "ESP32-S3-BOX-3", "chip": "ESP32-S3", "display": "2.4\" 320\u00d7240 SPI", "peripherals": "ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "s3-8048s043", "name": "Sunton ESP32-8048S043", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, 8MB Octal PSRAM, MicroSD"}, {"id": "crowpanel-s3-7", "name": "Elecrow CrowPanel 7\" ESP32-S3", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, Wi-Fi/BLE, UART/I2C Groves"}, {"id": "s3-devkitc-1", "name": "ESP32-S3-DevKitC-1 (Headless)", "chip": "ESP32-S3", "display": "UART Console (Headless)", "peripherals": "USB-Serial, Dual Pin Headers, Flash /home & /apps"}];
     let fwCatalog = INLINE_FW_CATALOG;
+    let activeAppCat = 'all';
+    let lightboxGallery = [];
+    let lightboxPos = -1;
 
     function formatBytes(b) {
       if (!b) return '—';
@@ -1109,45 +1142,77 @@ python3 tools/build_pages.py</pre>
       return (b / 1024).toFixed(1) + ' KiB';
     }
 
+    function syncBoardUrl(id) {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('board', id);
+        history.replaceState(null, '', u.toString());
+      } catch (_e) {}
+    }
+
     function selectBoard(id) {
-      if (!fwCatalog || !fwCatalog.boards || !fwCatalog.boards.length) return;
-      const b = fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0];
+      const rel = (fwCatalog && fwCatalog.boards) ? (fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0]) : null;
+      const spec = INLINE_BOARD_SPECS.find(x => x.id === (rel ? rel.id : id)) || INLINE_BOARD_SPECS[0];
+      const b = rel || spec;
+      if (!b) return;
       document.getElementById('fw-chip').textContent = b.chipFamily || b.chip || '—';
-      document.getElementById('fw-display').textContent = b.display || '—';
-      document.getElementById('fw-size').textContent = formatBytes(b.size) + ' / ' + (b.flash_size || '16mb').toUpperCase();
-      document.getElementById('fw-periph').textContent = b.peripherals || '—';
-      document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (b.sha256 ? b.sha256.slice(0, 24) + '…' : '—') + '</code>';
-      document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + b.binary + '</code>';
+      document.getElementById('fw-display').textContent = b.display || (spec && spec.display) || '—';
+      document.getElementById('fw-periph').textContent = b.peripherals || (spec && spec.peripherals) || '—';
       document.getElementById('fw-board-img').src = 'boards/' + b.id + '.svg';
       document.getElementById('fw-board-img').alt = b.name;
+      syncBoardUrl(b.id);
       const btn = document.getElementById('web-flasher-btn');
-      btn.setAttribute('manifest', 'firmware/' + b.manifest);
       const dl = document.getElementById('fw-download-btn');
-      dl.href = 'firmware/' + b.binary;
-      dl.setAttribute('download', b.binary);
-      document.getElementById('flash-btn-label').textContent = 'Install ' + b.name;
+      if (rel) {
+        document.getElementById('fw-size').textContent = formatBytes(rel.size) + ' / ' + (rel.flash_size || '16mb').toUpperCase();
+        document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (rel.sha256 ? rel.sha256.slice(0, 24) + '…' : '—') + '</code>';
+        document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + rel.binary + '</code>';
+        btn.setAttribute('manifest', 'firmware/' + rel.manifest);
+        dl.href = 'firmware/' + rel.binary;
+        dl.setAttribute('download', rel.binary);
+        document.getElementById('flash-btn-label').textContent = 'Install ' + rel.name;
+      } else {
+        document.getElementById('fw-size').textContent = 'GitHub Release binary';
+        document.getElementById('fw-sha').innerHTML = 'Release manifest loaded automatically when published on GitHub Releases.';
+        document.getElementById('fw-cli').innerHTML = 'CLI: <code>cargo flash-' + b.id.replace('p4-function-ev', 'p4') + '</code>';
+        dl.href = 'https://github.com/isthaison/esp32-os/releases';
+        dl.removeAttribute('download');
+        document.getElementById('flash-btn-label').textContent = 'View ' + b.name + ' Release';
+      }
     }
 
     function jumpToFlash(id) {
       const sel = document.getElementById('board-select');
-      if (fwCatalog && fwCatalog.boards && fwCatalog.boards.some(x => x.id === id)) {
+      if (Array.from(sel.options).some(o => o.value === id)) {
         sel.value = id;
-        selectBoard(id);
-      } else {
-        document.getElementById('fw-board-img').src = 'boards/' + id + '.svg';
       }
+      selectBoard(id);
       document.getElementById('flash').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function initialBoardId(list) {
+      try {
+        const q = new URLSearchParams(window.location.search).get('board');
+        if (q && list.some(x => x.id === q)) return q;
+      } catch (_e) {}
+      return list[0].id;
     }
 
     function initFlasher(cat) {
       const sel = document.getElementById('board-select');
       sel.innerHTML = '';
       if (!cat || !cat.boards || !cat.boards.length) {
-        const opt = document.createElement('option');
-        opt.textContent = 'No published firmware release found yet — see GitHub Releases';
-        sel.appendChild(opt);
-        document.getElementById('fw-version-badge').textContent = 'Publish Release';
+        INLINE_BOARD_SPECS.forEach(b => {
+          const opt = document.createElement('option');
+          opt.value = b.id;
+          opt.textContent = b.name + ' (' + b.chip + ' · ' + b.display + ')';
+          sel.appendChild(opt);
+        });
+        document.getElementById('fw-version-badge').textContent = INLINE_BOARD_SPECS.length + ' boards ready';
         document.getElementById('web-flasher-btn').style.display = 'none';
+        const initId = initialBoardId(INLINE_BOARD_SPECS);
+        sel.value = initId;
+        selectBoard(initId);
         return;
       }
       fwCatalog = cat;
@@ -1159,7 +1224,9 @@ python3 tools/build_pages.py</pre>
         opt.textContent = b.name + ' (' + (b.chipFamily || b.chip) + ' · ' + b.display + ')';
         sel.appendChild(opt);
       });
-      selectBoard(cat.boards[0].id);
+      const initId = initialBoardId(cat.boards);
+      sel.value = initId;
+      selectBoard(initId);
     }
 
     if (fwCatalog && fwCatalog.boards && fwCatalog.boards.length) {
@@ -1171,10 +1238,37 @@ python3 tools/build_pages.py</pre>
         .catch(() => initFlasher(null));
     }
 
-    function openLightbox(src, cap) {
+    function showLightboxItem(src, cap) {
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox-cap').textContent = cap;
+      document.getElementById('lightbox-nav').style.display = lightboxGallery.length > 1 ? 'flex' : 'none';
       document.getElementById('lightbox').classList.add('open');
+    }
+    function openLightbox(src, cap) {
+      const visible = Array.from(document.querySelectorAll('#shots-grid .shot-card'))
+        .filter(el => el.style.display !== 'none')
+        .map(el => {
+          const img = el.querySelector('img');
+          const title = el.querySelector('h3');
+          const meta = el.querySelector('.shot-board');
+          return {
+            src: img ? img.getAttribute('src') : '',
+            cap: (title ? title.textContent : '') + (meta ? ' — ' + meta.textContent : ''),
+          };
+        });
+      const idx = visible.findIndex(item => item.src === src);
+      lightboxGallery = idx >= 0 ? visible : [{ src, cap }];
+      lightboxPos = idx >= 0 ? idx : 0;
+      showLightboxItem(src, cap);
+    }
+    function lightboxStep(delta) {
+      if (lightboxGallery.length <= 1) return;
+      lightboxPos = (lightboxPos + delta + lightboxGallery.length) % lightboxGallery.length;
+      const item = lightboxGallery[lightboxPos];
+      showLightboxItem(item.src, item.cap);
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('open');
     }
     function filterBoards(soc, btn) {
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
@@ -1211,15 +1305,31 @@ python3 tools/build_pages.py</pre>
       filterShotsByBoard(boardId);
       document.getElementById('showcase').scrollIntoView({ behavior: 'smooth' });
     }
+    function applyAppFilters() {
+      const q = (document.getElementById('app-search').value || '').trim().toLowerCase();
+      const cards = document.querySelectorAll('#apps-grid .app-card');
+      let shown = 0;
+      cards.forEach(el => {
+        const catOk = activeAppCat === 'all' || el.dataset.cat === activeAppCat;
+        const textOk = !q || el.textContent.toLowerCase().includes(q);
+        const visible = catOk && textOk;
+        el.style.display = visible ? '' : 'none';
+        if (visible) shown++;
+      });
+      document.getElementById('app-count').textContent = shown + ' / ' + cards.length + ' shown';
+    }
     function filterApps(cat, btn) {
+      activeAppCat = cat;
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      document.querySelectorAll('#apps-grid .app-card').forEach(el => {
-        el.style.display = (cat === 'all' || el.dataset.cat === cat) ? '' : 'none';
-      });
+      applyAppFilters();
     }
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
+      const lb = document.getElementById('lightbox');
+      if (!lb.classList.contains('open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowLeft') lightboxStep(-1);
+      else if (e.key === 'ArrowRight') lightboxStep(1);
     });
   </script>
 </body>

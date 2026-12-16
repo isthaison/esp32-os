@@ -530,6 +530,16 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     categories = sorted({a["category"] for a in apps})
     p4_cnt = sum(1 for b in BOARDS if b["tag"] == "p4")
     s3_cnt = sum(1 for b in BOARDS if b["tag"] == "s3")
+    board_specs = [
+        {
+            "id": b["id"],
+            "name": b["name"],
+            "chip": b["chip"],
+            "display": b["display"],
+            "peripherals": b["peripherals"],
+        }
+        for b in BOARDS
+    ]
 
     shot_cards = []
     for idx, s in enumerate(all_shots):
@@ -786,6 +796,25 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
     .shot-desc {{ font-size: 13px; color: var(--muted); }}
     .board-actions {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; }}
     .filter-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }}
+    .app-controls {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }}
+    .app-search {{
+      flex: 1 1 240px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 14px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      outline: none;
+    }}
+    .app-search:focus {{ border-color: var(--accent); }}
     .apps-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
@@ -871,8 +900,9 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       gap: 12px;
     }}
     #lightbox.open {{ display: flex; }}
-    #lightbox img {{ max-width: 96vw; max-height: 78vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
-    #lightbox-cap {{ color: var(--text); font-size: 14px; text-align: center; }}
+    #lightbox img {{ max-width: 96vw; max-height: 72vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
+    #lightbox-cap {{ color: var(--text); font-size: 14px; text-align: center; max-width: 720px; }}
+    .lightbox-nav {{ display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }}
 
     /* Tablet & Mobile Responsive Breakpoints */
     @media (max-width: 860px) {{
@@ -1035,6 +1065,10 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           <h2>React Native App Ecosystem ({len(apps)} Apps)</h2>
           <p>Authored in TypeScript TSX (<code>@esp32-os/react-native</code>) with Hooks, Flexbox, and compiled into tiny <code>.eapp</code> packages.</p>
         </div>
+        <span class="pill-badge" id="app-count">{len(apps)} / {len(apps)} shown</span>
+      </div>
+      <div class="app-controls">
+        <input id="app-search" class="app-search" type="search" placeholder="Search {len(apps)} apps by name, id, or feature..." oninput="applyAppFilters()" aria-label="Search React Native apps" />
       </div>
       <div class="filter-bar">
         {"".join(cat_buttons)}
@@ -1071,15 +1105,24 @@ python3 tools/build_pages.py</pre>
     </footer>
   </div>
 
-  <div id="lightbox" onclick="this.classList.remove('open')">
-    <img id="lightbox-img" src="" alt="" />
-    <div id="lightbox-cap"></div>
-    <div style="font-size:12px;color:#9ba5b8;">Tap anywhere or press Esc to close</div>
+  <div id="lightbox" onclick="closeLightbox()">
+    <img id="lightbox-img" src="" alt="" onclick="event.stopPropagation()" />
+    <div id="lightbox-cap" onclick="event.stopPropagation()"></div>
+    <div class="lightbox-nav" id="lightbox-nav" onclick="event.stopPropagation()">
+      <button class="glass-pill sm" onclick="lightboxStep(-1)">&larr; Prev</button>
+      <button class="glass-pill sm" onclick="lightboxStep(1)">Next &rarr;</button>
+      <button class="glass-pill sm primary" onclick="closeLightbox()">Close</button>
+    </div>
+    <div style="font-size:12px;color:#9ba5b8;">Tap backdrop or press Esc to close · Arrow keys navigate</div>
   </div>
 
   <script>
     const INLINE_FW_CATALOG = {json.dumps(fw_catalog)};
+    const INLINE_BOARD_SPECS = {json.dumps(board_specs)};
     let fwCatalog = INLINE_FW_CATALOG;
+    let activeAppCat = 'all';
+    let lightboxGallery = [];
+    let lightboxPos = -1;
 
     function formatBytes(b) {{
       if (!b) return '—';
@@ -1087,45 +1130,77 @@ python3 tools/build_pages.py</pre>
       return (b / 1024).toFixed(1) + ' KiB';
     }}
 
+    function syncBoardUrl(id) {{
+      try {{
+        const u = new URL(window.location.href);
+        u.searchParams.set('board', id);
+        history.replaceState(null, '', u.toString());
+      }} catch (_e) {{}}
+    }}
+
     function selectBoard(id) {{
-      if (!fwCatalog || !fwCatalog.boards || !fwCatalog.boards.length) return;
-      const b = fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0];
+      const rel = (fwCatalog && fwCatalog.boards) ? (fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0]) : null;
+      const spec = INLINE_BOARD_SPECS.find(x => x.id === (rel ? rel.id : id)) || INLINE_BOARD_SPECS[0];
+      const b = rel || spec;
+      if (!b) return;
       document.getElementById('fw-chip').textContent = b.chipFamily || b.chip || '—';
-      document.getElementById('fw-display').textContent = b.display || '—';
-      document.getElementById('fw-size').textContent = formatBytes(b.size) + ' / ' + (b.flash_size || '16mb').toUpperCase();
-      document.getElementById('fw-periph').textContent = b.peripherals || '—';
-      document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (b.sha256 ? b.sha256.slice(0, 24) + '…' : '—') + '</code>';
-      document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + b.binary + '</code>';
+      document.getElementById('fw-display').textContent = b.display || (spec && spec.display) || '—';
+      document.getElementById('fw-periph').textContent = b.peripherals || (spec && spec.peripherals) || '—';
       document.getElementById('fw-board-img').src = 'boards/' + b.id + '.svg';
       document.getElementById('fw-board-img').alt = b.name;
+      syncBoardUrl(b.id);
       const btn = document.getElementById('web-flasher-btn');
-      btn.setAttribute('manifest', 'firmware/' + b.manifest);
       const dl = document.getElementById('fw-download-btn');
-      dl.href = 'firmware/' + b.binary;
-      dl.setAttribute('download', b.binary);
-      document.getElementById('flash-btn-label').textContent = 'Install ' + b.name;
+      if (rel) {{
+        document.getElementById('fw-size').textContent = formatBytes(rel.size) + ' / ' + (rel.flash_size || '16mb').toUpperCase();
+        document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (rel.sha256 ? rel.sha256.slice(0, 24) + '…' : '—') + '</code>';
+        document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + rel.binary + '</code>';
+        btn.setAttribute('manifest', 'firmware/' + rel.manifest);
+        dl.href = 'firmware/' + rel.binary;
+        dl.setAttribute('download', rel.binary);
+        document.getElementById('flash-btn-label').textContent = 'Install ' + rel.name;
+      }} else {{
+        document.getElementById('fw-size').textContent = 'GitHub Release binary';
+        document.getElementById('fw-sha').innerHTML = 'Release manifest loaded automatically when published on GitHub Releases.';
+        document.getElementById('fw-cli').innerHTML = 'CLI: <code>cargo flash-' + b.id.replace('p4-function-ev', 'p4') + '</code>';
+        dl.href = 'https://github.com/isthaison/esp32-os/releases';
+        dl.removeAttribute('download');
+        document.getElementById('flash-btn-label').textContent = 'View ' + b.name + ' Release';
+      }}
     }}
 
     function jumpToFlash(id) {{
       const sel = document.getElementById('board-select');
-      if (fwCatalog && fwCatalog.boards && fwCatalog.boards.some(x => x.id === id)) {{
+      if (Array.from(sel.options).some(o => o.value === id)) {{
         sel.value = id;
-        selectBoard(id);
-      }} else {{
-        document.getElementById('fw-board-img').src = 'boards/' + id + '.svg';
       }}
+      selectBoard(id);
       document.getElementById('flash').scrollIntoView({{ behavior: 'smooth' }});
+    }}
+
+    function initialBoardId(list) {{
+      try {{
+        const q = new URLSearchParams(window.location.search).get('board');
+        if (q && list.some(x => x.id === q)) return q;
+      }} catch (_e) {{}}
+      return list[0].id;
     }}
 
     function initFlasher(cat) {{
       const sel = document.getElementById('board-select');
       sel.innerHTML = '';
       if (!cat || !cat.boards || !cat.boards.length) {{
-        const opt = document.createElement('option');
-        opt.textContent = 'No published firmware release found yet — see GitHub Releases';
-        sel.appendChild(opt);
-        document.getElementById('fw-version-badge').textContent = 'Publish Release';
+        INLINE_BOARD_SPECS.forEach(b => {{
+          const opt = document.createElement('option');
+          opt.value = b.id;
+          opt.textContent = b.name + ' (' + b.chip + ' · ' + b.display + ')';
+          sel.appendChild(opt);
+        }});
+        document.getElementById('fw-version-badge').textContent = INLINE_BOARD_SPECS.length + ' boards ready';
         document.getElementById('web-flasher-btn').style.display = 'none';
+        const initId = initialBoardId(INLINE_BOARD_SPECS);
+        sel.value = initId;
+        selectBoard(initId);
         return;
       }}
       fwCatalog = cat;
@@ -1137,7 +1212,9 @@ python3 tools/build_pages.py</pre>
         opt.textContent = b.name + ' (' + (b.chipFamily || b.chip) + ' · ' + b.display + ')';
         sel.appendChild(opt);
       }});
-      selectBoard(cat.boards[0].id);
+      const initId = initialBoardId(cat.boards);
+      sel.value = initId;
+      selectBoard(initId);
     }}
 
     if (fwCatalog && fwCatalog.boards && fwCatalog.boards.length) {{
@@ -1149,10 +1226,37 @@ python3 tools/build_pages.py</pre>
         .catch(() => initFlasher(null));
     }}
 
-    function openLightbox(src, cap) {{
+    function showLightboxItem(src, cap) {{
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox-cap').textContent = cap;
+      document.getElementById('lightbox-nav').style.display = lightboxGallery.length > 1 ? 'flex' : 'none';
       document.getElementById('lightbox').classList.add('open');
+    }}
+    function openLightbox(src, cap) {{
+      const visible = Array.from(document.querySelectorAll('#shots-grid .shot-card'))
+        .filter(el => el.style.display !== 'none')
+        .map(el => {{
+          const img = el.querySelector('img');
+          const title = el.querySelector('h3');
+          const meta = el.querySelector('.shot-board');
+          return {{
+            src: img ? img.getAttribute('src') : '',
+            cap: (title ? title.textContent : '') + (meta ? ' — ' + meta.textContent : ''),
+          }};
+        }});
+      const idx = visible.findIndex(item => item.src === src);
+      lightboxGallery = idx >= 0 ? visible : [{{ src, cap }}];
+      lightboxPos = idx >= 0 ? idx : 0;
+      showLightboxItem(src, cap);
+    }}
+    function lightboxStep(delta) {{
+      if (lightboxGallery.length <= 1) return;
+      lightboxPos = (lightboxPos + delta + lightboxGallery.length) % lightboxGallery.length;
+      const item = lightboxGallery[lightboxPos];
+      showLightboxItem(item.src, item.cap);
+    }}
+    function closeLightbox() {{
+      document.getElementById('lightbox').classList.remove('open');
     }}
     function filterBoards(soc, btn) {{
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
@@ -1189,15 +1293,31 @@ python3 tools/build_pages.py</pre>
       filterShotsByBoard(boardId);
       document.getElementById('showcase').scrollIntoView({{ behavior: 'smooth' }});
     }}
+    function applyAppFilters() {{
+      const q = (document.getElementById('app-search').value || '').trim().toLowerCase();
+      const cards = document.querySelectorAll('#apps-grid .app-card');
+      let shown = 0;
+      cards.forEach(el => {{
+        const catOk = activeAppCat === 'all' || el.dataset.cat === activeAppCat;
+        const textOk = !q || el.textContent.toLowerCase().includes(q);
+        const visible = catOk && textOk;
+        el.style.display = visible ? '' : 'none';
+        if (visible) shown++;
+      }});
+      document.getElementById('app-count').textContent = shown + ' / ' + cards.length + ' shown';
+    }}
     function filterApps(cat, btn) {{
+      activeAppCat = cat;
       btn.parentElement.querySelectorAll('.glass-pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      document.querySelectorAll('#apps-grid .app-card').forEach(el => {{
-        el.style.display = (cat === 'all' || el.dataset.cat === cat) ? '' : 'none';
-      }});
+      applyAppFilters();
     }}
     document.addEventListener('keydown', e => {{
-      if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
+      const lb = document.getElementById('lightbox');
+      if (!lb.classList.contains('open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowLeft') lightboxStep(-1);
+      else if (e.key === 'ArrowRight') lightboxStep(1);
     }});
   </script>
 </body>

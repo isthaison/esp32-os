@@ -4,6 +4,17 @@ use core::fmt::Write;
 
 use super::OsService;
 
+fn led_result(res: Result<(), &'static str>, ok_msg: &'static str) -> Option<&'static str> {
+    match res {
+        Ok(()) => {
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+            Some(ok_msg)
+        }
+        Err(e) => Some(e),
+    }
+}
+
 pub struct LedService;
 
 impl OsService for LedService {
@@ -28,8 +39,11 @@ impl OsService for LedService {
             return false;
         }
         match crate::drivers::led::status() {
-            Some((true, (r, g, b))) => {
+            Some((true, (r, g, b))) if (r | g | b) != 0 => {
                 let _ = write!(out, "ON (#{:02X}{:02X}{:02X})", r, g, b);
+            }
+            Some((true, _)) => {
+                let _ = out.write_str("ON");
             }
             Some((false, _)) => {
                 let _ = out.write_str("OFF");
@@ -44,13 +58,10 @@ impl OsService for LedService {
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(rgb_str) = cmd.strip_prefix("rgb:") {
             let mut parts = rgb_str.split(':');
-            let r = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
-            let g = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
-            let b = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
-            return match crate::drivers::led::set_rgb(r, g, b) {
-                Ok(()) => Some("LED color updated"),
-                Err(e) => Some(e),
-            };
+            let r = parts.next().and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(0);
+            let g = parts.next().and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(0);
+            let b = parts.next().and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(0);
+            return led_result(crate::drivers::led::set_rgb(r, g, b), "LED color updated");
         }
         if let Some(preset) = cmd.strip_prefix("preset:") {
             let rgb = match preset.trim() {
@@ -63,23 +74,14 @@ impl OsService for LedService {
                 "off" => (0, 0, 0),
                 _ => return Some("Unknown LED preset"),
             };
-            return match crate::drivers::led::set_rgb(rgb.0, rgb.1, rgb.2) {
-                Ok(()) => Some(if rgb == (0, 0, 0) { "LED OFF" } else { "LED preset applied" }),
-                Err(e) => Some(e),
-            };
+            let msg = if rgb == (0, 0, 0) { "LED OFF" } else { "LED preset applied" };
+            return led_result(crate::drivers::led::set_rgb(rgb.0, rgb.1, rgb.2), msg);
         }
         match cmd {
-            "on" => match crate::drivers::led::on() {
-                Ok(()) => Some("LED ON"),
-                Err(e) => Some(e),
-            },
-            "off" => match crate::drivers::led::off() {
-                Ok(()) => Some("LED OFF"),
-                Err(e) => Some(e),
-            },
+            "on" => led_result(crate::drivers::led::on(), "LED ON"),
+            "off" => led_result(crate::drivers::led::off(), "LED OFF"),
             "toggle" => match crate::drivers::led::toggle() {
-                Ok(true) => Some("LED ON"),
-                Ok(false) => Some("LED OFF"),
+                Ok(on) => led_result(Ok(()), if on { "LED ON" } else { "LED OFF" }),
                 Err(e) => Some(e),
             },
             _ => None,

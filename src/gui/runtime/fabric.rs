@@ -17,6 +17,7 @@ use crate::kernel::sync::Mutex;
 static APP_SCROLL: AtomicI32 = AtomicI32::new(0);
 static LIST_SCROLL: AtomicI32 = AtomicI32::new(0);
 static GRID_SCROLL: AtomicI32 = AtomicI32::new(0);
+static RECENT_SCROLL: AtomicI32 = AtomicI32::new(0);
 static KB_MODE: AtomicU8 = AtomicU8::new(0);
 
 struct FocusState {
@@ -60,6 +61,14 @@ fn nav_top(out: &mut [u8; MAX_SCR_NAME]) -> usize {
     })
 }
 
+fn clear_scroll_and_focus() {
+    APP_SCROLL.store(0, Ordering::Relaxed);
+    LIST_SCROLL.store(0, Ordering::Relaxed);
+    GRID_SCROLL.store(0, Ordering::Relaxed);
+    RECENT_SCROLL.store(0, Ordering::Relaxed);
+    FOCUS.with(|f| f.len = 0);
+}
+
 fn nav_push(name: &str) {
     let b = name.as_bytes();
     let len = b.len().min(MAX_SCR_NAME);
@@ -74,10 +83,7 @@ fn nav_push(name: &str) {
             n.depth += 1;
         }
     });
-    APP_SCROLL.store(0, Ordering::Relaxed);
-    LIST_SCROLL.store(0, Ordering::Relaxed);
-    GRID_SCROLL.store(0, Ordering::Relaxed);
-    FOCUS.with(|f| f.len = 0);
+    clear_scroll_and_focus();
     super::super::trigger_transition(super::super::anim::TransitionKind::NavPush);
 }
 
@@ -91,10 +97,7 @@ fn nav_pop() -> bool {
         }
     });
     if popped {
-        APP_SCROLL.store(0, Ordering::Relaxed);
-        LIST_SCROLL.store(0, Ordering::Relaxed);
-        GRID_SCROLL.store(0, Ordering::Relaxed);
-        FOCUS.with(|f| f.len = 0);
+        clear_scroll_and_focus();
         super::super::trigger_transition(super::super::anim::TransitionKind::NavPop);
     }
     popped
@@ -107,10 +110,7 @@ pub fn nav_pop_if_any() -> bool {
 
 /// Reset vertical scroll offset, navigation stack, and input focus when launching a new app.
 pub fn reset_scroll() {
-    APP_SCROLL.store(0, Ordering::Relaxed);
-    LIST_SCROLL.store(0, Ordering::Relaxed);
-    GRID_SCROLL.store(0, Ordering::Relaxed);
-    FOCUS.with(|f| f.len = 0);
+    clear_scroll_and_focus();
     NAV_STACK.with(|n| n.depth = 0);
 }
 
@@ -822,7 +822,35 @@ fn content_max_scroll(tree: &ComponentTree<'_>, vp: (i32, i32, i32, i32)) -> i32
     (max_bottom - (vp.1 + vp.3)).max(0)
 }
 
-/// Scroll the active `.eapp` (or a scrollable `<List>` under `(start_x, start_y)`) vertically by `delta_y` pixels.
+fn apply_scroll_step(slot: &AtomicI32, max_scroll: i32, delta_y: i32) -> bool {
+    if max_scroll <= 0 {
+        return false;
+    }
+    let cur = slot.load(Ordering::Relaxed).clamp(0, max_scroll);
+    let next = (cur - delta_y).clamp(0, max_scroll);
+    slot.store(next, Ordering::Relaxed);
+    next != cur
+}
+
+fn draw_scrollbar(
+    canvas: &mut Canvas,
+    track_x: i32,
+    y: i32,
+    h: i32,
+    total_h: i32,
+    scroll: i32,
+    max_scroll: i32,
+) {
+    if max_scroll <= 0 || h <= 24 {
+        return;
+    }
+    canvas.round_rect(track_x, y, 4, h, 2, theme::surface_hi());
+    let thumb_h = (h * h / total_h.max(1)).clamp(16, h);
+    let thumb_y = y + (h - thumb_h) * scroll / max_scroll;
+    canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
+}
+
+/// Scroll the active `.eapp` (or a scrollable `<List>` / `<RecentList>` / `<AppGrid>`) vertically by `delta_y` pixels.
 pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
     with_active_script(|fallback_title, script| {
         let vp = viewport_bounds(width, height);
@@ -839,11 +867,20 @@ pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i
                     if components::hit_rect(start_x, start_y, grid_rect, 4) {
                         let total = collect_home_apps().1;
                         let max_gs = app_grid_max_scroll(grid_rect, total);
-                        if max_gs > 0 {
-                            let cur = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_gs);
-                            let next = (cur - delta_y).clamp(0, max_gs);
-                            GRID_SCROLL.store(next, Ordering::Relaxed);
-                            return next != cur;
+                        if apply_scroll_step(&GRID_SCROLL, max_gs, delta_y) {
+                            return true;
+                        }
+                    }
+                }
+                NodeKind::RecentList => {
+                    let r = tree.layout.nodes[i].rect;
+                    let rec_rect = (r.0, r.1 - app_scroll, r.2, r.3);
+                    if components::hit_rect(start_x, start_y, rec_rect, 4) {
+                        let (row_h, gap) = recent_list_metrics(rec_rect.3);
+                        let count = pkg::recent_list().1;
+                        let max_rs = components::scroll_list_metrics(rec_rect.3, count, row_h, gap).max_scroll;
+                        if apply_scroll_step(&RECENT_SCROLL, max_rs, delta_y) {
+                            return true;
                         }
                     }
                 }
@@ -854,11 +891,8 @@ pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i
                         let (row_h, gap) = list_row_metrics(list_rect.3);
                         let count = list_item_count(source);
                         let max_ls = components::scroll_list_metrics(list_rect.3, count, row_h, gap).max_scroll;
-                        if max_ls > 0 {
-                            let cur = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, max_ls);
-                            let next = (cur - delta_y).clamp(0, max_ls);
-                            LIST_SCROLL.store(next, Ordering::Relaxed);
-                            return next != cur;
+                        if apply_scroll_step(&LIST_SCROLL, max_ls, delta_y) {
+                            return true;
                         }
                     }
                 }
@@ -866,12 +900,7 @@ pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i
             }
         }
 
-        if max_s == 0 {
-            return false;
-        }
-        let next = (app_scroll - delta_y).clamp(0, max_s);
-        APP_SCROLL.store(next, Ordering::Relaxed);
-        next != app_scroll
+        apply_scroll_step(&APP_SCROLL, max_s, delta_y)
     })
     .unwrap_or(false)
 }
@@ -1227,9 +1256,11 @@ fn draw_script(
     }
 
     // Draw pinned iOS 18 Navigation Bar last so scrolled content slides cleanly underneath
+    let mut header_bottom_off = 0i32;
     if let Some(hi) = header_idx {
         if let NodeKind::Header { title, sub } = tree.kinds[hi] {
             let (x, y, w, h) = tree.layout.nodes[hi].rect;
+            header_bottom_off = h + 4;
             if w > 0 && h > 0 {
                 if scroll > 0 {
                     canvas.fill_rect(0, vp.1 - 4, width, h + 6, theme::bg());
@@ -1279,6 +1310,12 @@ fn draw_script(
                 }
             }
         }
+    }
+
+    if max_s > 0 {
+        let sb_y = vp.1 + header_bottom_off;
+        let sb_h = (vp.3 - header_bottom_off).max(0);
+        draw_scrollbar(canvas, vp.0 + vp.2 + 5, sb_y, sb_h, vp.3 + max_s, scroll, max_s);
     }
 
     // Tactile Slate on-screen touch QWERTY keyboard overlay (1-instruction 50% dim scrim)
@@ -1883,15 +1920,9 @@ fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<
             pressed,
         );
     }
-    if max_scroll > 0 && vh > 24 {
-        let rows = total.div_ceil(cols.max(1));
-        let total_h = ((rows as i32) * cell_h + 12).max(1);
-        let track_x = vx + vw - 4;
-        canvas.round_rect(track_x, vy + 4, 4, vh - 8, 2, theme::surface_hi());
-        let thumb_h = ((vh - 8) * vh / total_h).clamp(16, vh - 8);
-        let thumb_y = vy + 4 + ((vh - 8) - thumb_h) * scroll / max_scroll;
-        canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
-    }
+    let rows = total.div_ceil(cols.max(1));
+    let total_h = ((rows as i32) * cell_h + 12).max(1);
+    draw_scrollbar(canvas, vx + vw - 4, vy + 4, vh - 8, total_h, scroll, max_scroll);
 }
 
 fn touch_app_grid(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
@@ -2018,15 +2049,21 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         return;
     }
     let (row_h, gap) = recent_list_metrics(vh);
+    let metrics = components::scroll_list_metrics(vh, count, row_h, gap);
+    let scroll = RECENT_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
+    let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
+    let (close_w, close_h) = if row_h >= 40 { (32, 30) } else { (26, 24) };
     for i in 0..count {
-        let ry = vy + (i as i32) * (row_h + gap);
-        if ry + row_h > vy + vh {
-            break;
+        let ry = vy + (i as i32) * metrics.row_step - scroll;
+        if ry < vy || ry + row_h > vy + vh {
+            continue;
         }
         let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("app");
-        let row_rect = (vx, ry, vw, row_h);
-        let pressed = components::is_pressed(press, row_rect, 2);
-        draw_smoked_surface(canvas, vx, ry, vw, row_h, 14, pressed);
+        let row_rect = (vx, ry, item_w, row_h);
+        let close_r = (vx + item_w - close_w - 8, ry + (row_h - close_h) / 2, close_w, close_h);
+        let close_pressed = components::is_pressed(press, close_r, 2);
+        let pressed = components::is_pressed(press, row_rect, 2) && !close_pressed;
+        draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, pressed);
         let (icon, badge_col) = resolve_app_badge(id);
         let text_x = if row_h >= 40 {
             let bx = vx + 8;
@@ -2037,8 +2074,6 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
         } else {
             vx + 14
         };
-        let (close_w, close_h) = if row_h >= 40 { (32, 30) } else { (26, 24) };
-        let close_r = (vx + vw - close_w - 8, ry + (row_h - close_h) / 2, close_w, close_h);
         let max_px = (close_r.0 - text_x - 8).max(24);
         canvas.text(
             text_x,
@@ -2052,31 +2087,31 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
             close_r,
             "X",
             ButtonStyle::Danger,
-            components::is_pressed(press, close_r, 2),
+            close_pressed,
         );
     }
+    let total_h = (count as i32) * metrics.row_step - gap;
+    draw_scrollbar(canvas, vx + vw - 4, vy, vh, total_h, scroll, metrics.max_scroll);
 }
 
 fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
-    let (vx, vy, vw, vh) = rect;
+    let (vx, _, vw, vh) = rect;
     let (recent, count) = pkg::recent_list();
     let (row_h, gap) = recent_list_metrics(vh);
-    for i in 0..count {
-        let ry = vy + (i as i32) * (row_h + gap);
-        if ry + row_h > vy + vh {
-            break;
-        }
-        if y >= ry && y < ry + row_h {
-            let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("");
-            if !id.is_empty() {
-                if x >= vx + vw - 44 {
-                    pkg::recent_remove(id);
-                    mark_dirty();
-                } else if let Some(msg) = services::sys::open_rn_app(id) {
-                    show_toast(msg);
-                }
-            }
-            return;
+    let metrics = components::scroll_list_metrics(vh, count, row_h, gap);
+    let scroll = RECENT_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
+    let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
+    let close_w = if row_h >= 40 { 32 } else { 26 };
+    let Some(i) = components::scroll_list_hit(x, y, rect, count, row_h, gap, scroll) else {
+        return;
+    };
+    let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("");
+    if !id.is_empty() {
+        if x >= vx + item_w - close_w - 12 {
+            pkg::recent_remove(id);
+            mark_dirty();
+        } else if let Some(msg) = services::sys::open_rn_app(id) {
+            show_toast(msg);
         }
     }
 }
@@ -2261,17 +2296,28 @@ fn draw_dynamic_list(
                 }
                 let installed = pkg::is_installed(item.id_str());
                 let p = theme::current();
-                draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, false);
                 let btn_w = 68;
-                let title_fit = truncate_px(item.title_str(), (item_w - btn_w - 28).max(32), 1);
-                canvas.text(vx + 14, ry + (row_h - 8) / 2, title_fit, 1, p.text);
                 let btn_r = (vx + item_w - btn_w - 8, ry + 4, btn_w, (row_h - 8).max(20));
+                let btn_pressed = components::is_pressed(press, btn_r, 3);
+                let row_pressed = components::is_pressed(press, (vx, ry, item_w, row_h), 2) && !btn_pressed;
+                draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, row_pressed);
+                let title_fit = truncate_px(item.title_str(), (item_w - btn_w - 28).max(32), 1);
+                let ty = ry + (row_h - 8) / 2;
+                canvas.text(vx + 14, ty, title_fit, 1, p.text);
+                let desc = item.desc_str();
+                if !desc.is_empty() && item_w >= 300 {
+                    let desc_x = vx + 14 + Canvas::text_width(title_fit, 1) + 12;
+                    let desc_max = (btn_r.0 - 10) - desc_x;
+                    if desc_max >= 48 {
+                        canvas.text(desc_x, ty, truncate_px(desc, desc_max, 1), 1, p.text_dim);
+                    }
+                }
                 components::button(
                     canvas,
                     btn_r,
                     if installed { "OPEN" } else { "GET" },
                     if installed { ButtonStyle::Secondary } else { ButtonStyle::Primary },
-                    components::is_pressed(press, btn_r, 3),
+                    btn_pressed,
                 );
             }
         }
@@ -2574,14 +2620,8 @@ fn draw_dynamic_list(
         _ => {}
     }
 
-    if metrics.max_scroll > 0 && total_count > 0 {
-        let track_x = vx + vw - 4;
-        canvas.round_rect(track_x, vy, 4, vh, 2, theme::surface_hi());
-        let total_h = (total_count as i32) * metrics.row_step - gap;
-        let thumb_h = (vh * vh / total_h.max(1)).clamp(16, vh);
-        let thumb_y = vy + (vh - thumb_h) * scroll / metrics.max_scroll;
-        canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
-    }
+    let total_h = (total_count as i32) * metrics.row_step - gap;
+    draw_scrollbar(canvas, vx + vw - 4, vy, vh, total_h, scroll, metrics.max_scroll);
 }
 
 fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, target_key: &str) {

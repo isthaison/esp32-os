@@ -31,12 +31,12 @@ BTN|Test Audio|ev1|primary|1
 BTN|Test Mic|beep:mic|secondary|1
 BTN|Scan I2C|i2c:scan|secondary|1
 BTN|Test LED|led:toggle|secondary|1
-BTN|Test Alert|notify:push:Diag:Self-test OK|secondary|1
 END
 ROW|8|0|44
-BTN|Open HW Lab|sys:app:hwlab|secondary|1
-BTN|Open Voice Lab|sys:app:voice|secondary|1
-BTN|Task Monitor|sys:tasks|secondary|1
+BTN|Test Alert|notify:push:Diag:Self-test OK|secondary|1
+BTN|HW Lab|sys:app:hwlab|secondary|1
+BTN|Voice Lab|sys:app:voice|secondary|1
+BTN|Tasks|sys:tasks|secondary|1
 END
 END
 ON|ev1|beep:880:120;beep:say:Hardware diagnostics passed.

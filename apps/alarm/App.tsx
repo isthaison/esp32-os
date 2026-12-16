@@ -67,6 +67,8 @@ export default function AlarmApp() {
             <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmMinDown()}>
               <Text>-5m</Text>
             </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => DateTime.alarmMinUp()}>
               <Text>+5m</Text>
             </TouchableOpacity>

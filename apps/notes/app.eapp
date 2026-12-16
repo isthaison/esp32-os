@@ -25,6 +25,8 @@ ROW|8|0|44
 BTN|Save|ev4|primary|1
 BTN|Speak|beep:say_state:note|secondary|1
 BTN|Reload|ev5|secondary|1
+END
+ROW|8|0|44
 BTN|Pin|notify:push:Note:note|secondary|1
 BTN|Clear|ev6|danger|1
 END

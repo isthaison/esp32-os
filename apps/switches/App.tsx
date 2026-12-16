@@ -146,6 +146,8 @@ export default function SwitchesApp() {
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.readAnalog("sel_pin")}>
               <Text>Analog</Text>
             </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Gpio.high("sel_pin")}>
               <Text>High</Text>
             </TouchableOpacity>

@@ -11,6 +11,8 @@ ROW|8|0|44
 BTN|Capture ({shots})|ev1|primary|1
 BTN|Filter|cam:filter|secondary|1
 BTN|Zoom|cam:zoom|secondary|1
+END
+ROW|8|0|44
 BTN|EV-|cam:ev-|secondary|1
 BTN|EV+|cam:ev+|secondary|1
 BTN|Photo|nav:gallery|secondary|1

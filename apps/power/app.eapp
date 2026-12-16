@@ -52,6 +52,8 @@ ROW|8|0|44
 BTN|Speak|beep:say_state:sel_notif|primary|1
 BTN|Dismiss|notify:dismiss:sel_notif|secondary|1
 BTN|Read ({notif_unread})|notify:mark_read|secondary|1
+END
+ROW|8|0|44
 BTN|DND: {dnd_state}|notify:dnd|secondary|1
 BTN|Clear|notify:clear|danger|1
 END

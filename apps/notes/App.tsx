@@ -95,6 +95,8 @@ export default function NotesApp() {
           <TouchableOpacity variant="secondary" onPress={loadActive}>
             <Text>Reload</Text>
           </TouchableOpacity>
+        </View>
+        <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => Notifications.send("Note", note)}>
             <Text>Pin</Text>
           </TouchableOpacity>

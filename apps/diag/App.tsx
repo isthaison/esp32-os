@@ -58,22 +58,22 @@ export default function DiagApp() {
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Led.toggle()}>
             <Text>Test LED</Text>
           </TouchableOpacity>
+        </View>
+        <View style={styles.actions}>
           <TouchableOpacity
             variant="secondary"
             onPress={() => Notifications.send("Diag", "Self-test OK")}
           >
             <Text>Test Alert</Text>
           </TouchableOpacity>
-        </View>
-        <View style={styles.actions}>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.App.open("hwlab")}>
-            <Text>Open HW Lab</Text>
+            <Text>HW Lab</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.App.open("voice")}>
-            <Text>Open Voice Lab</Text>
+            <Text>Voice Lab</Text>
           </TouchableOpacity>
           <TouchableOpacity variant="secondary" onPress={() => NativeModules.Sys.openTasks()}>
-            <Text>Task Monitor</Text>
+            <Text>Tasks</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

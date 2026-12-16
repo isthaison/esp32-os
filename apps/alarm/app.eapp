@@ -18,6 +18,8 @@ ROW|8|0|44
 BTN|-1h|locale:alarm_h-|secondary|1
 BTN|+1h|locale:alarm_h+|secondary|1
 BTN|-5m|locale:alarm_m-|secondary|1
+END
+ROW|8|0|44
 BTN|+5m|locale:alarm_m+|secondary|1
 BTN|-1m|locale:alarm_m1-|secondary|1
 BTN|+1m|locale:alarm_m1+|secondary|1

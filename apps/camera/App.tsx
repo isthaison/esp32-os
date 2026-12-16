@@ -40,6 +40,8 @@ export default function CameraApp() {
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.toggleZoom()}>
               <Text>Zoom</Text>
             </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Camera.evDown()}>
               <Text>EV-</Text>
             </TouchableOpacity>

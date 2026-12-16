@@ -52,6 +52,8 @@ ROW|8|0|44
 BTN|Toggle|gpio:toggle:sel_pin|primary|1
 BTN|Digital|gpio:read:sel_pin|secondary|1
 BTN|Analog|gpio:adc:sel_pin|secondary|1
+END
+ROW|8|0|44
 BTN|High|gpio:high:sel_pin|secondary|1
 BTN|All Low|gpio:all_off|danger|1
 END

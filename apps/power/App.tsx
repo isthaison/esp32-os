@@ -86,6 +86,8 @@ export default function PowerApp() {
             <TouchableOpacity variant="secondary" onPress={() => Notifications.markRead()}>
               <Text>Read ({notif_unread})</Text>
             </TouchableOpacity>
+          </View>
+          <View style={styles.actions}>
             <TouchableOpacity variant="secondary" onPress={() => Notifications.toggleDnd()}>
               <Text>DND: {dnd_state}</Text>
             </TouchableOpacity>

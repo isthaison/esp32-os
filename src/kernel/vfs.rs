@@ -343,6 +343,33 @@ pub fn write_file(path: &str, data: &[u8]) -> Result<(), &'static str> {
     storage::write(name, data)
 }
 
+/// Copy a readable VFS, `/home/<name>`, or `/sd/<name>` file into `/home/<dst>` (max 4096 B).
+pub fn copy_file(src: &str, dst: &str) -> Result<usize, &'static str> {
+    let dst_name = strip_home_prefix(dst).ok_or("destination must be under /home/<name>")?;
+    let s = normalize(src);
+    if let Some(name) = strip_home_prefix(s) {
+        let mut buf = vec![0u8; storage::MAX_FILE_SIZE];
+        let n = storage::read(name, &mut buf)?;
+        storage::write(dst_name, &buf[..n])?;
+        return Ok(n);
+    }
+    if let Some(name) = strip_sd_prefix(s) {
+        let buf = crate::drivers::sdcard::read_file_bounded(name, storage::MAX_FILE_SIZE + 1)?;
+        if buf.len() > storage::MAX_FILE_SIZE {
+            return Err("source exceeds 4096 B flash limit");
+        }
+        storage::write(dst_name, &buf)?;
+        return Ok(buf.len());
+    }
+    let mut text = String::new();
+    read_file(s, &mut text)?;
+    if text.len() > storage::MAX_FILE_SIZE {
+        return Err("source exceeds 4096 B flash limit");
+    }
+    storage::write(dst_name, text.as_bytes())?;
+    Ok(text.len())
+}
+
 /// Delete a file under `/home/<name>` or uninstall `/apps/<id>`.
 pub fn remove_file(path: &str) -> Result<(), &'static str> {
     if let Some(id) = strip_apps_prefix(path) {

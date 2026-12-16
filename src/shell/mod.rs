@@ -182,6 +182,7 @@ fn execute(line: &str) {
         "df" => cmd_df(),
         "cat" => cmd_cat(args),
         "write" => cmd_write(args),
+        "cp" => cmd_cp(args),
         "rm" => cmd_rm(args),
         "pkg" => cmd_pkg(args),
         "dmesg" => cmd_cat(&["cat", "/var/log/dmesg"]),
@@ -238,6 +239,7 @@ fn cmd_help() {
          \x20 df                show flash filesystem usage\r\n\
          \x20 cat <path>        read VFS or /home/<file>\r\n\
          \x20 write <path> <tx> write persistent file under /home/<name>\r\n\
+         \x20 cp <src> <dst>    copy /sd, /home or VFS file into /home/<dst>\r\n\
          \x20 rm <path>         delete /home/<name> or uninstall /apps/<id>\r\n\
          \x20 pkg <subcmd>      apps: repo|update|search|install|push-begin|list|run|remove\r\n\
          \x20 notify <subcmd>   alerts: list|push <title> <body>|dnd [on|off]|clear\r\n\
@@ -533,6 +535,20 @@ fn cmd_write(args: &[&str]) {
     match crate::kernel::vfs::write_file(&resolved, content.as_bytes()) {
         Ok(()) => console::print_fmt(format_args!("wrote {} bytes to {}\r\n", content.len(), resolved)),
         Err(err) => console::print_fmt(format_args!("write: {}: {}\r\n", resolved, err)),
+    }
+}
+
+fn cmd_cp(args: &[&str]) {
+    let (Some(src_arg), Some(dst_arg)) = (args.get(1).copied(), args.get(2).copied()) else {
+        console::print_fmt(format_args!("usage: cp <src> /home/<name>\r\n"));
+        return;
+    };
+    let cwd = current_cwd();
+    let src = crate::kernel::vfs::resolve_path(&cwd, src_arg);
+    let dst = crate::kernel::vfs::resolve_path(&cwd, dst_arg);
+    match crate::kernel::vfs::copy_file(&src, &dst) {
+        Ok(n) => console::print_fmt(format_args!("copied {} -> {} ({} B)\r\n", src, dst, n)),
+        Err(err) => console::print_fmt(format_args!("cp: {}\r\n", err)),
     }
 }
 

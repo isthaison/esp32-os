@@ -284,37 +284,31 @@ fn return_rx(rx: I2sRx<'static, esp_hal::Blocking>, buf: DmaRxBuf) {
     });
 }
 
-/// Play a sine-wave tone through the ES8311 speaker.
-pub fn play_tone(freq_hz: u32, duration_ms: u32) -> Result<(), &'static str> {
-    let freq = freq_hz.clamp(100, 6000);
-    let ms = duration_ms.clamp(20, 5000);
-    let total_frames = ((SAMPLE_RATE_HZ as u64 * ms as u64) / 1000) as usize;
-    let phase_step: u32 = (((freq as u64) << 24) / SAMPLE_RATE_HZ as u64) as u32;
-
+fn stream_tx_mono(
+    total_frames: usize,
+    settle_ms: u32,
+    mut next_sample: impl FnMut() -> i16,
+) -> Result<(), &'static str> {
+    if total_frames == 0 {
+        return Ok(());
+    }
     let (profile, mut tx, mut tx_buf) = take_tx()?;
     route_bclk_ws(profile, SIG_I2S0_O_BCK, SIG_I2S0_O_WS);
     set_pa(true);
-    Delay::new().delay_millis(20);
+    Delay::new().delay_millis(settle_ms);
 
-    let mut phase: u32 = 0;
     let mut remaining = total_frames;
     let mut result = Ok(());
-
     while remaining > 0 {
         let chunk_frames = remaining.min(CHUNK_BYTES / 4);
         let slice = tx_buf.as_mut_slice();
         for i in 0..chunk_frames {
-            let idx = ((phase >> 18) & 63) as usize;
-            // Half-scale sine (~7000 peak) keeps NS4150B speaker current well within
-            // single-USB power budgets while the 7" MIPI-DSI backlight is on.
-            let sample = SINE64[idx] >> 1;
-            let bytes = sample.to_le_bytes();
+            let bytes = next_sample().to_le_bytes();
             let off = i * 4;
             slice[off] = bytes[0];
             slice[off + 1] = bytes[1];
             slice[off + 2] = bytes[0];
             slice[off + 3] = bytes[1];
-            phase = phase.wrapping_add(phase_step);
         }
         tx_buf.set_length(chunk_frames * 4);
 
@@ -344,6 +338,24 @@ pub fn play_tone(freq_hz: u32, duration_ms: u32) -> Result<(), &'static str> {
     result
 }
 
+/// Play a sine-wave tone through the ES8311 speaker.
+pub fn play_tone(freq_hz: u32, duration_ms: u32) -> Result<(), &'static str> {
+    let freq = freq_hz.clamp(100, 6000);
+    let ms = duration_ms.clamp(20, 5000);
+    let total_frames = ((SAMPLE_RATE_HZ as u64 * ms as u64) / 1000) as usize;
+    let phase_step: u32 = (((freq as u64) << 24) / SAMPLE_RATE_HZ as u64) as u32;
+    let mut phase: u32 = 0;
+
+    stream_tx_mono(total_frames, 20, || {
+        let idx = ((phase >> 18) & 63) as usize;
+        // Half-scale sine (~7000 peak) keeps NS4150B speaker current well within
+        // single-USB power budgets while the 7" MIPI-DSI backlight is on.
+        let sample = SINE64[idx] >> 1;
+        phase = phase.wrapping_add(phase_step);
+        sample
+    })
+}
+
 /// Play a 16-bit mono PCM buffer through the ES8311 speaker with fixed-point resampling to 16 kHz.
 pub fn play_pcm_mono(samples: &[i16], src_rate_hz: u32) -> Result<(), &'static str> {
     if samples.is_empty() {
@@ -351,67 +363,22 @@ pub fn play_pcm_mono(samples: &[i16], src_rate_hz: u32) -> Result<(), &'static s
     }
     let src_rate = src_rate_hz.clamp(4_000, 48_000) as u64;
     let total_out = ((samples.len() as u64 * SAMPLE_RATE_HZ as u64) / src_rate) as usize;
-    if total_out == 0 {
-        return Ok(());
-    }
     let step_q16 = (src_rate << 16) / SAMPLE_RATE_HZ as u64;
-
-    let (profile, mut tx, mut tx_buf) = take_tx()?;
-    route_bclk_ws(profile, SIG_I2S0_O_BCK, SIG_I2S0_O_WS);
-    set_pa(true);
-    Delay::new().delay_millis(15);
-
     let mut pos_q16: u64 = 0;
-    let mut remaining = total_out;
-    let mut result = Ok(());
 
-    while remaining > 0 {
-        let chunk_frames = remaining.min(CHUNK_BYTES / 4);
-        let slice = tx_buf.as_mut_slice();
-        for i in 0..chunk_frames {
-            let idx = (pos_q16 >> 16) as usize;
-            let s = if idx + 1 < samples.len() {
-                let frac = (pos_q16 & 0xFFFF) as i32;
-                let a = samples[idx] as i32;
-                let b = samples[idx + 1] as i32;
-                (a + (((b - a) * frac) >> 16)).clamp(-10_000, 10_000) as i16
-            } else {
-                samples[samples.len() - 1].clamp(-10_000, 10_000)
-            };
-            let bytes = s.to_le_bytes();
-            let off = i * 4;
-            slice[off] = bytes[0];
-            slice[off + 1] = bytes[1];
-            slice[off + 2] = bytes[0];
-            slice[off + 3] = bytes[1];
-            pos_q16 = pos_q16.saturating_add(step_q16);
-        }
-        tx_buf.set_length(chunk_frames * 4);
-
-        match tx.write(tx_buf) {
-            Ok(xfer) => {
-                let (res, next_tx, next_buf) = xfer.wait();
-                tx = next_tx;
-                tx_buf = next_buf;
-                if res.is_err() {
-                    result = Err("I2S TX DMA error");
-                    break;
-                }
-            }
-            Err((_, next_tx, next_buf)) => {
-                tx = next_tx;
-                tx_buf = next_buf;
-                result = Err("I2S TX start failed");
-                break;
-            }
-        }
-        remaining -= chunk_frames;
-    }
-
-    Delay::new().delay_millis(10);
-    set_pa(false);
-    return_tx(tx, tx_buf);
-    result
+    stream_tx_mono(total_out, 15, || {
+        let idx = (pos_q16 >> 16) as usize;
+        let s = if idx + 1 < samples.len() {
+            let frac = (pos_q16 & 0xFFFF) as i32;
+            let a = samples[idx] as i32;
+            let b = samples[idx + 1] as i32;
+            (a + (((b - a) * frac) >> 16)).clamp(-10_000, 10_000) as i16
+        } else {
+            samples[samples.len() - 1].clamp(-10_000, 10_000)
+        };
+        pos_q16 = pos_q16.saturating_add(step_q16);
+        s
+    })
 }
 
 /// Decode and play a standard uncompressed PCM WAV file (8-bit or 16-bit, mono or stereo).
@@ -574,9 +541,8 @@ pub fn record_stats(duration_ms: u32) -> Result<MicStats, &'static str> {
 pub fn echo(duration_ms: u32) -> Result<MicStats, &'static str> {
     let ms = duration_ms.clamp(100, 1000);
     let total_frames = ((SAMPLE_RATE_HZ as u64 * ms as u64) / 1000) as usize;
-    let mut mono = vec![0i16; total_frames];
-
     let (profile, mut rx, mut rx_buf) = take_rx()?;
+    let mut mono = vec![0i16; total_frames];
     route_bclk_ws(profile, SIG_I2S0_I_BCK, SIG_I2S0_I_WS);
 
     let mut sum: i64 = 0;
@@ -625,48 +591,12 @@ pub fn echo(duration_ms: u32) -> Result<MicStats, &'static str> {
     return_rx(rx, rx_buf);
     result?;
 
-    let (profile, mut tx, mut tx_buf) = take_tx()?;
-    route_bclk_ws(profile, SIG_I2S0_O_BCK, SIG_I2S0_O_WS);
-    set_pa(true);
-    Delay::new().delay_millis(20);
-
     let mut play_pos = 0usize;
-    while play_pos < pos {
-        let chunk_frames = (pos - play_pos).min(CHUNK_BYTES / 4);
-        let slice = tx_buf.as_mut_slice();
-        for i in 0..chunk_frames {
-            let bytes = mono[play_pos + i].to_le_bytes();
-            let off = i * 4;
-            slice[off] = bytes[0];
-            slice[off + 1] = bytes[1];
-            slice[off + 2] = bytes[0];
-            slice[off + 3] = bytes[1];
-        }
-        tx_buf.set_length(chunk_frames * 4);
-        match tx.write(tx_buf) {
-            Ok(xfer) => {
-                let (res, next_tx, next_buf) = xfer.wait();
-                tx = next_tx;
-                tx_buf = next_buf;
-                if res.is_err() {
-                    result = Err("I2S TX DMA error");
-                    break;
-                }
-            }
-            Err((_, next_tx, next_buf)) => {
-                tx = next_tx;
-                tx_buf = next_buf;
-                result = Err("I2S TX start failed");
-                break;
-            }
-        }
-        play_pos += chunk_frames;
-    }
-
-    Delay::new().delay_millis(10);
-    set_pa(false);
-    return_tx(tx, tx_buf);
-    result?;
+    stream_tx_mono(pos, 20, || {
+        let s = mono[play_pos];
+        play_pos += 1;
+        s
+    })?;
 
     let dc = if pos > 0 {
         (sum / pos as i64) as i32

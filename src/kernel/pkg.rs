@@ -15,6 +15,7 @@ use super::sync::Mutex;
 use super::time;
 
 pub const MAX_PACKAGES: usize = 48;
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
 pub const MAX_REMOTE_CATALOG: usize = 48;
 pub const MAX_ID_LEN: usize = 24;
 pub const MAX_TITLE_LEN: usize = 24;
@@ -88,6 +89,7 @@ pub struct RemoteApp {
 }
 
 impl RemoteApp {
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
     const fn empty() -> Self {
         Self {
             id: [0; MAX_ID_LEN],
@@ -762,29 +764,61 @@ pub fn active_snapshot(
     })
 }
 
-fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
-    let mut needle_buf = [0u8; 32];
-    if key.len() + 2 > needle_buf.len() {
-        return None;
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+fn scan_json_str(s: &str, start: usize) -> Option<(usize, usize)> {
+    let b = s.as_bytes();
+    let mut i = start;
+    while i < b.len() {
+        if b[i] == b'\\' {
+            i = i.saturating_add(2);
+            continue;
+        }
+        if b[i] == b'"' {
+            return Some((start, i));
+        }
+        i += 1;
     }
-    needle_buf[0] = b'"';
-    needle_buf[1..1 + key.len()].copy_from_slice(key.as_bytes());
-    needle_buf[1 + key.len()] = b'"';
-    let needle = core::str::from_utf8(&needle_buf[..key.len() + 2]).ok()?;
-    let pos = obj.find(needle)?;
-    let rest = &obj[pos + needle.len()..];
-    let colon = rest.find(':')?;
-    let after = rest[colon + 1..].trim_start();
-    let after_q = after.strip_prefix('"')?;
-    let end_q = after_q.find('"')?;
-    Some(&after_q[..end_q])
+    None
 }
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
+    let b = obj.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let (ks, ke) = scan_json_str(obj, i + 1)?;
+        i = ke + 1;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < b.len() && b[i] == b':' {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < b.len() && b[i] == b'"' {
+                let (vs, ve) = scan_json_str(obj, i + 1)?;
+                i = ve + 1;
+                if &obj[ks..ke] == key {
+                    return Some(&obj[vs..ve]);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
 fn parse_hex_color(s: &str) -> u16 {
     let clean = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
     u16::from_str_radix(clean, 16).unwrap_or(0x05BF)
 }
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
 fn parse_index_json(body: &[u8]) -> usize {
     let Ok(text) = core::str::from_utf8(body) else {
         return 0;
@@ -858,6 +892,55 @@ fn parse_index_json(body: &[u8]) -> usize {
     count
 }
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+enum NetHttpPoll {
+    Pending,
+    Done(alloc::vec::Vec<u8>),
+    Err(&'static str),
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+fn dispatch_net_get(host: &str, port: u16, path: &str) -> bool {
+    #[cfg(feature = "drv-net-c6")]
+    {
+        if port == 443 {
+            crate::drivers::net_c6::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_c6::request_http_get(host, port, path)
+        }
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        if port == 443 {
+            crate::drivers::net_s3::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_s3::request_http_get(host, port, path)
+        }
+    }
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+fn poll_net_http() -> NetHttpPoll {
+    #[cfg(feature = "drv-net-c6")]
+    {
+        use crate::drivers::net_c6::{self, HttpStatus};
+        match net_c6::http_status() {
+            HttpStatus::Done => NetHttpPoll::Done(net_c6::take_http_body()),
+            HttpStatus::Error => NetHttpPoll::Err(net_c6::http_error()),
+            _ => NetHttpPoll::Pending,
+        }
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        use crate::drivers::net_s3::{self, HttpStatus};
+        match net_s3::http_status() {
+            HttpStatus::Done => NetHttpPoll::Done(net_s3::take_http_body()),
+            HttpStatus::Error => NetHttpPoll::Err(net_s3::http_error()),
+            _ => NetHttpPoll::Pending,
+        }
+    }
+}
+
 /// Sync the remote catalog (`index.json`) from the configured HTTP repo (`pkg update`).
 pub fn spawn_update() -> Result<(), &'static str> {
     let (host, port, base) = repo_info();
@@ -866,69 +949,31 @@ pub fn spawn_update() -> Result<(), &'static str> {
 
     #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
     {
-        let ok = {
-            #[cfg(feature = "drv-net-c6")]
-            {
-                if port == 443 {
-                    crate::drivers::net_c6::request_https_get(&host, port, &path)
-                } else {
-                    crate::drivers::net_c6::request_http_get(&host, port, &path)
-                }
-            }
-            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-            {
-                if port == 443 {
-                    crate::drivers::net_s3::request_https_get(&host, port, &path)
-                } else {
-                    crate::drivers::net_s3::request_http_get(&host, port, &path)
-                }
-            }
-        };
-        if !ok {
+        if !dispatch_net_get(&host, port, &path) {
             PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
             return Err("network offline or HTTP busy");
         }
         PKG.with(|st| st.sync_msg = "Syncing index.json...");
         let _ = crate::kernel::executor::spawn("pkg-update", async move {
-            for _ in 0..300 {
+            for _ in 0..360 {
                 time::sleep_ms(50).await;
-                #[cfg(feature = "drv-net-c6")]
-                let status = crate::drivers::net_c6::http_status();
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let status = crate::drivers::net_s3::http_status();
-
-                #[cfg(feature = "drv-net-c6")]
-                let done = status == crate::drivers::net_c6::HttpStatus::Done;
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let done = status == crate::drivers::net_s3::HttpStatus::Done;
-
-                #[cfg(feature = "drv-net-c6")]
-                let err = status == crate::drivers::net_c6::HttpStatus::Error;
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let err = status == crate::drivers::net_s3::HttpStatus::Error;
-
-                if done {
-                    #[cfg(feature = "drv-net-c6")]
-                    let body = crate::drivers::net_c6::take_http_body();
-                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                    let body = crate::drivers::net_s3::take_http_body();
-                    let n = parse_index_json(&body);
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    crate::kprintln!("pkg: synced {} remote apps from repo", n);
-                    return;
-                }
-                if err {
-                    #[cfg(feature = "drv-net-c6")]
-                    let msg = crate::drivers::net_c6::http_error();
-                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                    let msg = crate::drivers::net_s3::http_error();
-                    let label = if msg.is_empty() { "Repo sync failed" } else { msg };
-                    PKG.with(|st| st.sync_msg = label);
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    crate::kprintln!("pkg: update failed: {}", label);
-                    return;
+                match poll_net_http() {
+                    NetHttpPoll::Done(body) => {
+                        let n = parse_index_json(&body);
+                        #[cfg(feature = "has-display")]
+                        crate::gui::mark_dirty();
+                        crate::kprintln!("pkg: synced {} remote apps from repo", n);
+                        return;
+                    }
+                    NetHttpPoll::Err(msg) => {
+                        let label = if msg.is_empty() { "Repo sync failed" } else { msg };
+                        PKG.with(|st| st.sync_msg = label);
+                        #[cfg(feature = "has-display")]
+                        crate::gui::mark_dirty();
+                        crate::kprintln!("pkg: update failed: {}", label);
+                        return;
+                    }
+                    NetHttpPoll::Pending => {}
                 }
             }
             PKG.with(|st| st.sync_msg = "Repo sync timed out");
@@ -984,25 +1029,7 @@ fn spawn_fetch_colored(
     }
     #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
     {
-        let ok = {
-            #[cfg(feature = "drv-net-c6")]
-            {
-                if port == 443 {
-                    crate::drivers::net_c6::request_https_get(host, port, path)
-                } else {
-                    crate::drivers::net_c6::request_http_get(host, port, path)
-                }
-            }
-            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-            {
-                if port == 443 {
-                    crate::drivers::net_s3::request_https_get(host, port, path)
-                } else {
-                    crate::drivers::net_s3::request_http_get(host, port, path)
-                }
-            }
-        };
-        if !ok {
+        if !dispatch_net_get(host, port, path) {
             PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
             return Err("network offline or HTTP busy");
         }
@@ -1010,59 +1037,39 @@ fn spawn_fetch_colored(
         let id_s = String::from(id);
         let title_s = String::from(title);
         let _ = crate::kernel::executor::spawn("pkg-fetch", async move {
-            for _ in 0..300 {
+            for _ in 0..360 {
                 time::sleep_ms(50).await;
-                #[cfg(feature = "drv-net-c6")]
-                let status = crate::drivers::net_c6::http_status();
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let status = crate::drivers::net_s3::http_status();
-
-                #[cfg(feature = "drv-net-c6")]
-                let done = status == crate::drivers::net_c6::HttpStatus::Done;
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let done = status == crate::drivers::net_s3::HttpStatus::Done;
-
-                #[cfg(feature = "drv-net-c6")]
-                let err = status == crate::drivers::net_c6::HttpStatus::Error;
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let err = status == crate::drivers::net_s3::HttpStatus::Error;
-
-                if done {
-                    #[cfg(feature = "drv-net-c6")]
-                    let body = crate::drivers::net_c6::take_http_body();
-                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                    let body = crate::drivers::net_s3::take_http_body();
-                    match install(&id_s, &title_s, color, &body) {
-                        Ok(()) => {
-                            PKG.with(|st| st.sync_msg = "App installed");
-                            #[cfg(feature = "has-display")]
-                            crate::gui::mark_dirty();
-                            crate::kprintln!(
-                                "pkg: downloaded & installed '{}' ({} B)",
-                                id_s,
-                                body.len()
-                            );
+                match poll_net_http() {
+                    NetHttpPoll::Done(body) => {
+                        match install(&id_s, &title_s, color, &body) {
+                            Ok(()) => {
+                                PKG.with(|st| st.sync_msg = "App installed");
+                                #[cfg(feature = "has-display")]
+                                crate::gui::mark_dirty();
+                                crate::kprintln!(
+                                    "pkg: downloaded & installed '{}' ({} B)",
+                                    id_s,
+                                    body.len()
+                                );
+                            }
+                            Err(e) => {
+                                PKG.with(|st| st.sync_msg = e);
+                                #[cfg(feature = "has-display")]
+                                crate::gui::mark_dirty();
+                                crate::kprintln!("pkg: install '{}' failed: {}", id_s, e);
+                            }
                         }
-                        Err(e) => {
-                            PKG.with(|st| st.sync_msg = e);
-                            #[cfg(feature = "has-display")]
-                            crate::gui::mark_dirty();
-                            crate::kprintln!("pkg: install '{}' failed: {}", id_s, e);
-                        }
+                        return;
                     }
-                    return;
-                }
-                if err {
-                    #[cfg(feature = "drv-net-c6")]
-                    let msg = crate::drivers::net_c6::http_error();
-                    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                    let msg = crate::drivers::net_s3::http_error();
-                    let label = if msg.is_empty() { "Download failed" } else { msg };
-                    PKG.with(|st| st.sync_msg = label);
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, label);
-                    return;
+                    NetHttpPoll::Err(msg) => {
+                        let label = if msg.is_empty() { "Download failed" } else { msg };
+                        PKG.with(|st| st.sync_msg = label);
+                        #[cfg(feature = "has-display")]
+                        crate::gui::mark_dirty();
+                        crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, label);
+                        return;
+                    }
+                    NetHttpPoll::Pending => {}
                 }
             }
             PKG.with(|st| st.sync_msg = "Download timed out");

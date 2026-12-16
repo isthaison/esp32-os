@@ -548,10 +548,10 @@ pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
     let ph = (height - if compact { 16 } else { 56 }).min(if compact { 200 } else { 420 });
     let px = (width - pw) / 2;
     let py = if compact { 8 } else { top_bar_h(height) + 8 };
-    let btn_h = if compact { 24 } else { 36 };
+    let btn_h = if compact { 24 } else { 42 };
     let close_h = if compact { 24 } else { 44 };
-    let clear_btn = (px + pw - 166, py + if compact { 6 } else { 10 }, 74, btn_h);
-    let lock_btn = (px + pw - 86, py + if compact { 6 } else { 10 }, 74, btn_h);
+    let clear_btn = (px + pw - 166, py + if compact { 6 } else { 7 }, 74, btn_h);
+    let lock_btn = (px + pw - 86, py + if compact { 6 } else { 7 }, 74, btn_h);
     let close_btn = (px + 14, py + ph - close_h - 10, pw - 28, close_h);
     NotifLayout {
         panel: (px, py, pw, ph),

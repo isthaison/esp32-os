@@ -17,10 +17,23 @@ use embedded_tls::{Aes128GcmSha256, TlsConfig, UnsecureProvider};
 use rand_core::{CryptoRng, RngCore};
 use smoltcp::iface::{Interface, SocketHandle, SocketSet};
 use smoltcp::phy::Device;
-use smoltcp::socket::tcp;
+use smoltcp::socket::{
+    dns::{self, GetQueryResultError},
+    tcp,
+};
 use smoltcp::time::Instant;
+use smoltcp::wire::{DnsQueryType, IpAddress, Ipv4Address};
 
+use crate::kernel::sync::Mutex;
 use crate::kernel::time;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HttpStatus {
+    Idle,
+    Busy,
+    Done,
+    Error,
+}
 
 /// Maximum automatic HTTP redirect hops before aborting with `"Too many redirects"`.
 pub const MAX_REDIRECTS: u8 = 3;
@@ -89,6 +102,228 @@ pub enum ParsedHttp {
     Ok(Vec<u8>),
     Redirect(RedirectTarget),
     Err(&'static str),
+}
+
+/// Thread-safe asynchronous HTTP request/response mailbox shared by `net_c6` and `net_s3`.
+pub struct HttpMailbox {
+    pending: Option<HttpRequest>,
+    pub status: HttpStatus,
+    pub body: Vec<u8>,
+    pub err: &'static str,
+}
+
+impl HttpMailbox {
+    pub const fn new() -> Self {
+        Self {
+            pending: None,
+            status: HttpStatus::Idle,
+            body: Vec::new(),
+            err: "",
+        }
+    }
+
+    pub fn queue(
+        &mut self,
+        host: &str,
+        port: u16,
+        path: &str,
+        use_tls: bool,
+        post_body: Option<(String, Vec<u8>)>,
+    ) -> bool {
+        if self.status == HttpStatus::Busy {
+            return false;
+        }
+        self.status = HttpStatus::Busy;
+        self.body.clear();
+        self.err = "";
+        self.pending = Some(HttpRequest {
+            host: String::from(host),
+            port,
+            path: String::from(path),
+            use_tls,
+            post_body,
+            redirects: 0,
+        });
+        true
+    }
+
+    pub fn fail(&mut self, err: &'static str) {
+        self.status = HttpStatus::Error;
+        self.err = err;
+        #[cfg(feature = "has-display")]
+        crate::gui::mark_dirty();
+    }
+
+    pub fn on_disconnect(&mut self) {
+        self.pending = None;
+        if self.status == HttpStatus::Busy {
+            self.fail("Wi-Fi disconnected");
+        }
+    }
+
+    pub fn finish_response(&mut self, req: &HttpRequest, raw: &[u8]) {
+        match parse_response(raw, &req.host, req.port, req.use_tls) {
+            ParsedHttp::Ok(body) => {
+                self.body = body;
+                self.status = HttpStatus::Done;
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+            }
+            ParsedHttp::Redirect(target) => {
+                if req.redirects >= MAX_REDIRECTS {
+                    self.fail("Too many redirects");
+                } else {
+                    self.pending = Some(HttpRequest::from((target, req.redirects + 1)));
+                }
+            }
+            ParsedHttp::Err(err) => self.fail(err),
+        }
+    }
+}
+
+pub enum ClientPhase {
+    Idle,
+    Resolving {
+        req: HttpRequest,
+        query: dns::QueryHandle,
+        deadline_ms: u64,
+    },
+    Connecting(PlainTcpConn),
+}
+
+fn connect_or_tls<'b, D: Device>(
+    req: HttpRequest,
+    ip: IpAddress,
+    now_ms: u64,
+    phy: &mut D,
+    iface: &mut Interface,
+    sockets: &mut SocketSet<'b>,
+    tcp_handle: SocketHandle,
+    mailbox: &Mutex<HttpMailbox>,
+) -> ClientPhase {
+    let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
+    sock.abort();
+    let local_port = 49152 + ((now_ms & 0x3FFF) as u16);
+    if sock.connect(iface.context(), (ip, req.port), local_port).is_err() {
+        mailbox.with(|m| m.fail("TCP connect failed"));
+        return ClientPhase::Idle;
+    }
+    if req.use_tls {
+        let res = run_https_request(
+            phy,
+            iface,
+            sockets,
+            tcp_handle,
+            &req.host,
+            &req.path,
+            req.post_body.as_ref(),
+        );
+        sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
+        match res {
+            Ok(raw) => mailbox.with(|m| m.finish_response(&req, &raw)),
+            Err(err) => mailbox.with(|m| m.fail(err)),
+        }
+        ClientPhase::Idle
+    } else {
+        ClientPhase::Connecting(PlainTcpConn::new(req, now_ms + 8000))
+    }
+}
+
+/// Advance the non-blocking DNS + HTTP/1.0 + HTTPS TLS 1.3 client state machine.
+pub fn step_client<'b, D: Device>(
+    phase: ClientPhase,
+    now_ms: u64,
+    phy: &mut D,
+    iface: &mut Interface,
+    sockets: &mut SocketSet<'b>,
+    dns_handle: SocketHandle,
+    tcp_handle: SocketHandle,
+    mailbox: &Mutex<HttpMailbox>,
+) -> ClientPhase {
+    match phase {
+        ClientPhase::Idle => {
+            let Some(req) = mailbox.with(|m| m.pending.take()) else {
+                return ClientPhase::Idle;
+            };
+            if let Ok(ipv4) = req.host.parse::<Ipv4Address>() {
+                return connect_or_tls(
+                    req,
+                    IpAddress::Ipv4(ipv4),
+                    now_ms,
+                    phy,
+                    iface,
+                    sockets,
+                    tcp_handle,
+                    mailbox,
+                );
+            }
+            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
+            match dns_sock.start_query(iface.context(), &req.host, DnsQueryType::A) {
+                Ok(query) => ClientPhase::Resolving {
+                    req,
+                    query,
+                    deadline_ms: now_ms + 6000,
+                },
+                Err(_) => {
+                    mailbox.with(|m| m.fail("DNS query failed"));
+                    ClientPhase::Idle
+                }
+            }
+        }
+        ClientPhase::Resolving {
+            req,
+            query,
+            deadline_ms,
+        } => {
+            if now_ms > deadline_ms {
+                mailbox.with(|m| m.fail("DNS timeout"));
+                return ClientPhase::Idle;
+            }
+            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
+            match dns_sock.get_query_result(query) {
+                Ok(addrs) => {
+                    if let Some(&ip) = addrs.first() {
+                        connect_or_tls(
+                            req,
+                            ip,
+                            now_ms,
+                            phy,
+                            iface,
+                            sockets,
+                            tcp_handle,
+                            mailbox,
+                        )
+                    } else {
+                        mailbox.with(|m| m.fail("DNS empty result"));
+                        ClientPhase::Idle
+                    }
+                }
+                Err(GetQueryResultError::Pending) => ClientPhase::Resolving {
+                    req,
+                    query,
+                    deadline_ms,
+                },
+                Err(_) => {
+                    mailbox.with(|m| m.fail("DNS failed"));
+                    ClientPhase::Idle
+                }
+            }
+        }
+        ClientPhase::Connecting(mut conn) => {
+            let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
+            match step_plain_tcp(&mut conn, sock, now_ms) {
+                PlainTcpStep::Pending => ClientPhase::Connecting(conn),
+                PlainTcpStep::Done(raw) => {
+                    mailbox.with(|m| m.finish_response(&conn.req, &raw));
+                    ClientPhase::Idle
+                }
+                PlainTcpStep::Err(err) => {
+                    mailbox.with(|m| m.fail(err));
+                    ClientPhase::Idle
+                }
+            }
+        }
+    }
 }
 
 /// Parse a raw HTTP/1.x response, sync the wall-clock RTC from any `Date:` header,
@@ -292,27 +527,90 @@ fn parse_authority_and_path(rest: &str, use_tls: bool) -> Option<RedirectTarget>
     })
 }
 
+fn parse_chunk_line(slice: &[u8]) -> Option<(usize, usize)> {
+    let rel_end = slice.windows(2).position(|w| w == b"\r\n")?;
+    let line = &slice[..rel_end];
+    let size_part = match line.iter().position(|&b| b == b';') {
+        Some(semi) => &line[..semi],
+        None => line,
+    };
+    let size_str = core::str::from_utf8(size_part).ok()?;
+    let chunk_len = usize::from_str_radix(size_str.trim(), 16).ok()?;
+    Some((chunk_len, rel_end + 2))
+}
+
+fn chunked_complete(data: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i < data.len() {
+        let Some((chunk_len, hdr_len)) = parse_chunk_line(&data[i..]) else {
+            return false;
+        };
+        i += hdr_len;
+        if chunk_len == 0 {
+            let tail = &data[i..];
+            return tail.starts_with(b"\r\n") || tail.windows(4).any(|w| w == b"\r\n\r\n");
+        }
+        let Some(next_i) = i.checked_add(chunk_len).and_then(|v| v.checked_add(2)) else {
+            return false;
+        };
+        if next_i > data.len() {
+            return false;
+        }
+        i = next_i;
+    }
+    false
+}
+
+/// Return `true` when headers + complete HTTP message framing (204/304, Content-Length, or chunked EOF) have arrived.
+pub fn response_complete(raw: &[u8]) -> bool {
+    let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let Ok(hdr) = core::str::from_utf8(&raw[..pos]) else {
+        return false;
+    };
+    let body = &raw[pos + 4..];
+    let mut lines = hdr.lines();
+    if let Some(code) = parse_status_code(lines.next().unwrap_or("").trim()) {
+        if matches!(code, 100..=199 | 204 | 304) {
+            return true;
+        }
+    }
+    let mut content_length: Option<usize> = None;
+    let mut is_chunked = false;
+    for line in lines {
+        if let Some((name, val)) = line.split_once(':') {
+            let name = name.trim();
+            let val = val.trim();
+            if name.eq_ignore_ascii_case("transfer-encoding")
+                && contains_ascii_ci(val, "chunked")
+            {
+                is_chunked = true;
+            } else if name.eq_ignore_ascii_case("content-length") {
+                if let Ok(n) = val.parse::<usize>() {
+                    content_length = Some(n);
+                }
+            }
+        }
+    }
+    if is_chunked {
+        chunked_complete(body)
+    } else if let Some(cl) = content_length {
+        body.len() >= cl
+    } else {
+        false
+    }
+}
+
 /// Decode HTTP/1.1 `Transfer-Encoding: chunked` body.
 pub fn decode_chunked(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < data.len() {
-        // Find end of chunk-size line ("\r\n").
-        let Some(rel_end) = data[i..].windows(2).position(|w| w == b"\r\n") else {
+        let Some((chunk_len, hdr_len)) = parse_chunk_line(&data[i..]) else {
             break;
         };
-        let line = &data[i..i + rel_end];
-        let size_part = match line.iter().position(|&b| b == b';') {
-            Some(semi) => &line[..semi],
-            None => line,
-        };
-        let Ok(size_str) = core::str::from_utf8(size_part) else {
-            break;
-        };
-        let Ok(chunk_len) = usize::from_str_radix(size_str.trim(), 16) else {
-            break;
-        };
-        i += rel_end + 2;
+        i += hdr_len;
         if chunk_len == 0 {
             break;
         }
@@ -610,7 +908,10 @@ pub fn step_plain_tcp(conn: &mut PlainTcpConn, sock: &mut tcp::Socket, now_ms: u
         }
     }
     let tx_done = conn.tx_off >= conn.tx_buf.len();
-    if tx_done && !sock.may_recv() && !sock.can_recv() && sock.state() != tcp::State::SynSent {
+    if tx_done
+        && (response_complete(&conn.rx_buf)
+            || (!sock.may_recv() && !sock.can_recv() && sock.state() != tcp::State::SynSent))
+    {
         sock.close();
         return PlainTcpStep::Done(core::mem::take(&mut conn.rx_buf));
     }
@@ -706,7 +1007,7 @@ pub fn run_https_request<'b, D: Device>(
                 let cap = MAX_HTTP_RX.saturating_sub(rx_buf.len());
                 let take = n.min(cap);
                 rx_buf.extend_from_slice(&chunk[..take]);
-                if rx_buf.len() >= MAX_HTTP_RX {
+                if rx_buf.len() >= MAX_HTTP_RX || response_complete(&rx_buf) {
                     break;
                 }
             }

@@ -8,22 +8,15 @@ use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{
-    DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address,
-};
+use smoltcp::wire::{EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address};
 
 use crate::drivers::{c6_link, wifi};
 use crate::kernel::executor;
 use crate::kernel::sync::Mutex;
 use crate::kernel::time;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum HttpStatus {
-    Idle,
-    Busy,
-    Done,
-    Error,
-}
+pub use super::http::HttpStatus;
+use super::http::{ClientPhase, HttpMailbox};
 
 struct C6StaPhy {
     mac: [u8; 6],
@@ -93,15 +86,9 @@ impl Device for C6StaPhy {
     }
 }
 
-use super::http::{HttpRequest, PlainTcpConn, PlainTcpStep};
-
 struct NetState {
     ready: bool,
     ip: Option<[u8; 4]>,
-    pending: Option<HttpRequest>,
-    http_status: HttpStatus,
-    http_body: Vec<u8>,
-    http_err: &'static str,
     tx_pkts: u32,
     rx_pkts: u32,
 }
@@ -109,13 +96,11 @@ struct NetState {
 static NET: Mutex<NetState> = Mutex::new(NetState {
     ready: false,
     ip: None,
-    pending: None,
-    http_status: HttpStatus::Idle,
-    http_body: Vec::new(),
-    http_err: "",
     tx_pkts: 0,
     rx_pkts: 0,
 });
+
+static HTTP: Mutex<HttpMailbox> = Mutex::new(HttpMailbox::new());
 
 /// Start the TCP/IP network task over ESP32-C6 SDIO (`IF_STA`).
 pub fn init() -> Result<(), &'static str> {
@@ -141,15 +126,15 @@ pub fn is_online() -> bool {
 }
 
 pub fn http_status() -> HttpStatus {
-    NET.with(|n| n.http_status)
+    HTTP.with(|h| h.status)
 }
 
 pub fn http_error() -> &'static str {
-    NET.with(|n| n.http_err)
+    HTTP.with(|h| h.err)
 }
 
 pub fn take_http_body() -> Vec<u8> {
-    NET.with(|n| core::mem::take(&mut n.http_body))
+    HTTP.with(|h| core::mem::take(&mut h.body))
 }
 
 pub fn request_http_get(host: &str, port: u16, path: &str) -> bool {
@@ -186,37 +171,11 @@ fn queue_request(
     if !is_online() {
         return false;
     }
-    NET.with(|n| {
-        if n.http_status == HttpStatus::Busy {
-            return false;
-        }
-        n.http_status = HttpStatus::Busy;
-        n.http_body.clear();
-        n.http_err = "";
-        n.pending = Some(HttpRequest {
-            host: String::from(host),
-            port,
-            path: String::from(path),
-            use_tls,
-            post_body,
-            redirects: 0,
-        });
-        true
-    })
+    HTTP.with(|h| h.queue(host, port, path, use_tls, post_body))
 }
 
 pub fn request_time_sync() -> bool {
     request_http_get("clients3.google.com", 80, "/generate_204")
-}
-
-enum ClientPhase {
-    Idle,
-    Resolving {
-        req: HttpRequest,
-        query: dns::QueryHandle,
-        deadline_ms: u64,
-    },
-    Connecting(PlainTcpConn),
 }
 
 async fn net_task(mut phy: C6StaPhy) {
@@ -248,13 +207,8 @@ async fn net_task(mut phy: C6StaPhy) {
 
         let connected = wifi::connect_status() == wifi::ConnectStatus::Connected;
         if !connected && was_connected {
-            NET.with(|n| {
-                n.ip = None;
-                if n.http_status == HttpStatus::Busy {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = "Wi-Fi disconnected";
-                }
-            });
+            NET.with(|n| n.ip = None);
+            HTTP.with(|h| h.on_disconnect());
             iface.update_ip_addrs(|addrs| addrs.clear());
             iface.routes_mut().remove_default_ipv4_route();
             sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).reset();
@@ -310,7 +264,7 @@ async fn net_task(mut phy: C6StaPhy) {
             None => {}
         }
 
-        phase = step_http(
+        phase = super::http::step_client(
             phase,
             now_ms,
             &mut phy,
@@ -318,163 +272,9 @@ async fn net_task(mut phy: C6StaPhy) {
             &mut sockets,
             dns_handle,
             tcp_handle,
+            &HTTP,
         );
 
         time::sleep_ms(10).await;
-    }
-}
-
-fn set_http_error(err: &'static str) {
-    NET.with(|n| {
-        n.http_status = HttpStatus::Error;
-        n.http_err = err;
-    });
-    #[cfg(feature = "has-display")]
-    crate::gui::mark_dirty();
-}
-
-fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
-    match super::http::parse_response(raw, &req.host, req.port, req.use_tls) {
-        super::http::ParsedHttp::Ok(body) => {
-            NET.with(|n| {
-                n.http_body = body;
-                n.http_status = HttpStatus::Done;
-            });
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
-        }
-        super::http::ParsedHttp::Redirect(target) => {
-            if req.redirects >= super::http::MAX_REDIRECTS {
-                set_http_error("Too many redirects");
-            } else {
-                NET.with(|n| {
-                    n.pending = Some(HttpRequest::from((target, req.redirects + 1)));
-                });
-            }
-        }
-        super::http::ParsedHttp::Err(err) => set_http_error(err),
-    }
-}
-
-fn connect_or_tls<'b>(
-    req: HttpRequest,
-    ip: IpAddress,
-    now_ms: u64,
-    phy: &mut C6StaPhy,
-    iface: &mut Interface,
-    sockets: &mut SocketSet<'b>,
-    tcp_handle: SocketHandle,
-) -> ClientPhase {
-    let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-    sock.abort();
-    let local_port = 49152 + ((now_ms & 0x3FFF) as u16);
-    if sock.connect(iface.context(), (ip, req.port), local_port).is_err() {
-        set_http_error("TCP connect failed");
-        return ClientPhase::Idle;
-    }
-    if req.use_tls {
-        let res = super::http::run_https_request(
-            phy,
-            iface,
-            sockets,
-            tcp_handle,
-            &req.host,
-            &req.path,
-            req.post_body.as_ref(),
-        );
-        sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
-        match res {
-            Ok(raw) => handle_parsed_response(&req, &raw),
-            Err(err) => set_http_error(err),
-        }
-        ClientPhase::Idle
-    } else {
-        ClientPhase::Connecting(PlainTcpConn::new(req, now_ms + 8000))
-    }
-}
-
-fn step_http(
-    phase: ClientPhase,
-    now_ms: u64,
-    phy: &mut C6StaPhy,
-    iface: &mut Interface,
-    sockets: &mut SocketSet<'_>,
-    dns_handle: SocketHandle,
-    tcp_handle: SocketHandle,
-) -> ClientPhase {
-    match phase {
-        ClientPhase::Idle => {
-            let pending = NET.with(|n| n.pending.take());
-            let Some(req) = pending else {
-                return ClientPhase::Idle;
-            };
-            if let Ok(ipv4) = req.host.parse::<Ipv4Address>() {
-                return connect_or_tls(
-                    req,
-                    IpAddress::Ipv4(ipv4),
-                    now_ms,
-                    phy,
-                    iface,
-                    sockets,
-                    tcp_handle,
-                );
-            }
-            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
-            match dns_sock.start_query(iface.context(), &req.host, DnsQueryType::A) {
-                Ok(query) => ClientPhase::Resolving {
-                    req,
-                    query,
-                    deadline_ms: now_ms + 5000,
-                },
-                Err(_) => {
-                    set_http_error("DNS query failed");
-                    ClientPhase::Idle
-                }
-            }
-        }
-        ClientPhase::Resolving {
-            req,
-            query,
-            deadline_ms,
-        } => {
-            if now_ms > deadline_ms {
-                set_http_error("DNS timeout");
-                return ClientPhase::Idle;
-            }
-            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
-            match dns_sock.get_query_result(query) {
-                Ok(addrs) => {
-                    if let Some(&ip) = addrs.first() {
-                        connect_or_tls(req, ip, now_ms, phy, iface, sockets, tcp_handle)
-                    } else {
-                        set_http_error("DNS empty result");
-                        ClientPhase::Idle
-                    }
-                }
-                Err(dns::GetQueryResultError::Pending) => ClientPhase::Resolving {
-                    req,
-                    query,
-                    deadline_ms,
-                },
-                Err(_) => {
-                    set_http_error("DNS lookup failed");
-                    ClientPhase::Idle
-                }
-            }
-        }
-        ClientPhase::Connecting(mut conn) => {
-            let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-            match super::http::step_plain_tcp(&mut conn, sock, now_ms) {
-                PlainTcpStep::Pending => ClientPhase::Connecting(conn),
-                PlainTcpStep::Done(raw) => {
-                    handle_parsed_response(&conn.req, &raw);
-                    ClientPhase::Idle
-                }
-                PlainTcpStep::Err(err) => {
-                    set_http_error(err);
-                    ClientPhase::Idle
-                }
-            }
-        }
     }
 }

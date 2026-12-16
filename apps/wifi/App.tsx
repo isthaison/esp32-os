@@ -31,7 +31,7 @@ export default function WifiApp() {
           </TouchableOpacity>
           <List source="wifi_aps" onSelect="ssid" flex={1} />
           <TextInput label="Network SSID" state="ssid" placeholder="Tap a network above or type SSID" />
-          <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" />
+          <TextInput label="Password" state="pass" placeholder="Enter Wi-Fi password" secureTextEntry />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Net.scan()}>
               <Text>Scan</Text>

@@ -2,7 +2,7 @@
 
 use core::fmt::Write;
 
-use super::canvas::{Canvas, FmtBuf, truncate, truncate_px};
+use super::canvas::{Canvas, FmtBuf, tail_px, truncate, truncate_px};
 use super::theme::{self, Color};
 
 /// Normalized UI interaction event delivered to screens and widgets.
@@ -229,10 +229,10 @@ pub fn text_field(
         return;
     }
     let p = theme::current();
-    canvas.round_rect(x, y, w, h, 16, p.surface);
+    canvas.smoked_card(x, y, w, h, 14, p.surface, 255);
     if focused {
-        canvas.round_rect_stroke(x, y, w, h, 16, p.accent);
-        canvas.round_rect_stroke(x + 1, y + 1, w - 2, h - 2, 15, p.accent);
+        canvas.round_rect_stroke(x, y, w, h, 14, p.accent);
+        canvas.round_rect_stroke(x + 1, y + 1, w - 2, h - 2, 13, p.accent);
     }
     let ty = y + (h - 8) / 2;
     let max_px = (w - 28).max(8);
@@ -245,13 +245,17 @@ pub fn text_field(
     } else if masked {
         let dot_w = Canvas::text_width("*", 1).max(4);
         let max_dots = ((max_px / dot_w) as usize).min(48);
-        for _ in 0..value.len().min(max_dots) {
+        for _ in 0..value.chars().count().min(max_dots) {
             let _ = dots.write_char('*');
         }
         shown = dots.as_str();
         canvas.text(x + 14, ty, shown, 1, p.text);
     } else {
-        shown = truncate_px(value, max_px, 1);
+        shown = if focused {
+            tail_px(value, max_px, 1)
+        } else {
+            truncate_px(value, max_px, 1)
+        };
         canvas.text(x + 14, ty, shown, 1, p.text);
     }
     if focused {

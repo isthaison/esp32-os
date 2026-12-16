@@ -1074,6 +1074,25 @@ pub fn truncate_px(text: &str, max_px: i32, scale: i32) -> &str {
     text
 }
 
+/// Keep trailing characters of `text` whose proportional rendered width fits within `max_px` pixels.
+pub fn tail_px(text: &str, max_px: i32, scale: i32) -> &str {
+    if max_px <= 0 {
+        return "";
+    }
+    let s = scale.max(1);
+    let mut w = 0i32;
+    let mut cut = text.len();
+    for (idx, ch) in text.char_indices().rev() {
+        let cw = Canvas::text_width_char(ch, s);
+        if w + cw > max_px {
+            return &text[cut..];
+        }
+        w += cw;
+        cut = idx;
+    }
+    text
+}
+
 fn corner_inset(row: i32, h: i32, r: i32) -> i32 {
     let dy = if row < r {
         r - row

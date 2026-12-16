@@ -110,7 +110,7 @@ ROW|8|0|44|0|10|card|14
 TEXT|Alerts / DND|1|||1
 TEXT|{notif_count} ({notif_unread} new) - DND {dnd_state}|1|muted|right|1
 END
-INP|4-Digit Lock PIN|pin|Default 1234
+INP|4-Digit Lock PIN|pin|Default 1234|1
 ROW|8|0|44
 BTN|Save PIN|power:pin:pin|primary|1
 BTN|Auto-Lock|power:autolock_cycle|secondary|1

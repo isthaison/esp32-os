@@ -122,7 +122,7 @@ export default function SettingsApp() {
             <Text style={styles.title}>Alerts / DND</Text>
             <Text style={styles.valWide}>{notif_count} ({notif_unread} new) - DND {dnd_state}</Text>
           </View>
-          <TextInput label="4-Digit Lock PIN" state="pin" placeholder="Default 1234" />
+          <TextInput label="4-Digit Lock PIN" state="pin" placeholder="Default 1234" secureTextEntry />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Power.setPin("pin")}>
               <Text>Save PIN</Text>

@@ -11,7 +11,7 @@ TEXT|{wifi_ssid} ({wifi})|1|muted|right|2
 END
 L|wifi_aps|ssid|1
 INP|Network SSID|ssid|Tap a network above or type SSID
-INP|Password|pass|Enter Wi-Fi password
+INP|Password|pass|Enter Wi-Fi password|1
 ROW|8|0|44
 BTN|Scan|net:scan|primary|1
 BTN|Connect|net:connect:ssid:pass|primary|1

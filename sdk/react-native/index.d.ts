@@ -344,6 +344,7 @@ export declare function TextInput(props: {
   label: string;
   state: string;
   placeholder?: string;
+  secureTextEntry?: boolean;
 }): any;
 
 export declare function AppGrid(props?: { flex?: number }): any;

@@ -3193,8 +3193,9 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{ovc}"
             )
         elif tag == "TextInput":
+            sec = "|1" if p.get("secureTextEntry") == "true" else ""
             out_lines.append(
-                f"INP|{p.get('label', 'Input')}|{p.get('state', 'text')}|{p.get('placeholder', 'Type here...')}"
+                f"INP|{p.get('label', 'Input')}|{p.get('state', 'text')}|{p.get('placeholder', 'Type here...')}{sec}"
             )
         elif tag == "Spacer":
             out_lines.append(f"SPACER|{p.get('flex', '1')}")
@@ -3278,6 +3279,7 @@ export default function TestApp() {
     <SafeAreaView title="Test" subtitle="Unit" icon="camera">
       <ScrollView style={[styles.col, { gap: 6 }]}>
         <TextInput label="Msg" state="msg" placeholder="Enter" />
+        <TextInput label="Pin" state="msg" placeholder="PIN" secureTextEntry />
         <List source="wifi_aps" onSelect="msg" />
         <List source="tasks" />
         <TouchableOpacity style={styles.cardRow} onPress={() => NativeModules.App.open("wifi")}>
@@ -3336,6 +3338,7 @@ const styles = StyleSheet.create({
         "H|Test|Unit",
         "COL|6|1|0",
         "INP|Msg|msg|Enter",
+        "INP|Pin|msg|PIN|1",
         "L|wifi_aps|msg|1",
         "L|tasks||1",
         "ROW|10|0|44|0|8|card|14|sys:app:wifi",

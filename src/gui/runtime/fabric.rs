@@ -23,11 +23,13 @@ static KB_MODE: AtomicU8 = AtomicU8::new(0);
 struct FocusState {
     key: [u8; app_vm::MAX_KEY_LEN],
     len: usize,
+    masked: bool,
 }
 
 static FOCUS: Mutex<FocusState> = Mutex::new(FocusState {
     key: [0; app_vm::MAX_KEY_LEN],
     len: 0,
+    masked: false,
 });
 
 const MAX_NAV_DEPTH: usize = 6;
@@ -135,12 +137,13 @@ fn is_focused(key: &str) -> bool {
     FOCUS.with(|f| f.len > 0 && core::str::from_utf8(&f.key[..f.len]).unwrap_or("") == key)
 }
 
-fn set_focus(key: &str) {
+fn set_focus(key: &str, masked: bool) {
     let b = key.as_bytes();
     let n = b.len().min(app_vm::MAX_KEY_LEN);
     FOCUS.with(|f| {
         f.key[..n].copy_from_slice(&b[..n]);
         f.len = n;
+        f.masked = masked;
     });
 }
 
@@ -193,7 +196,7 @@ fn kb_bounds(height: i32) -> (i32, i32) {
 }
 
 use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
-use super::super::canvas::{Canvas, FmtBuf, truncate, truncate_px};
+use super::super::canvas::{Canvas, FmtBuf, tail_px, truncate, truncate_px};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
 use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
@@ -218,7 +221,7 @@ enum NodeKind<'a> {
     Toggle { label: &'a str, state_key: &'a str, action: &'a str },
     Progress { label: &'a str, state_key: &'a str, max_val: i32 },
     Slider { label: &'a str, state_key: &'a str, min_val: u32, max_val: u32, on_change: &'a str },
-    TextInput { label: &'a str, state_key: &'a str, placeholder: &'a str },
+    TextInput { label: &'a str, state_key: &'a str, placeholder: &'a str, masked: bool },
     Spacer,
 }
 
@@ -722,16 +725,18 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
                 }
             }
             Some("INP") => {
-                // INP|label|state_key|placeholder
+                // INP|label|state_key|placeholder|[secure]
                 let label = parts.next().unwrap_or("Input");
                 let state_key = state_key_from_token(parts.next().unwrap_or("text"));
                 let placeholder = parts.next().unwrap_or("Type here...");
+                let masked = parts.next().map(|v| v.trim() == "1").unwrap_or(false);
                 let h = if compact { 38 } else { 48 };
                 if let Some(id) = tree.layout.add_node(LayoutNode::leaf(0, h)) {
                     tree.kinds[id] = NodeKind::TextInput {
                         label,
                         state_key,
                         placeholder,
+                        masked,
                     };
                     tree.layout.add_child(parent, id);
                 }
@@ -1237,6 +1242,7 @@ fn draw_script(
                 label,
                 state_key,
                 placeholder,
+                masked,
             } => {
                 draw_template_left(canvas, x, y, w, label, theme::text_dim());
                 let field_rect = (x, y + 12, w, (h - 12).max(24));
@@ -1249,7 +1255,7 @@ fn draw_script(
                     val,
                     placeholder,
                     is_focused(state_key),
-                    false,
+                    masked,
                 );
             }
         }
@@ -1326,17 +1332,29 @@ fn draw_script(
         canvas.liquid_glass(4, panel_top, width - 8, kb_bottom - panel_top + 4, 16, theme::surface(), 255);
 
         let mut kbuf = [0u8; app_vm::MAX_KEY_LEN];
-        let klen = FOCUS.with(|f| {
+        let (klen, masked) = FOCUS.with(|f| {
             kbuf[..f.len].copy_from_slice(&f.key[..f.len]);
-            f.len
+            (f.len, f.masked)
         });
         let key = core::str::from_utf8(&kbuf[..klen]).unwrap_or("");
         let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
         let vlen = app_vm::read_str(key, &mut vbuf).unwrap_or(0);
-        let val = core::str::from_utf8(&vbuf[..vlen]).unwrap_or("");
-        let mut preview = FmtBuf::<96>::new();
-        let _ = write!(preview, "{}: {}_", key, val);
+        let raw_val = core::str::from_utf8(&vbuf[..vlen]).unwrap_or("");
+        let mut dots = FmtBuf::<64>::new();
+        let shown_src = if masked {
+            for _ in 0..raw_val.chars().count().min(64) {
+                let _ = dots.write_char('*');
+            }
+            dots.as_str()
+        } else {
+            raw_val
+        };
+        let mut prefix = FmtBuf::<24>::new();
+        let _ = write!(prefix, "{}: ", key);
         let max_px = (width - 2 * (MARGIN + 4)).max(40);
+        let val_avail = (max_px - Canvas::text_width(prefix.as_str(), 1) - Canvas::text_width("_", 1)).max(16);
+        let mut preview = FmtBuf::<96>::new();
+        let _ = write!(preview, "{}{}_", prefix.as_str(), tail_px(shown_src, val_avail, 1));
         canvas.text(MARGIN + 4, panel_top + 10, truncate_px(preview.as_str(), max_px, 1), 1, theme::text());
 
         components::keyboard(
@@ -1696,8 +1714,8 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
                 apply_slider_change(script, state_key, on_change, val, true);
                 return;
             }
-            NodeKind::TextInput { state_key, .. } => {
-                set_focus(state_key);
+            NodeKind::TextInput { state_key, masked, .. } => {
+                set_focus(state_key, masked);
                 show_toast("Input focused (type via kbd/BLE)");
                 mark_dirty();
                 return;

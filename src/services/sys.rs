@@ -143,7 +143,13 @@ impl OsService for SysService {
                 let mut raw = alloc::string::String::new();
                 dmesg::dump(&mut raw);
                 let b = raw.as_bytes();
-                let tail = &b[b.len().saturating_sub(storage::MAX_FILE_SIZE)..];
+                let mut start = b.len().saturating_sub(storage::MAX_FILE_SIZE);
+                if start > 0 {
+                    if let Some(nl) = b[start..].iter().position(|&c| c == b'\n') {
+                        start += nl + 1;
+                    }
+                }
+                let tail = &b[start..];
                 match storage::write("dmesg.log", tail) {
                     Ok(()) => Some("Saved /home/dmesg.log"),
                     Err(e) => Some(e),

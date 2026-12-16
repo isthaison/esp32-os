@@ -397,6 +397,67 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def validate_index_sync(
+    targets: list[Path],
+    index_path: Path = INDEX_PATH,
+    apps_dir: Path = APPS_DIR,
+) -> list[str]:
+    """Verify apps/index.json has 1:1 parity with app directories and manifests."""
+    errors: list[str] = []
+    if not index_path.is_file():
+        return errors
+    try:
+        idx_data = json.loads(index_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [f"invalid {index_path.name} ({exc})"]
+
+    seen_ids: set[str] = set()
+    by_id: dict[str, dict] = {}
+    for entry in idx_data.get("apps", []):
+        eid = str(entry.get("id", ""))
+        if eid in seen_ids:
+            errors.append(f"{index_path.name} contains duplicate id '{eid}'")
+        else:
+            seen_ids.add(eid)
+            by_id[eid] = entry
+        ep = apps_dir / str(entry.get("entry", ""))
+        if not ep.is_file():
+            errors.append(
+                f"{index_path.name} entry '{eid}' points to missing '{entry.get('entry')}'"
+            )
+
+    dir_map = {d.name: d for d in targets}
+    for missing in sorted(set(dir_map) - set(by_id)):
+        errors.append(f"apps/{missing} is not registered in {index_path.name}")
+    for extra in sorted(set(by_id) - set(dir_map)):
+        errors.append(f"{index_path.name} entry '{extra}' has no matching directory in apps/")
+
+    for eid, entry in sorted(by_id.items()):
+        app_dir = dir_map.get(eid)
+        if not app_dir:
+            continue
+        mpath = app_dir / "manifest.json"
+        if not mpath.is_file():
+            continue
+        try:
+            manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for field in ("title", "version", "author", "category", "color", "description"):
+            if field in manifest and manifest.get(field) != entry.get(field):
+                errors.append(
+                    f"{index_path.name} '{eid}.{field}' out of sync with manifest.json"
+                )
+        m_entry = manifest.get("entry")
+        if m_entry is not None:
+            norm_entry = f"{eid}/{m_entry}" if m_entry == "app.eapp" else m_entry
+            if norm_entry != entry.get("entry"):
+                errors.append(
+                    f"{index_path.name} '{eid}.entry' out of sync with manifest.json"
+                )
+    return errors
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     targets: list[Path] = []
     if args.target == "all":
@@ -417,30 +478,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
             size = (d / "app.eapp").stat().st_size
             print(f"OK:   {d.name} ({size} B)")
 
-    if args.target == "all" and INDEX_PATH.is_file():
-        try:
-            idx_data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-            seen_ids: set[str] = set()
-            idx_ids: set[str] = set()
-            for entry in idx_data.get("apps", []):
-                eid = str(entry.get("id", ""))
-                if eid in seen_ids:
-                    total_errors += 1
-                    print(f"FAIL: apps/index.json contains duplicate id '{eid}'", file=sys.stderr)
-                seen_ids.add(eid)
-                idx_ids.add(eid)
-            dir_ids = {d.name for d in targets}
-            for missing in sorted(dir_ids - idx_ids):
-                total_errors += 1
-                print(f"FAIL: apps/{missing} is not registered in apps/index.json", file=sys.stderr)
-            for entry in idx_data.get("apps", []):
-                ep = APPS_DIR / str(entry.get("entry", ""))
-                if not ep.is_file():
-                    total_errors += 1
-                    print(f"FAIL: apps/index.json entry '{entry.get('id')}' points to missing '{entry.get('entry')}'", file=sys.stderr)
-        except Exception as exc:
+    if args.target == "all":
+        for idx_err in validate_index_sync(targets):
             total_errors += 1
-            print(f"FAIL: invalid apps/index.json ({exc})", file=sys.stderr)
+            print(f"FAIL: {idx_err}", file=sys.stderr)
 
     return 1 if total_errors else 0
 
@@ -4082,6 +4123,23 @@ const styles = StyleSheet.create({
 
         (d / "app.eapp").write_text(compiled_demo, encoding="utf-8")
         dir_val_checks.append(validate_app_dir(d) == [])
+
+        tmp_root = Path(tmpd)
+        idx_file = tmp_root / "index.json"
+        (d / "manifest.json").write_text(
+            '{"id":"demo","title":"Demo","description":"New desc","entry":"demo/app.eapp"}',
+            encoding="utf-8",
+        )
+        idx_file.write_text(
+            '{"apps":[{"id":"demo","title":"Demo","description":"Stale desc","entry":"demo/app.eapp"}]}',
+            encoding="utf-8",
+        )
+        dir_val_checks.append(any("demo.description" in e for e in validate_index_sync([d], idx_file, tmp_root)))
+        idx_file.write_text(
+            '{"apps":[{"id":"demo","title":"Demo","description":"New desc","entry":"demo/app.eapp"}]}',
+            encoding="utf-8",
+        )
+        dir_val_checks.append(validate_index_sync([d], idx_file, tmp_root) == [])
     if not all(dir_val_checks):
         print("DIR VALIDATOR TEST FAILED:", dir_val_checks, file=sys.stderr)
         return 1

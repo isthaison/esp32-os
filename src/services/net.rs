@@ -132,6 +132,21 @@ pub fn poll_fetch() -> bool {
 
 pub struct NetService;
 
+#[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
+fn write_ap_summary<'a>(out: &mut dyn Write, count: usize, mut items: impl Iterator<Item = (&'a str, i8)>) {
+    if count == 0 {
+        let _ = out.write_str("No APs scanned yet — tap Scan APs");
+        return;
+    }
+    let _ = write!(out, "{} APs: ", count);
+    for (i, (ssid, rssi)) in items.by_ref().take(3).enumerate() {
+        if i > 0 {
+            let _ = out.write_str(", ");
+        }
+        let _ = write!(out, "{}({}dBm)", ssid, rssi);
+    }
+}
+
 impl OsService for NetService {
     fn name(&self) -> &'static str {
         "net"
@@ -219,32 +234,12 @@ impl OsService for NetService {
                 #[cfg(feature = "chip-esp32p4")]
                 {
                     let (aps, count) = crate::drivers::wifi::aps();
-                    if count == 0 {
-                        let _ = out.write_str("No APs scanned yet — tap Scan APs");
-                    } else {
-                        let _ = write!(out, "{} APs: ", count);
-                        for (i, ap) in aps[..count.min(3)].iter().enumerate() {
-                            if i > 0 {
-                                let _ = out.write_str(", ");
-                            }
-                            let _ = write!(out, "{}({}dBm)", ap.ssid_str(), ap.rssi);
-                        }
-                    }
+                    write_ap_summary(out, count, aps[..count].iter().map(|ap| (ap.ssid_str(), ap.rssi)));
                 }
                 #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
                 {
                     let (aps, count) = crate::drivers::wifi_s3::aps();
-                    if count == 0 {
-                        let _ = out.write_str("No APs scanned yet — tap Scan APs");
-                    } else {
-                        let _ = write!(out, "{} APs: ", count);
-                        for (i, ap) in aps[..count.min(3)].iter().enumerate() {
-                            if i > 0 {
-                                let _ = out.write_str(", ");
-                            }
-                            let _ = write!(out, "{}({}dBm)", ap.ssid_str(), ap.rssi);
-                        }
-                    }
+                    write_ap_summary(out, count, aps[..count].iter().map(|ap| (ap.ssid_str(), ap.rssi)));
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
                 let _ = out.write_str("No Wi-Fi driver");

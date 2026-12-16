@@ -8,6 +8,29 @@ use super::OsService;
 
 pub struct BleService;
 
+#[cfg(any(feature = "chip-esp32p4", feature = "drv-ble-s3"))]
+fn write_ble_summary<'a>(
+    out: &mut dyn Write,
+    count: usize,
+    mut items: impl Iterator<Item = (Option<&'a str>, [u8; 6], i8)>,
+) {
+    if count == 0 {
+        let _ = out.write_str("No BLE devices - tap Scan BLE");
+        return;
+    }
+    let _ = write!(out, "{} found: ", count);
+    for (i, (name, addr, rssi)) in items.by_ref().take(3).enumerate() {
+        if i > 0 {
+            let _ = out.write_str(", ");
+        }
+        if let Some(n) = name.filter(|s| !s.is_empty()) {
+            let _ = write!(out, "{}({}dBm)", n, rssi);
+        } else {
+            let _ = write!(out, "{:02X}:{:02X}({}dBm)", addr[4], addr[5], rssi);
+        }
+    }
+}
+
 fn write_mac(out: &mut dyn Write, addr: &[u8; 6]) {
     let _ = write!(
         out,
@@ -125,53 +148,23 @@ impl OsService for BleService {
                 #[cfg(feature = "chip-esp32p4")]
                 {
                     let (devs, count) = crate::drivers::ble::devices();
-                    if count == 0 {
-                        let _ = out.write_str("No BLE devices - tap Scan BLE");
-                    } else {
-                        let _ = write!(out, "{} found: ", count);
-                        for (i, d) in devs[..count.min(3)].iter().enumerate() {
-                            if i > 0 {
-                                let _ = out.write_str(", ");
-                            }
+                    write_ble_summary(
+                        out,
+                        count,
+                        devs[..count].iter().map(|d| {
                             let nlen = (d.name_len as usize).min(d.name.len());
-                            let name = core::str::from_utf8(&d.name[..nlen])
-                                .ok()
-                                .filter(|s| !s.is_empty());
-                            if let Some(n) = name {
-                                let _ = write!(out, "{}({}dBm)", n, d.rssi);
-                            } else {
-                                let _ = write!(
-                                    out,
-                                    "{:02X}:{:02X}({}dBm)",
-                                    d.addr[4], d.addr[5], d.rssi
-                                );
-                            }
-                        }
-                    }
+                            (core::str::from_utf8(&d.name[..nlen]).ok(), d.addr, d.rssi)
+                        }),
+                    );
                 }
                 #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
                 {
                     let (devs, count) = crate::drivers::ble_s3::devices();
-                    if count == 0 {
-                        let _ = out.write_str("No BLE devices - tap Scan BLE");
-                    } else {
-                        let _ = write!(out, "{} found: ", count);
-                        for (i, d) in devs[..count.min(3)].iter().enumerate() {
-                            if i > 0 {
-                                let _ = out.write_str(", ");
-                            }
-                            let name = d.name_str();
-                            if !name.is_empty() {
-                                let _ = write!(out, "{}({}dBm)", name, d.rssi);
-                            } else {
-                                let _ = write!(
-                                    out,
-                                    "{:02X}:{:02X}({}dBm)",
-                                    d.addr[4], d.addr[5], d.rssi
-                                );
-                            }
-                        }
-                    }
+                    write_ble_summary(
+                        out,
+                        count,
+                        devs[..count].iter().map(|d| (Some(d.name_str()), d.addr, d.rssi)),
+                    );
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
                 let _ = out.write_str("No BLE driver");

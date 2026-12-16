@@ -183,7 +183,7 @@ def run_board_suite(
         )
     )
 
-    # 5. I2C0 scan & GPIO expansion pins
+    # 5. I2C0 scan, live register read & GPIO expansion pins
     _cmd(mcp, port, "svc call i2c scan", wait_ms=1200)
     i2c_out = _cmd(mcp, port, "svc get i2c_summary", wait_ms=700)
     m_i2c = re.search(r"(\d+)\s+devs", i2c_out)
@@ -195,6 +195,18 @@ def run_board_suite(
             i2c_out.splitlines()[1].strip() if len(i2c_out.splitlines()) > 1 else i2c_out.strip(),
         )
     )
+
+    # Live I2C register probe (P4: ES8311 chip ID 0xFD == 0x83; S3: GT911 0x5D reg 0x00)
+    if is_p4:
+        _cmd(mcp, port, "svc call i2c read:0x18:0xFD", wait_ms=700)
+        i2c_last = _cmd(mcp, port, "svc get i2c_last", wait_ms=600)
+        reg_ok = "0x18[0xFD] = 0x83" in i2c_last
+    else:
+        _cmd(mcp, port, "svc call i2c read:0x5D:0x00", wait_ms=700)
+        i2c_last = _cmd(mcp, port, "svc get i2c_last", wait_ms=600)
+        reg_ok = "0x5D[0x00] = 0x" in i2c_last
+    reg_line = i2c_last.splitlines()[1].strip() if len(i2c_last.splitlines()) > 1 else i2c_last.strip()
+    results.append(CheckResult("i2c_reg_probe", reg_ok, reg_line))
 
     gpio_out = _cmd(mcp, port, "svc get gpio_summary", wait_ms=700)
     m_gpio = re.search(r"(\d+)\s+pins", gpio_out)
@@ -227,7 +239,40 @@ def run_board_suite(
         )
     )
 
-    # 7. Board-specific radio / SD check
+    # 7. OS Notification Center round-trip (push -> inspect -> mark_read -> clear)
+    _cmd(mcp, port, "svc call notify push:SelfTest:BoardOK", wait_ms=700)
+    n_latest = _cmd(mcp, port, "svc get notif_latest", wait_ms=600)
+    pushed_ok = "SelfTest" in n_latest
+    _cmd(mcp, port, "svc call notify mark_read", wait_ms=600)
+    _cmd(mcp, port, "svc call notify clear", wait_ms=600)
+    n_cnt = _cmd(mcp, port, "svc get notif_count", wait_ms=600)
+    cleared_ok = re.search(r"notif_count\s*=\s*0\b", n_cnt) is not None
+    results.append(
+        CheckResult(
+            "notify_roundtrip",
+            pushed_ok and cleared_ok,
+            f"push={pushed_ok} clear={cleared_ok}",
+        )
+    )
+
+    # 8. Display, Locale, Power & System service variables
+    svc_vars = ["theme", "brightness", "lang", "tz", "clock", "battery", "ram_free", "dmesg_used"]
+    if is_p4:
+        svc_vars.append("volume")
+    bad_vars: list[str] = []
+    for var in svc_vars:
+        v_out = _cmd(mcp, port, f"svc get {var}", wait_ms=500)
+        if f"{var} =" not in v_out or "unknown" in v_out.lower():
+            bad_vars.append(var)
+    results.append(
+        CheckResult(
+            "os_service_vars",
+            len(bad_vars) == 0,
+            f"{len(svc_vars)}/{len(svc_vars)} vars resolved" if not bad_vars else f"failed: {', '.join(bad_vars)}",
+        )
+    )
+
+    # 9. Board-specific radio / SD check
     if is_p4:
         wifi_out = _cmd(mcp, port, "wifi status", wait_ms=900)
         c6_ok = "ready=true" in wifi_out
@@ -239,10 +284,19 @@ def run_board_suite(
         sd_line = sd_out.splitlines()[1].strip() if len(sd_out.splitlines()) > 1 else sd_out.strip()
         results.append(CheckResult("sd_storage_probe", "ext_storage =" in sd_out, sd_line))
 
-    # 8. Closed-loop UI navigation (`settings` -> `store` -> `home`)
+    # 10. Multi-app navigation & stability sweep
+    sweep_apps = [
+        ("settings", "settings"),
+        ("store", "store"),
+        ("files", "files"),
+        ("wifi", "wifi"),
+        ("bluetooth", "bluetooth"),
+        ("switcher", "switcher"),
+        ("home", "launcher"),
+    ]
     nav_ok = True
     nav_steps: list[str] = []
-    for target, expected_app in [("settings", "settings"), ("store", "store"), ("home", "launcher")]:
+    for target, expected_app in sweep_apps:
         nav_raw = extract_text(mcp.call("ui_interact", {"port": port, "action": "screen", "screen": target}))
         nav_j = _parse_json_line(nav_raw)
         got_app = nav_j.get("app") if nav_j else None
@@ -250,9 +304,38 @@ def run_board_suite(
         nav_ok = nav_ok and ok_step
         nav_steps.append(f"{target}->{got_app}")
         time.sleep(0.15)
-    results.append(CheckResult("ui_navigation", nav_ok, ", ".join(nav_steps)))
+    post_st = _parse_json_line(extract_text(mcp.call("device_state", {"port": port}))) or {}
+    post_heap = int(post_st.get("heap_pct", 100))
+    post_draw = int(post_st.get("draw_ms", 999))
+    sweep_ok = nav_ok and post_heap < 85 and post_draw < 80
+    results.append(
+        CheckResult(
+            "multi_app_sweep",
+            sweep_ok,
+            f"{len(sweep_apps)} apps OK (heap={post_heap}% draw={post_draw}ms)",
+        )
+    )
 
-    # 9. Live framebuffer capture & non-blank visual sanity check
+    # 11. Closed-loop touch injection: open Settings -> tap '< Home' pill -> verify back at launcher
+    mcp.call("ui_interact", {"port": port, "action": "screen", "screen": "settings"})
+    time.sleep(0.45)
+    tap_raw = extract_text(mcp.call("ui_interact", {"port": port, "action": "tap", "x": 52, "y": 62}))
+    time.sleep(0.35)
+    after_tap = _parse_json_line(extract_text(mcp.call("device_state", {"port": port}))) or {}
+    tap_j = _parse_json_line(tap_raw) or {}
+    touch_loop_ok = bool(tap_j.get("ok")) and after_tap.get("app") == "launcher"
+    results.append(
+        CheckResult(
+            "touch_inject_loop",
+            touch_loop_ok,
+            f"tap(52,62) -> app={after_tap.get('app')} acted={tap_j.get('acted')}",
+        )
+    )
+    if after_tap.get("app") != "launcher":
+        mcp.call("ui_interact", {"port": port, "action": "screen", "screen": "home"})
+        time.sleep(0.2)
+
+    # 12. Live framebuffer capture & non-blank visual sanity check
     save_path = str(save_dir / f"{role_hint.lower()}-home.png") if save_dir else None
     cap_args: dict = {"port": port}
     if save_path:

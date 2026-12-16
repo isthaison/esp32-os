@@ -547,11 +547,30 @@ pub fn touch_debug() -> (bool, bool, u32, u32, Option<(u16, u16)>) {
     })
 }
 
+/// Convert logical screen coordinates `(x, y)` into raw touch-panel coordinates
+/// expected by `GestureTracker::update` (accounts for P4-Function-EV 180° touch mirroring).
+fn logical_to_raw_touch(x: u16, y: u16, w: usize, h: usize) -> (u16, u16) {
+    let cx = x.min(w.saturating_sub(1) as u16);
+    let cy = y.min(h.saturating_sub(1) as u16);
+    #[cfg(feature = "board-p4-function-ev")]
+    {
+        (
+            w.saturating_sub(1).saturating_sub(cx as usize) as u16,
+            h.saturating_sub(1).saturating_sub(cy as usize) as u16,
+        )
+    }
+    #[cfg(not(feature = "board-p4-function-ev"))]
+    {
+        (cx, cy)
+    }
+}
+
 /// Inject a simulated tap through the real `GestureTracker` pipeline (for automated self-tests).
 pub fn inject_tap(x: u16, y: u16) -> bool {
     let (w, h) = STATE.with(|s| (s.width, s.height));
+    let raw = logical_to_raw_touch(x, y, w, h);
     let mut g = GestureTracker::new();
-    let _ = g.update(Some((x, y)), w, h);
+    let _ = g.update(Some(raw), w, h);
     let mut acted = g.update(None, w, h);
     acted |= g.update(None, w, h);
     if acted {
@@ -634,9 +653,9 @@ pub fn inject_swipe(x0: u16, y0: u16, x1: u16, y1: u16) -> bool {
     let mut g = GestureTracker::new();
     let mx = ((x0 as u32 + x1 as u32) / 2) as u16;
     let my = ((y0 as u32 + y1 as u32) / 2) as u16;
-    let mut acted = g.update(Some((x0, y0)), w, h);
-    acted |= g.update(Some((mx, my)), w, h);
-    acted |= g.update(Some((x1, y1)), w, h);
+    let mut acted = g.update(Some(logical_to_raw_touch(x0, y0, w, h)), w, h);
+    acted |= g.update(Some(logical_to_raw_touch(mx, my, w, h)), w, h);
+    acted |= g.update(Some(logical_to_raw_touch(x1, y1, w, h)), w, h);
     acted |= g.update(None, w, h);
     acted |= g.update(None, w, h);
     if acted {

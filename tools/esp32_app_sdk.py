@@ -116,6 +116,11 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
         if op not in VALID_OPCODES:
             errors.append(f"{app_name}:app.eapp:{lineno}: unknown opcode '{op}'")
             continue
+        if op in {"TEXT", "BTN", "H", "BAR", "SLD", "ON", "TIMER", "EFFECT", "IF", "MEMO"}:
+            if "===" in line or "!==" in line:
+                errors.append(
+                    f"{app_name}:app.eapp:{lineno}: uncompiled JS strict equality ('===' / '!==') in '{op}'"
+                )
         if op == "SCR":
             if in_screen:
                 errors.append(f"{app_name}:app.eapp:{lineno}: nested SCR without ENDSCR")
@@ -3965,7 +3970,75 @@ export default function FlowPipeApp() {
         print("Output:\n" + audio_voice_out, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected)
+    # 12. Guarded useInterval string inequality, conditional Text flex, and validator JS-leak checks
+    guard_tsx = """
+import { useState, useInterval, SafeAreaView, View, Text, StyleSheet, NativeModules } from "@esp32-os/react-native";
+export default function GuardApp() {
+  const [pin, setPin] = useState("Tap a pin");
+  const [mode, setMode] = useState(0);
+  useInterval(() => {
+    if (mode === 1 && pin !== "Tap a pin") {
+      NativeModules.Gpio.readAnalog("pin");
+    }
+  }, 1000);
+  return (
+    <SafeAreaView title="Guard" icon="tasks">
+      <View style={styles.row}>
+        <Text style={styles.lbl}>{pin}</Text>
+        {mode === 0 && <Text style={styles.val}>Paused</Text>}
+        {mode === 1 && <Text style={styles.val}>{pin === "Tap a pin" ? "Pick Pin" : "ADC 1Hz"}</Text>}
+      </View>
+    </SafeAreaView>
+  );
+}
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", height: 44, padding: 10, gap: 8, backgroundColor: "card", borderRadius: 14 },
+  lbl: { flex: 2, color: "accent" },
+  val: { flex: 1, color: "muted", textAlign: "right" },
+});
+"""
+    guard_out = compile_tsx_to_eapp(guard_tsx)
+    guard_expected = [
+        'TEXT|{pin}|1|accent||2',
+        'IF|mode==0',
+        'TEXT|Paused|1|muted|right|1',
+        'IF|mode==1',
+        "TEXT|{pin=='Tap a pin'?Pick Pin:ADC 1Hz}|1|muted|right|1",
+        'TIMER|1000|if mode==1&&pin!="Tap a pin" then gpio:adc:pin',
+    ]
+    gfailed = [s for s in guard_expected if s not in guard_out]
+    if gfailed:
+        print("GUARD TEST FAILED. Missing:", gfailed, file=sys.stderr)
+        print("Output:\n" + guard_out, file=sys.stderr)
+        return 1
+
+    extra_val_checks = [
+        ("guard_valid", guard_out, True),
+        ("leak_strict_eq", "TEXT|{a===1?x:y}|1|text", False),
+        ("leak_strict_neq", "TIMER|1000|if a!==0 then set a=0", False),
+    ]
+    for name, src, should_pass in extra_val_checks:
+        errs = validate_eapp_text(name, src)
+        if should_pass and errs:
+            print(f"VALIDATOR TEST FAILED ({name}): unexpected errors {errs}", file=sys.stderr)
+            return 1
+        if not should_pass and not errs:
+            print(f"VALIDATOR TEST FAILED ({name}): expected error but passed", file=sys.stderr)
+            return 1
+
+    # 13. Board self-test helper unit checks
+    import board_selftest
+
+    bst_checks = [
+        board_selftest._parse_json_line('noise\n{"ok":true,"board":"P4"}\n') == {"ok": True, "board": "P4"},
+        board_selftest._parse_json_line("no json here") is None,
+        not board_selftest._check_png_non_blank(b"not-a-png")[0],
+    ]
+    if not all(bst_checks):
+        print("BOARD SELFTEST HELPER TEST FAILED:", bst_checks, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

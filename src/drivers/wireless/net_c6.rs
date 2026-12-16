@@ -3,7 +3,6 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::fmt::Write;
 
 use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
@@ -227,7 +226,7 @@ enum ClientPhase {
     Connecting {
         req: HttpRequest,
         ip: IpAddress,
-        sent: bool,
+        tx_off: usize,
         rx_buf: Vec<u8>,
         deadline_ms: u64,
     },
@@ -338,6 +337,15 @@ async fn net_task(mut phy: C6StaPhy) {
     }
 }
 
+fn set_http_error(err: &'static str) {
+    NET.with(|n| {
+        n.http_status = HttpStatus::Error;
+        n.http_err = err;
+    });
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
 fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
     match super::http::parse_response(raw, &req.host, req.port, req.use_tls) {
         super::http::ParsedHttp::Ok(body) => {
@@ -350,12 +358,7 @@ fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
         }
         super::http::ParsedHttp::Redirect(target) => {
             if req.redirects >= super::http::MAX_REDIRECTS {
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = "Too many redirects";
-                });
-                #[cfg(feature = "has-display")]
-                crate::gui::mark_dirty();
+                set_http_error("Too many redirects");
             } else {
                 NET.with(|n| {
                     n.pending = Some(HttpRequest {
@@ -369,14 +372,7 @@ fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
                 });
             }
         }
-        super::http::ParsedHttp::Err(err) => {
-            NET.with(|n| {
-                n.http_status = HttpStatus::Error;
-                n.http_err = err;
-            });
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
-        }
+        super::http::ParsedHttp::Err(err) => set_http_error(err),
     }
 }
 
@@ -393,10 +389,7 @@ fn connect_or_tls<'b>(
     sock.abort();
     let local_port = 49152 + ((now_ms & 0x3FFF) as u16);
     if sock.connect(iface.context(), (ip, req.port), local_port).is_err() {
-        NET.with(|n| {
-            n.http_status = HttpStatus::Error;
-            n.http_err = "TCP connect failed";
-        });
+        set_http_error("TCP connect failed");
         return ClientPhase::Idle;
     }
     if req.use_tls {
@@ -412,21 +405,14 @@ fn connect_or_tls<'b>(
         sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
         match res {
             Ok(raw) => handle_parsed_response(&req, &raw),
-            Err(err) => {
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = err;
-                });
-                #[cfg(feature = "has-display")]
-                crate::gui::mark_dirty();
-            }
+            Err(err) => set_http_error(err),
         }
         ClientPhase::Idle
     } else {
         ClientPhase::Connecting {
             req,
             ip,
-            sent: false,
+            tx_off: 0,
             rx_buf: Vec::new(),
             deadline_ms: now_ms + 8000,
         }
@@ -467,10 +453,7 @@ fn step_http(
                     deadline_ms: now_ms + 5000,
                 },
                 Err(_) => {
-                    NET.with(|n| {
-                        n.http_status = HttpStatus::Error;
-                        n.http_err = "DNS query failed";
-                    });
+                    set_http_error("DNS query failed");
                     ClientPhase::Idle
                 }
             }
@@ -481,10 +464,7 @@ fn step_http(
             deadline_ms,
         } => {
             if now_ms > deadline_ms {
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = "DNS timeout";
-                });
+                set_http_error("DNS timeout");
                 return ClientPhase::Idle;
             }
             let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
@@ -493,10 +473,7 @@ fn step_http(
                     if let Some(&ip) = addrs.first() {
                         connect_or_tls(req, ip, now_ms, phy, iface, sockets, tcp_handle)
                     } else {
-                        NET.with(|n| {
-                            n.http_status = HttpStatus::Error;
-                            n.http_err = "DNS empty result";
-                        });
+                        set_http_error("DNS empty result");
                         ClientPhase::Idle
                     }
                 }
@@ -506,10 +483,7 @@ fn step_http(
                     deadline_ms,
                 },
                 Err(_) => {
-                    NET.with(|n| {
-                        n.http_status = HttpStatus::Error;
-                        n.http_err = "DNS lookup failed";
-                    });
+                    set_http_error("DNS lookup failed");
                     ClientPhase::Idle
                 }
             }
@@ -517,28 +491,25 @@ fn step_http(
         ClientPhase::Connecting {
             req,
             ip,
-            mut sent,
+            mut tx_off,
             mut rx_buf,
             deadline_ms,
         } => {
             let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
             if now_ms > deadline_ms {
                 sock.abort();
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = "HTTP timeout";
-                });
+                set_http_error("HTTP timeout");
                 return ClientPhase::Idle;
             }
-            if !sent && sock.can_send() {
-                let mut hdr = String::new();
-                let _ = write!(
-                    hdr,
-                    "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                    req.path, req.host
-                );
-                if sock.send_slice(hdr.as_bytes()).is_ok() {
-                    sent = true;
+            if tx_off != usize::MAX && sock.can_send() {
+                let wire = super::http::build_plain_request(&req.host, &req.path, req.post_body.as_ref());
+                if tx_off >= wire.len() {
+                    tx_off = usize::MAX;
+                } else if let Ok(n) = sock.send_slice(&wire[tx_off..]) {
+                    tx_off += n;
+                    if tx_off >= wire.len() {
+                        tx_off = usize::MAX;
+                    }
                 }
             }
             while sock.can_recv() {
@@ -553,7 +524,11 @@ fn step_http(
                     _ => break,
                 }
             }
-            if sent && !sock.may_recv() && sock.state() != tcp::State::SynSent {
+            if tx_off == usize::MAX
+                && !sock.may_recv()
+                && !sock.can_recv()
+                && sock.state() != tcp::State::SynSent
+            {
                 sock.close();
                 handle_parsed_response(&req, &rx_buf);
                 return ClientPhase::Idle;
@@ -561,7 +536,7 @@ fn step_http(
             ClientPhase::Connecting {
                 req,
                 ip,
-                sent,
+                tx_off,
                 rx_buf,
                 deadline_ms,
             }

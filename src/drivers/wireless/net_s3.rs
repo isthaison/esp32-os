@@ -3,7 +3,6 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::fmt::Write;
 
 use esp_radio::wifi::{Interface as WifiInterface, WifiRxToken, WifiTxToken};
 use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
@@ -211,7 +210,7 @@ enum ClientPhase {
     Connecting {
         req: HttpRequest,
         ip: IpAddress,
-        sent: bool,
+        tx_off: usize,
         rx_buf: Vec<u8>,
         deadline_ms: u64,
     },
@@ -331,10 +330,7 @@ async fn net_task(mut phy: WifiPhy) {
                                 deadline_ms: time::millis() + 6000,
                             },
                             Err(_) => {
-                                NET.with(|n| {
-                                    n.http_status = HttpStatus::Error;
-                                    n.http_err = "DNS query failed";
-                                });
+                                set_http_error("DNS query failed");
                                 ClientPhase::Idle
                             }
                         }
@@ -354,19 +350,13 @@ async fn net_task(mut phy: WifiPhy) {
                         if let Some(&ip) = addrs.first() {
                             connect_or_tls(req, ip, &mut phy, &mut iface, &mut sockets, tcp_handle)
                         } else {
-                            NET.with(|n| {
-                                n.http_status = HttpStatus::Error;
-                                n.http_err = "DNS empty result";
-                            });
+                            set_http_error("DNS empty result");
                             ClientPhase::Idle
                         }
                     }
                     Err(dns::GetQueryResultError::Pending) => {
                         if time::millis() > deadline_ms {
-                            NET.with(|n| {
-                                n.http_status = HttpStatus::Error;
-                                n.http_err = "DNS timeout";
-                            });
+                            set_http_error("DNS timeout");
                             ClientPhase::Idle
                         } else {
                             ClientPhase::Resolving {
@@ -377,10 +367,7 @@ async fn net_task(mut phy: WifiPhy) {
                         }
                     }
                     Err(_) => {
-                        NET.with(|n| {
-                            n.http_status = HttpStatus::Error;
-                            n.http_err = "DNS failed";
-                        });
+                        set_http_error("DNS failed");
                         ClientPhase::Idle
                     }
                 }
@@ -388,20 +375,24 @@ async fn net_task(mut phy: WifiPhy) {
             ClientPhase::Connecting {
                 req,
                 ip,
-                mut sent,
+                mut tx_off,
                 mut rx_buf,
                 deadline_ms,
             } => {
                 let tcp_sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-                if !sent && tcp_sock.may_send() {
-                    let mut hdr = String::new();
-                    let _ = write!(
-                        hdr,
-                        "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                        req.path, req.host
+                if tx_off != usize::MAX && tcp_sock.may_send() {
+                    let wire = super::http::build_plain_request(
+                        &req.host,
+                        &req.path,
+                        req.post_body.as_ref(),
                     );
-                    if tcp_sock.send_slice(hdr.as_bytes()).is_ok() {
-                        sent = true;
+                    if tx_off >= wire.len() {
+                        tx_off = usize::MAX;
+                    } else if let Ok(n) = tcp_sock.send_slice(&wire[tx_off..]) {
+                        tx_off += n;
+                        if tx_off >= wire.len() {
+                            tx_off = usize::MAX;
+                        }
                     }
                 }
 
@@ -414,26 +405,21 @@ async fn net_task(mut phy: WifiPhy) {
                     });
                 }
 
-                let finished = sent && !tcp_sock.may_recv() && !tcp_sock.can_recv();
+                let finished = tx_off == usize::MAX && !tcp_sock.may_recv() && !tcp_sock.can_recv();
                 if finished || (!rx_buf.is_empty() && !tcp_sock.is_active()) {
                     tcp_sock.close();
                     handle_parsed_response(&req, &rx_buf);
                     ClientPhase::Idle
                 } else if time::millis() > deadline_ms {
                     tcp_sock.abort();
-                    NET.with(|n| {
-                        n.http_status = HttpStatus::Error;
-                        n.http_err = "HTTP timeout";
-                    });
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
+                    set_http_error("HTTP timeout");
                     ClientPhase::Idle
                 } else {
                     let _ = ip;
                     ClientPhase::Connecting {
                         req,
                         ip,
-                        sent,
+                        tx_off,
                         rx_buf,
                         deadline_ms,
                     }
@@ -443,6 +429,15 @@ async fn net_task(mut phy: WifiPhy) {
 
         time::sleep_ms(10).await;
     }
+}
+
+fn set_http_error(err: &'static str) {
+    NET.with(|n| {
+        n.http_status = HttpStatus::Error;
+        n.http_err = err;
+    });
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
 }
 
 fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
@@ -457,12 +452,7 @@ fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
         }
         super::http::ParsedHttp::Redirect(target) => {
             if req.redirects >= super::http::MAX_REDIRECTS {
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = "Too many redirects";
-                });
-                #[cfg(feature = "has-display")]
-                crate::gui::mark_dirty();
+                set_http_error("Too many redirects");
             } else {
                 NET.with(|n| {
                     n.pending = Some(HttpRequest {
@@ -476,14 +466,7 @@ fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
                 });
             }
         }
-        super::http::ParsedHttp::Err(err) => {
-            NET.with(|n| {
-                n.http_status = HttpStatus::Error;
-                n.http_err = err;
-            });
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
-        }
+        super::http::ParsedHttp::Err(err) => set_http_error(err),
     }
 }
 
@@ -502,10 +485,7 @@ fn connect_or_tls<'b>(
         .connect(iface.context(), (ip, req.port), local_port)
         .is_err()
     {
-        NET.with(|n| {
-            n.http_status = HttpStatus::Error;
-            n.http_err = "TCP connect failed";
-        });
+        set_http_error("TCP connect failed");
         return ClientPhase::Idle;
     }
     if req.use_tls {
@@ -521,21 +501,14 @@ fn connect_or_tls<'b>(
         sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
         match res {
             Ok(raw) => handle_parsed_response(&req, &raw),
-            Err(err) => {
-                NET.with(|n| {
-                    n.http_status = HttpStatus::Error;
-                    n.http_err = err;
-                });
-                #[cfg(feature = "has-display")]
-                crate::gui::mark_dirty();
-            }
+            Err(err) => set_http_error(err),
         }
         ClientPhase::Idle
     } else {
         ClientPhase::Connecting {
             req,
             ip,
-            sent: false,
+            tx_off: 0,
             rx_buf: Vec::new(),
             deadline_ms: time::millis() + 8000,
         }

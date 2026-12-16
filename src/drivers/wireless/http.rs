@@ -444,6 +444,45 @@ impl<'a, 'b, D: Device> IoWrite for SmoltcpTlsStream<'a, 'b, D> {
     }
 }
 
+/// Format an HTTP/1.0 GET or POST request header block (`Connection: close`).
+pub fn format_request_head(
+    host: &str,
+    path: &str,
+    post_body: Option<&(String, Vec<u8>)>,
+) -> String {
+    let mut hdr = String::new();
+    if let Some((ct, body)) = post_body {
+        let _ = write!(
+            hdr,
+            "POST {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            path,
+            host,
+            ct,
+            body.len()
+        );
+    } else {
+        let _ = write!(
+            hdr,
+            "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+            path, host
+        );
+    }
+    hdr
+}
+
+/// Build complete wire bytes (headers + optional POST body) for plain TCP HTTP requests.
+pub fn build_plain_request(
+    host: &str,
+    path: &str,
+    post_body: Option<&(String, Vec<u8>)>,
+) -> Vec<u8> {
+    let mut wire = format_request_head(host, path, post_body).into_bytes();
+    if let Some((_, body)) = post_body {
+        wire.extend_from_slice(body);
+    }
+    wire
+}
+
 /// Perform a blocking HTTPS (TLS 1.3) GET or POST request over an already-initiated
 /// `smoltcp` TCP socket and return the raw HTTP response bytes (headers + body).
 pub fn run_https_request<'b, D: Device>(
@@ -497,25 +536,12 @@ pub fn run_https_request<'b, D: Device>(
     ))
     .map_err(|_| "TLS handshake failed")?;
 
-    let mut hdr = String::new();
-    if let Some((ct, body)) = post_body {
-        let _ = write!(
-            hdr,
-            "POST {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            path,
-            host,
-            ct,
-            body.len()
-        );
+    let hdr = format_request_head(host, path, post_body);
+    if let Some((_, body)) = post_body {
         tls.write_all(hdr.as_bytes())
             .map_err(|_| "TLS write hdr failed")?;
         tls.write_all(body).map_err(|_| "TLS write body failed")?;
     } else {
-        let _ = write!(
-            hdr,
-            "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-            path, host
-        );
         tls.write_all(hdr.as_bytes())
             .map_err(|_| "TLS write failed")?;
     }

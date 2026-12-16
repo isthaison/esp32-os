@@ -76,6 +76,17 @@ impl OsService for PkgService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
+        fn with_app_id(
+            arg: &str,
+            f: impl FnOnce(&str) -> Option<&'static str>,
+        ) -> Option<&'static str> {
+            let mut buf = [0u8; app_vm::MAX_STR_LEN];
+            let id = super::resolve_arg(arg, &mut buf);
+            if id.is_empty() {
+                return Some("Enter app ID first");
+            }
+            f(id)
+        }
         if cmd == "sync" {
             return match pkg::spawn_update() {
                 Ok(()) => Some("Syncing remote repo..."),
@@ -83,7 +94,7 @@ impl OsService for PkgService {
             };
         }
         if let Some(rest) = cmd.strip_prefix("repo:") {
-            let (host_arg, port_arg) = rest.split_once(':').unwrap_or((rest, "8088"));
+            let (host_arg, port_arg) = rest.split_once(':').unwrap_or((rest, ""));
             let mut hbuf = [0u8; app_vm::MAX_STR_LEN];
             let mut pbuf = [0u8; app_vm::MAX_STR_LEN];
             let host = super::resolve_arg(host_arg, &mut hbuf);
@@ -109,34 +120,19 @@ impl OsService for PkgService {
             return Some("Repo server saved");
         }
         if let Some(arg) = cmd.strip_prefix("install:") {
-            let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = super::resolve_arg(arg, &mut buf);
-            if id.is_empty() {
-                return Some("Enter app ID first");
-            }
-            return match pkg::spawn_install_remote(id) {
+            return with_app_id(arg, |id| match pkg::spawn_install_remote(id) {
                 Ok(()) => Some("Downloading app..."),
                 Err(e) => Some(e),
-            };
+            });
         }
         if let Some(arg) = cmd.strip_prefix("remove:") {
-            let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = super::resolve_arg(arg, &mut buf);
-            if id.is_empty() {
-                return Some("Enter app ID first");
-            }
-            return match pkg::remove(id) {
+            return with_app_id(arg, |id| match pkg::remove(id) {
                 Ok(()) => Some("App removed"),
                 Err(e) => Some(e),
-            };
+            });
         }
         if let Some(arg) = cmd.strip_prefix("open:") {
-            let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let id = super::resolve_arg(arg, &mut buf);
-            if id.is_empty() {
-                return Some("Enter app ID first");
-            }
-            return super::sys::open_rn_app(id);
+            return with_app_id(arg, super::sys::open_rn_app);
         }
         None
     }

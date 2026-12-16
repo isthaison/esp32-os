@@ -586,7 +586,7 @@ pub fn read_code(id: &str, buf: &mut [u8]) -> Result<(PkgEntry, usize), &'static
                 }
                 let addr = base_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
                 let words = (len + 3) / 4;
-                let mut aligned = [0u32; MAX_CODE_SIZE / 4];
+                let mut aligned = vec![0u32; words.max(1)];
                 let aligned_bytes = unsafe {
                     core::slice::from_raw_parts_mut(aligned.as_mut_ptr() as *mut u8, words.max(1) * 4)
                 };
@@ -941,6 +941,52 @@ fn poll_net_http() -> NetHttpPoll {
     }
 }
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+fn spawn_http_get(
+    task_name: &'static str,
+    busy_msg: &'static str,
+    err_fallback: &'static str,
+    timeout_msg: &'static str,
+    host: &str,
+    port: u16,
+    path: &str,
+    on_done: impl FnOnce(alloc::vec::Vec<u8>) + Send + 'static,
+) -> Result<(), &'static str> {
+    if !dispatch_net_get(host, port, path) {
+        PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
+        return Err("network offline or HTTP busy");
+    }
+    PKG.with(|st| st.sync_msg = busy_msg);
+    let _ = crate::kernel::executor::spawn(task_name, async move {
+        // Exceed 6s DNS + 14s TLS total deadline so real HTTP/TLS errors aren't masked.
+        for _ in 0..440 {
+            time::sleep_ms(50).await;
+            match poll_net_http() {
+                NetHttpPoll::Done(body) => {
+                    on_done(body);
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    return;
+                }
+                NetHttpPoll::Err(msg) => {
+                    let label = if msg.is_empty() { err_fallback } else { msg };
+                    PKG.with(|st| st.sync_msg = label);
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                    crate::kprintln!("pkg: {} failed: {}", task_name, label);
+                    return;
+                }
+                NetHttpPoll::Pending => {}
+            }
+        }
+        PKG.with(|st| st.sync_msg = timeout_msg);
+        #[cfg(feature = "has-display")]
+        crate::gui::mark_dirty();
+        crate::kprintln!("pkg: {} timed out", task_name);
+    });
+    Ok(())
+}
+
 /// Sync the remote catalog (`index.json`) from the configured HTTP repo (`pkg update`).
 pub fn spawn_update() -> Result<(), &'static str> {
     let (host, port, base) = repo_info();
@@ -949,38 +995,19 @@ pub fn spawn_update() -> Result<(), &'static str> {
 
     #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
     {
-        if !dispatch_net_get(&host, port, &path) {
-            PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
-            return Err("network offline or HTTP busy");
-        }
-        PKG.with(|st| st.sync_msg = "Syncing index.json...");
-        let _ = crate::kernel::executor::spawn("pkg-update", async move {
-            for _ in 0..360 {
-                time::sleep_ms(50).await;
-                match poll_net_http() {
-                    NetHttpPoll::Done(body) => {
-                        let n = parse_index_json(&body);
-                        #[cfg(feature = "has-display")]
-                        crate::gui::mark_dirty();
-                        crate::kprintln!("pkg: synced {} remote apps from repo", n);
-                        return;
-                    }
-                    NetHttpPoll::Err(msg) => {
-                        let label = if msg.is_empty() { "Repo sync failed" } else { msg };
-                        PKG.with(|st| st.sync_msg = label);
-                        #[cfg(feature = "has-display")]
-                        crate::gui::mark_dirty();
-                        crate::kprintln!("pkg: update failed: {}", label);
-                        return;
-                    }
-                    NetHttpPoll::Pending => {}
-                }
-            }
-            PKG.with(|st| st.sync_msg = "Repo sync timed out");
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
-        });
-        Ok(())
+        spawn_http_get(
+            "pkg-update",
+            "Syncing index.json...",
+            "Repo sync failed",
+            "Repo sync timed out",
+            &host,
+            port,
+            &path,
+            |body| {
+                let n = parse_index_json(&body);
+                crate::kprintln!("pkg: synced {} remote apps from repo", n);
+            },
+        )
     }
     #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
     {
@@ -1029,55 +1056,31 @@ fn spawn_fetch_colored(
     }
     #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
     {
-        if !dispatch_net_get(host, port, path) {
-            PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
-            return Err("network offline or HTTP busy");
-        }
-        PKG.with(|st| st.sync_msg = "Downloading app...");
         let id_s = String::from(id);
         let title_s = String::from(title);
-        let _ = crate::kernel::executor::spawn("pkg-fetch", async move {
-            for _ in 0..360 {
-                time::sleep_ms(50).await;
-                match poll_net_http() {
-                    NetHttpPoll::Done(body) => {
-                        match install(&id_s, &title_s, color, &body) {
-                            Ok(()) => {
-                                PKG.with(|st| st.sync_msg = "App installed");
-                                #[cfg(feature = "has-display")]
-                                crate::gui::mark_dirty();
-                                crate::kprintln!(
-                                    "pkg: downloaded & installed '{}' ({} B)",
-                                    id_s,
-                                    body.len()
-                                );
-                            }
-                            Err(e) => {
-                                PKG.with(|st| st.sync_msg = e);
-                                #[cfg(feature = "has-display")]
-                                crate::gui::mark_dirty();
-                                crate::kprintln!("pkg: install '{}' failed: {}", id_s, e);
-                            }
-                        }
-                        return;
-                    }
-                    NetHttpPoll::Err(msg) => {
-                        let label = if msg.is_empty() { "Download failed" } else { msg };
-                        PKG.with(|st| st.sync_msg = label);
-                        #[cfg(feature = "has-display")]
-                        crate::gui::mark_dirty();
-                        crate::kprintln!("pkg: fetch '{}' failed: {}", id_s, label);
-                        return;
-                    }
-                    NetHttpPoll::Pending => {}
+        spawn_http_get(
+            "pkg-fetch",
+            "Downloading app...",
+            "Download failed",
+            "Download timed out",
+            host,
+            port,
+            path,
+            move |body| match install(&id_s, &title_s, color, &body) {
+                Ok(()) => {
+                    PKG.with(|st| st.sync_msg = "App installed");
+                    crate::kprintln!(
+                        "pkg: downloaded & installed '{}' ({} B)",
+                        id_s,
+                        body.len()
+                    );
                 }
-            }
-            PKG.with(|st| st.sync_msg = "Download timed out");
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
-            crate::kprintln!("pkg: fetch '{}' timed out", id_s);
-        });
-        Ok(())
+                Err(e) => {
+                    PKG.with(|st| st.sync_msg = e);
+                    crate::kprintln!("pkg: install '{}' failed: {}", id_s, e);
+                }
+            },
+        )
     }
     #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
     {

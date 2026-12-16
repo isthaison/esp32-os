@@ -401,6 +401,7 @@ declare global {
   const brightness: string;
   const draw_ms: string;
   const fps: string;
+  const led: string;
   const led_state: string;
   const gpio_count: string;
   const gpio_summary: string;

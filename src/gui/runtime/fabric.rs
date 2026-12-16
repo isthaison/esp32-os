@@ -2082,7 +2082,13 @@ fn touch_recent_list(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
 }
 
 fn list_row_metrics(vh: i32) -> (i32, i32) {
-    let row_h = if vh < 150 { 26 } else { 34 };
+    let row_h = if vh < 150 {
+        26
+    } else if vh < 200 {
+        34
+    } else {
+        42
+    };
     (row_h, 6)
 }
 
@@ -2248,7 +2254,7 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, status, 1, theme::text_dim());
                 return;
             }
-            for (i, item) in remote.iter().enumerate() {
+            for (i, item) in remote.iter().take(count).enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
                 if ry < vy || ry + row_h > vy + vh {
                     continue;

@@ -149,6 +149,11 @@ pub fn poll_alarm() -> bool {
     false
 }
 
+fn mark_ui_dirty() {
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
 pub struct LocaleService;
 
 impl OsService for LocaleService {
@@ -340,10 +345,19 @@ impl OsService for LocaleService {
             let mut sp = rest.split(':');
             if let (Some(hs), Some(ms)) = (sp.next(), sp.next()) {
                 if let (Ok(h), Ok(m)) = (hs.trim().parse::<u8>(), ms.trim().parse::<u8>()) {
-                    let s = sp.next().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
-                    time::set_wall_hms(h % 24, m % 60, s % 60);
-                    crate::drivers::rtc_pcf85063::sync_from_wall();
-                    return Some("Time updated");
+                    let s = match sp.next() {
+                        Some(v) => match v.trim().parse::<u8>() {
+                            Ok(sec) if sec < 60 => sec,
+                            _ => return Some("Invalid time format"),
+                        },
+                        None => 0,
+                    };
+                    if h < 24 && m < 60 {
+                        time::set_wall_hms(h, m, s);
+                        crate::drivers::rtc_pcf85063::sync_from_wall();
+                        mark_ui_dirty();
+                        return Some("Time updated");
+                    }
                 }
             }
             return Some("Invalid time format");
@@ -356,10 +370,15 @@ impl OsService for LocaleService {
                     ms.trim().parse::<u8>(),
                     ds.trim().parse::<u8>(),
                 ) {
-                    let (h, min, s) = time::wall_hms().unwrap_or((12, 0, 0));
-                    time::set_utc_datetime(y.clamp(2000, 2099), m.clamp(1, 12), d.clamp(1, 31), h, min, s);
-                    crate::drivers::rtc_pcf85063::sync_from_wall();
-                    return Some("Date updated");
+                    if (2000..=2099).contains(&y)
+                        && (1..=12).contains(&m)
+                        && (1..=time::days_in_month(y, m)).contains(&d)
+                    {
+                        time::set_wall_date(y, m, d);
+                        crate::drivers::rtc_pcf85063::sync_from_wall();
+                        mark_ui_dirty();
+                        return Some("Date updated");
+                    }
                 }
             }
             return Some("Invalid date format");
@@ -367,8 +386,10 @@ impl OsService for LocaleService {
         if let Some(rest) = cmd.strip_prefix("alarm_set:") {
             if let Some((hs, ms)) = rest.split_once(':') {
                 if let (Ok(h), Ok(m)) = (hs.trim().parse::<u8>(), ms.trim().parse::<u8>()) {
-                    alarm_set(h, m, true);
-                    return Some("Alarm set & armed");
+                    if h < 24 && m < 60 {
+                        alarm_set(h, m, true);
+                        return Some("Alarm set & armed");
+                    }
                 }
             }
             return Some("Invalid alarm time");
@@ -378,46 +399,54 @@ impl OsService for LocaleService {
                 #[cfg(feature = "has-display")]
                 crate::gui::i18n::set_lang(crate::gui::i18n::Language::En);
                 config::set_lang(0);
+                mark_ui_dirty();
                 Some("Language: English")
             }
             "vi" => {
                 #[cfg(feature = "has-display")]
                 crate::gui::i18n::set_lang(crate::gui::i18n::Language::Vi);
                 config::set_lang(1);
+                mark_ui_dirty();
                 Some("Language: Tieng Viet")
             }
             "zh" => {
                 #[cfg(feature = "has-display")]
                 crate::gui::i18n::set_lang(crate::gui::i18n::Language::Zh);
                 config::set_lang(2);
+                mark_ui_dirty();
                 Some("Language: Zhongwen")
             }
             "tz+" => {
                 let tz = (time::tz_offset_hours() + 1).clamp(-12, 14);
                 time::set_tz_offset_hours(tz);
                 config::set_clock_prefs(tz, time::use_24h());
+                mark_ui_dirty();
                 Some("Timezone +1h")
             }
             "tz-" => {
                 let tz = (time::tz_offset_hours() - 1).clamp(-12, 14);
                 time::set_tz_offset_hours(tz);
                 config::set_clock_prefs(tz, time::use_24h());
+                mark_ui_dirty();
                 Some("Timezone -1h")
             }
             "24h" => {
                 let next = !time::use_24h();
                 time::set_use_24h(next);
                 config::set_clock_prefs(time::tz_offset_hours(), next);
+                mark_ui_dirty();
                 Some(if next { "24-hour clock" } else { "12-hour clock" })
             }
             "day+" => {
                 time::shift_days(1);
                 crate::drivers::rtc_pcf85063::sync_from_wall();
+                mark_ui_dirty();
                 Some("Date +1 day")
             }
             "day-" => {
                 time::shift_days(-1);
                 crate::drivers::rtc_pcf85063::sync_from_wall();
+                mark_ui_dirty();
                 Some("Date -1 day")
             }
             "alarm_toggle" => {

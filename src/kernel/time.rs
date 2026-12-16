@@ -203,9 +203,28 @@ pub fn is_wall_synced() -> bool {
     WALL_SYNCED.load(Ordering::Acquire)
 }
 
+/// Return the number of days in `month` (1..=12) for civil `year`.
+pub fn days_in_month(year: u16, month: u8) -> u8 {
+    match month.clamp(1, 12) {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let y = year as i64;
+            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 31,
+    }
+}
+
 /// Set the full real-time UTC date & time from an Internet server.
 pub fn set_utc_datetime(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) {
-    let days = days_from_civil(year as i64, month.clamp(1, 12) as i64, day.clamp(1, 31) as i64);
+    let m = month.clamp(1, 12);
+    let d = day.clamp(1, days_in_month(year, m));
+    let days = days_from_civil(year as i64, m as i64, d as i64);
     let secs_in_day =
         (hour as i64 % 24) * 3600 + (minute as i64 % 60) * 60 + (second as i64 % 60);
     let epoch = (days * 86_400 + secs_in_day).max(0) as u64;
@@ -215,6 +234,7 @@ pub fn set_utc_datetime(year: u16, month: u8, day: u8, hour: u8, minute: u8, sec
 }
 
 /// Set the real-time UTC clock time (`HH:MM:SS` GMT), preserving current calendar date.
+#[cfg_attr(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")), allow(dead_code))]
 pub fn set_utc_hms(hour: u8, minute: u8, second: u8) {
     let (y, m, d) = if let Some(dt) = utc_datetime() {
         (dt.year, dt.month, dt.day)
@@ -234,14 +254,11 @@ pub fn shift_days(delta_days: i64) {
     UTC_EPOCH_BASE.store(next, Ordering::Relaxed);
 }
 
-/// Set the real-time local wall clock to `hour:minute:second` (24-hour), keeping local date.
-pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
-    let (y, m, d) = if let Some(dt) = wall_datetime() {
-        (dt.year, dt.month, dt.day)
-    } else {
-        (2026, 12, 10)
-    };
-    let local_days = days_from_civil(y as i64, m as i64, d as i64);
+/// Set the real-time local wall date & time (`YYYY-MM-DD HH:MM:SS` in current timezone).
+pub fn set_local_datetime(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) {
+    let m = month.clamp(1, 12);
+    let d = day.clamp(1, days_in_month(year, m));
+    let local_days = days_from_civil(year as i64, m as i64, d as i64);
     let local_epoch = local_days * 86_400
         + (hour as i64 % 24) * 3600
         + (minute as i64 % 60) * 60
@@ -251,6 +268,22 @@ pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
     UTC_EPOCH_BASE.store(utc_epoch, Ordering::Relaxed);
     UTC_SYNC_UP_SECS.store(millis() / 1000, Ordering::Relaxed);
     WALL_SYNCED.store(true, Ordering::Release);
+}
+
+/// Set the real-time local wall date (`year-month-day`), keeping local time of day.
+pub fn set_wall_date(year: u16, month: u8, day: u8) {
+    let (h, min, s) = wall_hms().unwrap_or((12, 0, 0));
+    set_local_datetime(year, month, day, h, min, s);
+}
+
+/// Set the real-time local wall clock to `hour:minute:second` (24-hour), keeping local date.
+pub fn set_wall_hms(hour: u8, minute: u8, second: u8) {
+    let (y, m, d) = if let Some(dt) = wall_datetime() {
+        (dt.year, dt.month, dt.day)
+    } else {
+        (2026, 12, 10)
+    };
+    set_local_datetime(y, m, d, hour, minute, second);
 }
 
 /// Clear the synced wall clock (falls back to uptime).

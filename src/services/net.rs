@@ -32,29 +32,6 @@ impl FetchState {
 
 static FETCH_STATE: Mutex<FetchState> = Mutex::new(FetchState::new());
 
-fn parse_url(raw: &str) -> Option<(bool, &str, u16, &str)> {
-    let s = raw.trim();
-    let (is_https, rest) = if let Some(r) = s.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = s.strip_prefix("http://") {
-        (false, r)
-    } else {
-        (false, s)
-    };
-    let (authority, path) = match rest.find('/') {
-        Some(idx) => (&rest[..idx], &rest[idx..]),
-        None => (rest, "/"),
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().ok()?),
-        None => (authority, if is_https { 443 } else { 80 }),
-    };
-    if host.is_empty() {
-        return None;
-    }
-    Some((is_https, host, port, path))
-}
-
 fn sanitize_snippet(raw: &[u8], out: &mut [u8; app_vm::MAX_STR_LEN]) -> usize {
     let text = core::str::from_utf8(raw).unwrap_or("").trim();
     let mut len = 0usize;
@@ -351,33 +328,41 @@ impl OsService for NetService {
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(rest) = cmd.strip_prefix("fetch:") {
-            let (target_key, url_tok) = match rest.split_once(':') {
-                Some((tk, u)) => (tk.trim(), u.trim()),
-                None => ("", rest.trim()),
+            let rest = rest.trim();
+            let has_scheme = (rest.len() >= 7 && rest.as_bytes()[..7].eq_ignore_ascii_case(b"http://"))
+                || (rest.len() >= 8 && rest.as_bytes()[..8].eq_ignore_ascii_case(b"https://"));
+            let (target_key, url_tok) = if has_scheme {
+                ("", rest)
+            } else {
+                match rest.split_once(':') {
+                    Some((tk, u)) => (tk.trim(), u.trim()),
+                    None => ("", rest),
+                }
             };
             let mut ubuf = [0u8; app_vm::MAX_STR_LEN];
             let url = match app_vm::read_str(url_tok, &mut ubuf) {
                 Some(ul) => core::str::from_utf8(&ubuf[..ul]).unwrap_or("").trim(),
                 None => url_tok,
             };
-            let Some((is_https, host, port, path)) = parse_url(url) else {
+            #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+            let Some(target) = crate::drivers::wireless::http::parse_url(url, false) else {
                 return Some("Invalid URL");
             };
             #[cfg(feature = "drv-net-c6")]
-            let ok = if is_https {
-                crate::drivers::net_c6::request_https_get(host, port, path)
+            let ok = if target.use_tls {
+                crate::drivers::net_c6::request_https_get(&target.host, target.port, &target.path)
             } else {
-                crate::drivers::net_c6::request_http_get(host, port, path)
+                crate::drivers::net_c6::request_http_get(&target.host, target.port, &target.path)
             };
             #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-            let ok = if is_https {
-                crate::drivers::net_s3::request_https_get(host, port, path)
+            let ok = if target.use_tls {
+                crate::drivers::net_s3::request_https_get(&target.host, target.port, &target.path)
             } else {
-                crate::drivers::net_s3::request_http_get(host, port, path)
+                crate::drivers::net_s3::request_http_get(&target.host, target.port, &target.path)
             };
             #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
             let ok = {
-                let _ = (is_https, host, port, path);
+                let _ = url;
                 false
             };
             if !ok {

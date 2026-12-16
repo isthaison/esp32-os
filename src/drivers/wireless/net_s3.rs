@@ -77,14 +77,7 @@ pub enum HttpStatus {
     Error,
 }
 
-struct HttpRequest {
-    host: String,
-    port: u16,
-    path: String,
-    use_tls: bool,
-    post_body: Option<(String, Vec<u8>)>,
-    redirects: u8,
-}
+use super::http::{HttpRequest, PlainTcpConn, PlainTcpStep};
 
 struct NetState {
     ready: bool,
@@ -207,13 +200,7 @@ enum ClientPhase {
         query: smoltcp::socket::dns::QueryHandle,
         deadline_ms: u64,
     },
-    Connecting {
-        req: HttpRequest,
-        ip: IpAddress,
-        tx_off: usize,
-        rx_buf: Vec<u8>,
-        deadline_ms: u64,
-    },
+    Connecting(PlainTcpConn),
 }
 
 async fn net_task(mut phy: WifiPhy) {
@@ -372,56 +359,17 @@ async fn net_task(mut phy: WifiPhy) {
                     }
                 }
             }
-            ClientPhase::Connecting {
-                req,
-                ip,
-                mut tx_off,
-                mut rx_buf,
-                deadline_ms,
-            } => {
+            ClientPhase::Connecting(mut conn) => {
                 let tcp_sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-                if tx_off != usize::MAX && tcp_sock.may_send() {
-                    let wire = super::http::build_plain_request(
-                        &req.host,
-                        &req.path,
-                        req.post_body.as_ref(),
-                    );
-                    if tx_off >= wire.len() {
-                        tx_off = usize::MAX;
-                    } else if let Ok(n) = tcp_sock.send_slice(&wire[tx_off..]) {
-                        tx_off += n;
-                        if tx_off >= wire.len() {
-                            tx_off = usize::MAX;
-                        }
+                match super::http::step_plain_tcp(&mut conn, tcp_sock, time::millis()) {
+                    PlainTcpStep::Pending => ClientPhase::Connecting(conn),
+                    PlainTcpStep::Done(raw) => {
+                        handle_parsed_response(&conn.req, &raw);
+                        ClientPhase::Idle
                     }
-                }
-
-                if tcp_sock.can_recv() {
-                    let _ = tcp_sock.recv(|data| {
-                        let cap = super::http::MAX_HTTP_RX.saturating_sub(rx_buf.len());
-                        let take = data.len().min(cap);
-                        rx_buf.extend_from_slice(&data[..take]);
-                        (data.len(), ())
-                    });
-                }
-
-                let finished = tx_off == usize::MAX && !tcp_sock.may_recv() && !tcp_sock.can_recv();
-                if finished || (!rx_buf.is_empty() && !tcp_sock.is_active()) {
-                    tcp_sock.close();
-                    handle_parsed_response(&req, &rx_buf);
-                    ClientPhase::Idle
-                } else if time::millis() > deadline_ms {
-                    tcp_sock.abort();
-                    set_http_error("HTTP timeout");
-                    ClientPhase::Idle
-                } else {
-                    let _ = ip;
-                    ClientPhase::Connecting {
-                        req,
-                        ip,
-                        tx_off,
-                        rx_buf,
-                        deadline_ms,
+                    PlainTcpStep::Err(err) => {
+                        set_http_error(err);
+                        ClientPhase::Idle
                     }
                 }
             }
@@ -455,14 +403,7 @@ fn handle_parsed_response(req: &HttpRequest, raw: &[u8]) {
                 set_http_error("Too many redirects");
             } else {
                 NET.with(|n| {
-                    n.pending = Some(HttpRequest {
-                        host: target.host,
-                        port: target.port,
-                        path: target.path,
-                        use_tls: target.use_tls,
-                        post_body: None,
-                        redirects: req.redirects + 1,
-                    });
+                    n.pending = Some(HttpRequest::from((target, req.redirects + 1)));
                 });
             }
         }
@@ -505,12 +446,6 @@ fn connect_or_tls<'b>(
         }
         ClientPhase::Idle
     } else {
-        ClientPhase::Connecting {
-            req,
-            ip,
-            tx_off: 0,
-            rx_buf: Vec::new(),
-            deadline_ms: time::millis() + 8000,
-        }
+        ClientPhase::Connecting(PlainTcpConn::new(req, time::millis() + 8000))
     }
 }

@@ -36,6 +36,55 @@ pub struct RedirectTarget {
     pub use_tls: bool,
 }
 
+pub struct HttpRequest {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
+    pub use_tls: bool,
+    pub post_body: Option<(String, Vec<u8>)>,
+    pub redirects: u8,
+}
+
+impl From<(RedirectTarget, u8)> for HttpRequest {
+    fn from((target, redirects): (RedirectTarget, u8)) -> Self {
+        Self {
+            host: target.host,
+            port: target.port,
+            path: target.path,
+            use_tls: target.use_tls,
+            post_body: None,
+            redirects,
+        }
+    }
+}
+
+pub struct PlainTcpConn {
+    pub req: HttpRequest,
+    tx_buf: Vec<u8>,
+    tx_off: usize,
+    rx_buf: Vec<u8>,
+    deadline_ms: u64,
+}
+
+impl PlainTcpConn {
+    pub fn new(req: HttpRequest, deadline_ms: u64) -> Self {
+        let tx_buf = build_plain_request(&req.host, &req.path, req.post_body.as_ref());
+        Self {
+            req,
+            tx_buf,
+            tx_off: 0,
+            rx_buf: Vec::new(),
+            deadline_ms,
+        }
+    }
+}
+
+pub enum PlainTcpStep {
+    Pending,
+    Done(Vec<u8>),
+    Err(&'static str),
+}
+
 pub enum ParsedHttp {
     Ok(Vec<u8>),
     Redirect(RedirectTarget),
@@ -135,6 +184,34 @@ fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
     hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb))
 }
 
+fn strip_prefix_ascii_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let pb = prefix.as_bytes();
+    let sb = s.as_bytes();
+    if sb.len() >= pb.len() && sb[..pb.len()].eq_ignore_ascii_case(pb) {
+        Some(&s[pb.len()..])
+    } else {
+        None
+    }
+}
+
+/// Parse an absolute URL (`https://...`, `http://...`, or host/port/path) into `(host, port, path, use_tls)`.
+/// Strips any `#fragment` and preserves `?query` strings even when `/` is omitted (e.g. `wttr.in?format=3`).
+pub fn parse_url(raw: &str, default_tls: bool) -> Option<RedirectTarget> {
+    let clean = raw.trim();
+    let clean = clean.split_once('#').map_or(clean, |(u, _)| u);
+    if clean.is_empty() {
+        return None;
+    }
+    let (use_tls, rest) = if let Some(r) = strip_prefix_ascii_ci(clean, "https://") {
+        (true, r)
+    } else if let Some(r) = strip_prefix_ascii_ci(clean, "http://") {
+        (false, r)
+    } else {
+        (default_tls, clean)
+    };
+    parse_authority_and_path(rest, use_tls)
+}
+
 fn parse_location(
     loc: &str,
     cur_host: &str,
@@ -142,15 +219,16 @@ fn parse_location(
     cur_tls: bool,
 ) -> Option<RedirectTarget> {
     let loc = loc.trim();
+    let loc = loc.split_once('#').map_or(loc, |(u, _)| u);
     if loc.is_empty() {
         return None;
     }
-    if let Some(rest) = loc.strip_prefix("https://") {
-        parse_abs_url(rest, true)
-    } else if let Some(rest) = loc.strip_prefix("http://") {
-        parse_abs_url(rest, false)
+    if strip_prefix_ascii_ci(loc, "https://").is_some()
+        || strip_prefix_ascii_ci(loc, "http://").is_some()
+    {
+        parse_url(loc, cur_tls)
     } else if let Some(rest) = loc.strip_prefix("//") {
-        parse_abs_url(rest, cur_tls)
+        parse_authority_and_path(rest, cur_tls)
     } else if loc.starts_with('/') {
         Some(RedirectTarget {
             host: String::from(cur_host),
@@ -170,14 +248,38 @@ fn parse_location(
     }
 }
 
-fn parse_abs_url(rest: &str, use_tls: bool) -> Option<RedirectTarget> {
-    let (authority, path) = match rest.find('/') {
-        Some(idx) => (&rest[..idx], &rest[idx..]),
-        None => (rest, "/"),
+fn parse_authority_and_path(rest: &str, use_tls: bool) -> Option<RedirectTarget> {
+    let slash_idx = rest.find('/');
+    let query_idx = rest.find('?');
+    let (authority, path) = match (slash_idx, query_idx) {
+        (Some(si), Some(qi)) if qi < si => {
+            let mut p = String::from("/");
+            p.push_str(&rest[qi..]);
+            (&rest[..qi], p)
+        }
+        (Some(si), _) => (&rest[..si], String::from(&rest[si..])),
+        (None, Some(qi)) => {
+            let mut p = String::from("/");
+            p.push_str(&rest[qi..]);
+            (&rest[..qi], p)
+        }
+        (None, None) => (rest, String::from("/")),
     };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().ok()?),
-        None => (authority, if use_tls { 443 } else { 80 }),
+    let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
+        let (h, after_bracket) = inner.split_once(']')?;
+        let port = if let Some(p) = after_bracket.strip_prefix(':') {
+            p.parse::<u16>().ok()?
+        } else if after_bracket.is_empty() {
+            if use_tls { 443 } else { 80 }
+        } else {
+            return None;
+        };
+        (h, port)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((h, p)) => (h, p.parse::<u16>().ok()?),
+            None => (authority, if use_tls { 443 } else { 80 }),
+        }
     };
     if host.is_empty() || port == 0 {
         return None;
@@ -185,7 +287,7 @@ fn parse_abs_url(rest: &str, use_tls: bool) -> Option<RedirectTarget> {
     Some(RedirectTarget {
         host: String::from(host),
         port,
-        path: String::from(path),
+        path,
         use_tls,
     })
 }
@@ -481,6 +583,54 @@ pub fn build_plain_request(
         wire.extend_from_slice(body);
     }
     wire
+}
+
+/// Advance a plain TCP HTTP/1.0 request over a non-blocking `smoltcp` TCP socket.
+pub fn step_plain_tcp(conn: &mut PlainTcpConn, sock: &mut tcp::Socket, now_ms: u64) -> PlainTcpStep {
+    if now_ms > conn.deadline_ms {
+        sock.abort();
+        return PlainTcpStep::Err("HTTP timeout");
+    }
+    if conn.tx_off < conn.tx_buf.len() && sock.can_send() {
+        if let Ok(n) = sock.send_slice(&conn.tx_buf[conn.tx_off..]) {
+            conn.tx_off += n;
+        }
+    }
+    while sock.can_recv() {
+        let mut tmp = [0u8; 512];
+        match sock.recv_slice(&mut tmp) {
+            Ok(n) if n > 0 => {
+                let cap = MAX_HTTP_RX.saturating_sub(conn.rx_buf.len());
+                let take = n.min(cap);
+                if take > 0 {
+                    conn.rx_buf.extend_from_slice(&tmp[..take]);
+                }
+            }
+            _ => break,
+        }
+    }
+    let tx_done = conn.tx_off >= conn.tx_buf.len();
+    if tx_done && !sock.may_recv() && !sock.can_recv() && sock.state() != tcp::State::SynSent {
+        sock.close();
+        return PlainTcpStep::Done(core::mem::take(&mut conn.rx_buf));
+    }
+    if !conn.rx_buf.is_empty() && conn.rx_buf.len() >= MAX_HTTP_RX {
+        sock.close();
+        return PlainTcpStep::Done(core::mem::take(&mut conn.rx_buf));
+    }
+    if !sock.is_active() {
+        if !conn.rx_buf.is_empty() {
+            sock.close();
+            return PlainTcpStep::Done(core::mem::take(&mut conn.rx_buf));
+        }
+        sock.abort();
+        return PlainTcpStep::Err(if conn.tx_off == 0 {
+            "TCP connection refused"
+        } else {
+            "Empty HTTP response"
+        });
+    }
+    PlainTcpStep::Pending
 }
 
 /// Perform a blocking HTTPS (TLS 1.3) GET or POST request over an already-initiated

@@ -63,7 +63,7 @@ impl OsService for CameraService {
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
         match cmd {
-            "capture" => match camera::capture_photo() {
+            "capture" | "snap" => match camera::capture_photo() {
                 Ok(_) => Some("Saved /home/photo.ppm"),
                 Err(e) => Some(e),
             },

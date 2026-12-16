@@ -890,12 +890,10 @@ fn draw_alarm_overlay(canvas: &mut Canvas, frame: &Frame) {
 
     let mut clk = FmtBuf::<12>::new();
     if let Some((hh, mm, _)) = crate::kernel::time::wall_hms() {
-        let mut tmp = alloc::string::String::new();
-        crate::kernel::time::format_clock(&mut tmp, hh, mm, None);
-        let _ = clk.write_str(&tmp);
+        crate::kernel::time::format_clock(&mut clk, hh, mm, None);
     } else {
         let cfg = crate::kernel::config::current();
-        let _ = write!(clk, "{:02}:{:02}", cfg.alarm_hour, cfg.alarm_min);
+        crate::kernel::time::format_clock(&mut clk, cfg.alarm_hour, cfg.alarm_min, None);
     }
 
     canvas.text_center(cx, iy + g + if compact { 6 } else { 14 }, "ALARM", 1, rim);

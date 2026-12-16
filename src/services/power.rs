@@ -152,6 +152,18 @@ impl OsService for PowerService {
             }
             "reset_cfg" => {
                 config::reset();
+                let cfg = config::current();
+                #[cfg(feature = "drv-audio-es8311")]
+                let _ = crate::drivers::audio::set_volume(cfg.volume);
+                #[cfg(feature = "has-display")]
+                {
+                    crate::gui::apply_saved_appearance(&cfg);
+                    let _ = crate::gui::set_brightness(cfg.brightness);
+                    crate::gui::note_activity();
+                    crate::gui::mark_dirty();
+                }
+                #[cfg(not(feature = "has-display"))]
+                let _ = cfg;
                 Some("Config reset to defaults")
             }
             "save" => {

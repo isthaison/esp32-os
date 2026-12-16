@@ -264,8 +264,11 @@ pub fn set_volume(volume: u8) {
 }
 
 pub fn reset() {
+    let def = OsConfig::default_cfg();
+    crate::kernel::time::set_tz_offset_hours(def.tz_offset_hours);
+    crate::kernel::time::set_use_24h(def.use_24h != 0);
     CONFIG.with(|c| {
-        *c = OsConfig::default_cfg();
+        *c = def;
         save_inner(c);
     });
 }

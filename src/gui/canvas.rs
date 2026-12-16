@@ -353,13 +353,14 @@ impl<'a> Canvas<'a> {
         }
 
         for row in 0..h {
-            let dx = corner_inset(row, h, r);
             if row < r {
+                let dx = corner_inset(row, h, r);
                 let next_dx = corner_inset(row + 1, h, r);
                 let span = (dx - next_dx).max(1);
                 self.hline(x + dx - span + 1, y + row, span, color);
                 self.hline(x + w - 1 - dx, y + row, span, color);
             } else if row >= h - r {
+                let dx = corner_inset(row, h, r);
                 let prev_dx = corner_inset(row - 1, h, r);
                 let span = (dx - prev_dx).max(1);
                 self.hline(x + dx - span + 1, y + row, span, color);
@@ -1006,18 +1007,6 @@ fn decompose_vi(ch: char) -> (char, u8, u8) {
     }
 }
 
-/// Integer square root for small values (used by the rounded-corner maths).
-fn isqrt(value: i64) -> i64 {
-    if value <= 0 {
-        return 0;
-    }
-    let mut root = 0i64;
-    while (root + 1) * (root + 1) <= value {
-        root += 1;
-    }
-    root
-}
-
 /// A fixed-capacity string buffer, so screens can format numbers without
 /// touching the kernel heap every frame.
 pub struct FmtBuf<const N: usize> {
@@ -1094,7 +1083,9 @@ fn corner_inset(row: i32, h: i32, r: i32) -> i32 {
         0
     };
     if dy > 0 {
-        r - isqrt((r * r - dy * dy) as i64) as i32
+        let rr = (r as u32).saturating_mul(r as u32);
+        let dd = (dy as u32).saturating_mul(dy as u32);
+        r - isqrt32(rr.saturating_sub(dd)) as i32
     } else {
         0
     }

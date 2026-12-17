@@ -78,15 +78,14 @@ impl OsConfig {
         core::str::from_utf8(&self.wifi_pass[..n]).unwrap_or("")
     }
 
+    fn payload_bytes(&self) -> &[u8] {
+        let len = core::mem::size_of::<Self>() - core::mem::size_of::<u32>();
+        unsafe { core::slice::from_raw_parts((self as *const Self) as *const u8, len) }
+    }
+
     fn compute_checksum(&self) -> u32 {
-        let bytes = unsafe {
-            core::slice::from_raw_parts(
-                (self as *const Self) as *const u8,
-                core::mem::size_of::<Self>() - 4,
-            )
-        };
         let mut h: u32 = 0x811C_9DC5;
-        for &b in bytes {
+        for &b in self.payload_bytes() {
             h ^= b as u32;
             h = h.wrapping_mul(0x0100_0193);
         }
@@ -149,19 +148,28 @@ fn save_inner(cfg: &mut OsConfig) {
                 core::mem::size_of::<OsConfig>(),
             )
         };
-        FLASH_DEV.with(|slot| {
-            if let Some(flash) = slot.as_mut() {
-                if let Err(e) = flash.write(FLASH_OFFSET, raw) {
-                    crate::kprintln!("config: write err {:?}", e);
-                }
+        with_flash(|flash| {
+            if let Err(e) = flash.write(FLASH_OFFSET, raw) {
+                crate::kprintln!("config: write err {:?}", e);
             }
         });
     }
     crate::kernel::events::publish(crate::kernel::events::KernelEvent::ConfigSaved);
 }
 
-pub fn set_wifi_credentials(ssid: &str, pass: &str) {
+/// Mutate the in-memory config and persist to Flash only when payload fields actually change.
+fn update_config(f: impl FnOnce(&mut OsConfig)) {
     CONFIG.with(|c| {
+        let before = *c;
+        f(c);
+        if before.payload_bytes() != c.payload_bytes() {
+            save_inner(c);
+        }
+    });
+}
+
+pub fn set_wifi_credentials(ssid: &str, pass: &str) {
+    update_config(|c| {
         c.wifi_enabled = 1;
         c.wifi_auto = 1;
         c.wifi_ssid = [0; 32];
@@ -173,44 +181,38 @@ pub fn set_wifi_credentials(ssid: &str, pass: &str) {
         let plen = pass.len().min(64);
         c.wifi_pass[..plen].copy_from_slice(&pass.as_bytes()[..plen]);
         c.wifi_pass_len = plen as u8;
-        save_inner(c);
     });
 }
 
 pub fn set_wifi_enabled(enabled: bool) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.wifi_enabled = if enabled { 1 } else { 0 };
-        save_inner(c);
     });
 }
 
 pub fn set_ble(enabled: bool, discoverable: bool) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.ble_enabled = if enabled { 1 } else { 0 };
         c.ble_discoverable = if discoverable { 1 } else { 0 };
-        save_inner(c);
     });
 }
 
 pub fn set_theme(mode: u8, accent: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.theme_mode = mode;
         c.accent = accent;
-        save_inner(c);
     });
 }
 
 pub fn set_brightness(brightness: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.brightness = brightness;
-        save_inner(c);
     });
 }
 
 pub fn set_lang(lang: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.lang = lang;
-        save_inner(c);
     });
 }
 
@@ -218,48 +220,42 @@ pub fn set_clock_prefs(tz_offset_hours: i8, use_24h: bool) {
     let tz = tz_offset_hours.clamp(-12, 14);
     crate::kernel::time::set_tz_offset_hours(tz);
     crate::kernel::time::set_use_24h(use_24h);
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.tz_offset_hours = tz;
         c.use_24h = if use_24h { 1 } else { 0 };
-        save_inner(c);
     });
 }
 
 pub fn set_alarm(enabled: bool, hour: u8, min: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.alarm_enabled = if enabled { 1 } else { 0 };
         c.alarm_hour = hour % 24;
         c.alarm_min = min % 60;
-        save_inner(c);
     });
 }
 
 pub fn set_lock(enabled: bool, pin: [u8; 4]) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.lock_enabled = if enabled { 1 } else { 0 };
         c.pin = [pin[0] % 10, pin[1] % 10, pin[2] % 10, pin[3] % 10];
-        save_inner(c);
     });
 }
 
 pub fn set_auto_lock(secs: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.auto_lock_secs = secs;
-        save_inner(c);
     });
 }
 
 pub fn set_dnd(enabled: bool) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.dnd_enabled = if enabled { 1 } else { 0 };
-        save_inner(c);
     });
 }
 
 pub fn set_volume(volume: u8) {
-    CONFIG.with(|c| {
+    update_config(|c| {
         c.volume = volume.min(100);
-        save_inner(c);
     });
 }
 

@@ -2112,39 +2112,59 @@ fn cmd_gpio(args: &[&str]) {
     }
 }
 
-#[cfg(any(feature = "drv-wifi-s3", feature = "drv-net-c6"))]
+#[cfg(any(feature = "drv-wifi-s3", feature = "drv-net-c6", feature = "drv-eth-p4"))]
+static SHELL_NET_TRANSPORT: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+#[cfg(any(feature = "drv-wifi-s3", feature = "drv-net-c6", feature = "drv-eth-p4"))]
 fn cmd_net(args: &[&str]) {
-    #[cfg(feature = "drv-wifi-s3")]
-    use crate::drivers::net_s3::{self as net, HttpStatus};
-    #[cfg(all(feature = "drv-net-c6", not(feature = "drv-wifi-s3")))]
-    use crate::drivers::net_c6::{self as net, HttpStatus};
+    use core::sync::atomic::Ordering;
 
     match args.get(1).copied().unwrap_or("status") {
-        "status" => match net::ip_addr() {
-            Some(ip) => console::print_fmt(format_args!(
-                "net: online IP {}.{}.{}.{}\r\n",
-                ip[0], ip[1], ip[2], ip[3]
-            )),
-            None => {
-                #[cfg(feature = "drv-net-c6")]
-                {
-                    let (tx, rx) = crate::drivers::net_c6::pkt_counts();
-                    console::print_fmt(format_args!(
-                        "net: offline (no DHCP IP, sta tx={} rx={})\r\n",
-                        tx, rx
-                    ));
-                }
-                #[cfg(not(feature = "drv-net-c6"))]
-                console::print_fmt(format_args!("net: offline (no DHCP IP)\r\n"));
+        "status" => {
+            match (
+                crate::services::net::active_transport(),
+                crate::services::net::active_ip(),
+            ) {
+                (Some(tr), Some(ip)) => console::print_fmt(format_args!(
+                    "net: online via {} (IP {}.{}.{}.{})\r\n",
+                    tr.name(),
+                    ip[0],
+                    ip[1],
+                    ip[2],
+                    ip[3]
+                )),
+                _ => console::print_fmt(format_args!("net: offline (no DHCP IP)\r\n")),
             }
-        },
-        "get" => {
-            if let Some(path) = args.get(3).copied() {
-                let host = args.get(2).copied().unwrap_or("clients3.google.com");
-                if net::request_http_get(host, 80, path) {
-                    console::print_fmt(format_args!("net: fetching http://{}{}\r\n", host, path));
+            #[cfg(feature = "drv-eth-p4")]
+            if crate::drivers::eth_p4::is_ready() {
+                let (up, speed, full) = crate::drivers::eth_p4::link_info();
+                let (tx, rx) = crate::drivers::eth_p4::pkt_counts();
+                let link = if up { "UP" } else { "DOWN" };
+                let dup = if full { "FD" } else { "HD" };
+                console::print_fmt(format_args!(
+                    "  eth: {} {}M/{} tx={} rx={}\r\n",
+                    link, speed, dup, tx, rx
+                ));
+            }
+            #[cfg(feature = "drv-net-c6")]
+            {
+                let (tx, rx) = crate::drivers::net_c6::pkt_counts();
+                let st = if crate::drivers::net_c6::ip_addr().is_some() {
+                    "online"
                 } else {
-                    console::print_fmt(format_args!("net: offline or busy\r\n"));
+                    "offline"
+                };
+                console::print_fmt(format_args!("  wifi-c6: {} tx={} rx={}\r\n", st, tx, rx));
+            }
+        }
+        "get" => {
+            let parsed = if let Some(path) = args.get(3).copied() {
+                let host = args.get(2).copied().unwrap_or("clients3.google.com");
+                crate::drivers::wireless::http::RedirectTarget {
+                    host: alloc::string::String::from(host),
+                    port: 80,
+                    path: alloc::string::String::from(path),
+                    use_tls: false,
                 }
             } else {
                 let raw = args
@@ -2155,37 +2175,56 @@ fn cmd_net(args: &[&str]) {
                     console::print_fmt(format_args!("net: invalid URL '{}'\r\n", raw));
                     return;
                 };
-                let ok = if t.use_tls {
-                    net::request_https_get(&t.host, t.port, &t.path)
-                } else {
-                    net::request_http_get(&t.host, t.port, &t.path)
-                };
-                if ok {
-                    let scheme = if t.use_tls { "https" } else { "http" };
-                    console::print_fmt(format_args!(
-                        "net: fetching {}://{}:{}{}\r\n",
-                        scheme, t.host, t.port, t.path
-                    ));
-                } else {
-                    console::print_fmt(format_args!("net: offline or busy\r\n"));
+                t
+            };
+            if let Some(tr) = crate::services::net::dispatch_http_get(
+                &parsed.host,
+                parsed.port,
+                &parsed.path,
+                parsed.use_tls,
+            ) {
+                SHELL_NET_TRANSPORT.store(tr as u8, Ordering::Release);
+                let scheme = if parsed.use_tls { "https" } else { "http" };
+                console::print_fmt(format_args!(
+                    "net: fetching {}://{}:{}{} via {}\r\n",
+                    scheme,
+                    parsed.host,
+                    parsed.port,
+                    parsed.path,
+                    tr.name()
+                ));
+            } else {
+                console::print_fmt(format_args!("net: offline or busy\r\n"));
+            }
+        }
+        "resp" => {
+            let Some(tr) =
+                crate::services::net::NetTransport::from_u8(SHELL_NET_TRANSPORT.load(Ordering::Acquire))
+            else {
+                console::print_fmt(format_args!("net: idle\r\n"));
+                return;
+            };
+            match crate::services::net::poll_http(tr) {
+                None => console::print_fmt(format_args!("net: busy ({})...\r\n", tr.name())),
+                Some(Err(err)) => {
+                    SHELL_NET_TRANSPORT.store(0, Ordering::Release);
+                    console::print_fmt(format_args!("net: error ({})\r\n", err));
+                }
+                Some(Ok(body)) => {
+                    SHELL_NET_TRANSPORT.store(0, Ordering::Release);
+                    let preview =
+                        core::str::from_utf8(&body[..body.len().min(320)]).unwrap_or("<binary>");
+                    console::print_fmt(format_args!("net: {} bytes\r\n{}\r\n", body.len(), preview));
                 }
             }
         }
-        "resp" => match net::http_status() {
-            HttpStatus::Idle => console::print_fmt(format_args!("net: idle\r\n")),
-            HttpStatus::Busy => console::print_fmt(format_args!("net: busy...\r\n")),
-            HttpStatus::Error => console::print_fmt(format_args!("net: error ({})\r\n", net::http_error())),
-            HttpStatus::Done => {
-                let body = net::take_http_body();
-                let preview = core::str::from_utf8(&body[..body.len().min(320)]).unwrap_or("<binary>");
-                console::print_fmt(format_args!("net: {} bytes\r\n{}\r\n", body.len(), preview));
-            }
-        },
-        _ => console::print_fmt(format_args!("usage: net [status|get <host> <path>|resp]\r\n")),
+        _ => console::print_fmt(format_args!(
+            "usage: net [status|get <url | host path>|resp]\r\n"
+        )),
     }
 }
 
-#[cfg(not(any(feature = "drv-wifi-s3", feature = "drv-net-c6")))]
+#[cfg(not(any(feature = "drv-wifi-s3", feature = "drv-net-c6", feature = "drv-eth-p4")))]
 fn cmd_net(_args: &[&str]) {
     console::print_fmt(format_args!("net: not implemented on this board yet\r\n"));
 }

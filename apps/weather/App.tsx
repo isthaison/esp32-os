@@ -24,7 +24,7 @@ export default function WeatherApp() {
   const [weather, setWeather] = useState("Tap a city or Fetch to load live weather");
 
   return (
-    <SafeAreaView title="Weather" subtitle="{clock} · {wifi_ssid}" icon="wifi">
+    <SafeAreaView title="Weather" subtitle="{clock} · {net_link}" icon="wifi">
       <ScrollView style={styles.col}>
         <View style={styles.hero}>
           <Text style={styles.heroSub}>Live Forecast ({fetch_status})</Text>

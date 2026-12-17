@@ -460,6 +460,7 @@ declare global {
   const eth_state: string;
   const eth_mac: string;
   const net_stats: string;
+  const net_link: string;
   const wifi_saved: string;
   const fetch_status: string;
   const fetch_body: string;

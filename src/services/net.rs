@@ -1,4 +1,4 @@
-//! Network, Wi-Fi & async HTTP fetch OS service (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`, `{fetch_status}`, `{fetch_body}`).
+//! Network, Wi-Fi, Ethernet & async HTTP fetch OS service (`net:*`, `{wifi}`, `{net_link}`, `{eth_state}`, `{fetch_status}`, `{fetch_body}`).
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -26,6 +26,31 @@ impl NetTransport {
             _ => None,
         }
     }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Eth => "Ethernet",
+            Self::C6 => "Wi-Fi C6",
+            Self::S3 => "Wi-Fi S3",
+        }
+    }
+}
+
+/// Active online transport (prefers wired Ethernet on P4 when up, else Wi-Fi).
+pub fn active_transport() -> Option<NetTransport> {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        return Some(NetTransport::Eth);
+    }
+    #[cfg(feature = "drv-net-c6")]
+    if crate::drivers::net_c6::is_online() {
+        return Some(NetTransport::C6);
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    if crate::drivers::net_s3::is_online() {
+        return Some(NetTransport::S3);
+    }
+    None
 }
 
 /// Preferred active LAN IPv4 address (prefers wired Ethernet on P4 when up, else Wi-Fi).
@@ -47,19 +72,7 @@ pub fn active_ip() -> Option<[u8; 4]> {
 
 /// True when any configured network transport has an active link and DHCP IPv4 lease.
 pub fn any_online() -> bool {
-    #[cfg(feature = "drv-eth-p4")]
-    if crate::drivers::eth_p4::is_online() {
-        return true;
-    }
-    #[cfg(feature = "drv-net-c6")]
-    if crate::drivers::net_c6::is_online() {
-        return true;
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    if crate::drivers::net_s3::is_online() {
-        return true;
-    }
-    false
+    active_transport().is_some()
 }
 
 /// Queue an HTTP/1.0 or HTTPS GET request, preferring wired Ethernet (`Eth`) over Wi-Fi (`C6`/`S3`).
@@ -203,25 +216,56 @@ impl FetchState {
 
 static FETCH_STATE: Mutex<FetchState> = Mutex::new(FetchState::new());
 
+fn normalize_snippet_char(ch: char) -> Option<char> {
+    match ch {
+        '\r' | '\n' | '\t' | ' ' => Some(' '),
+        '’' | '‘' => Some('\''),
+        '“' | '”' => Some('"'),
+        '\u{0020}'..='\u{007E}'
+        | '°'
+        | '·'
+        | '•'
+        | '—'
+        | '–'
+        | '±'
+        | '→'
+        | '←'
+        | '×'
+        | '÷'
+        | '…'
+        | '\u{00C0}'..='\u{024F}'
+        | '\u{1E00}'..='\u{1EFF}' => Some(ch),
+        _ => None,
+    }
+}
+
 fn sanitize_snippet(raw: &[u8], out: &mut [u8; app_vm::MAX_STR_LEN]) -> usize {
-    let text = core::str::from_utf8(raw).unwrap_or("").trim();
+    let valid = match core::str::from_utf8(raw) {
+        Ok(s) => s,
+        Err(e) => core::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or(""),
+    };
     let mut len = 0usize;
     let mut prev_ws = false;
-    for &b in text.as_bytes() {
-        if len >= app_vm::MAX_STR_LEN {
-            break;
-        }
-        if b == b'\r' || b == b'\n' || b == b'\t' || b == b' ' {
-            if !prev_ws && len > 0 {
+    let mut tmp = [0u8; 4];
+    for raw_ch in valid.trim().chars() {
+        let Some(ch) = normalize_snippet_char(raw_ch) else {
+            continue;
+        };
+        if ch == ' ' {
+            if !prev_ws && len > 0 && len < app_vm::MAX_STR_LEN {
                 out[len] = b' ';
                 len += 1;
                 prev_ws = true;
             }
-        } else if (0x20..=0x7E).contains(&b) {
-            out[len] = b;
-            len += 1;
-            prev_ws = false;
+            continue;
         }
+        let encoded = ch.encode_utf8(&mut tmp).as_bytes();
+        if len + encoded.len() > app_vm::MAX_STR_LEN {
+            break;
+        }
+        out[len..len + encoded.len()].copy_from_slice(encoded);
+        len += encoded.len();
+        prev_ws = false;
     }
     while len > 0 && out[len - 1] == b' ' {
         len -= 1;
@@ -468,8 +512,46 @@ impl OsService for NetService {
                         let _ = out.write_str("Offline");
                     }
                 }
-                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+                #[cfg(all(feature = "drv-eth-p4", not(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))))]
+                {
+                    let (tx, rx) = crate::drivers::eth_p4::pkt_counts();
+                    let _ = write!(out, "ETH TX {} / RX {} pkts", tx, rx);
+                }
+                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3", feature = "drv-eth-p4")))]
                 let _ = out.write_str("No network driver");
+                true
+            }
+            "net_link" => {
+                #[cfg(feature = "drv-eth-p4")]
+                if crate::drivers::eth_p4::is_online() {
+                    let (_, speed, _) = crate::drivers::eth_p4::link_info();
+                    let _ = write!(out, "Eth {}M", speed);
+                    return true;
+                }
+                #[cfg(feature = "chip-esp32p4")]
+                {
+                    let (buf, len) = crate::drivers::wifi::connected_ssid();
+                    if len > 0 {
+                        let _ = out.write_str(core::str::from_utf8(&buf[..len]).unwrap_or("Wi-Fi"));
+                        return true;
+                    }
+                }
+                #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+                {
+                    if let Some(info) = crate::drivers::wifi_s3::connection_info() {
+                        let len = (info.ssid_len as usize).min(info.ssid.len());
+                        if len > 0 {
+                            let _ = out.write_str(core::str::from_utf8(&info.ssid[..len]).unwrap_or("Wi-Fi"));
+                            return true;
+                        }
+                    }
+                }
+                #[cfg(feature = "drv-eth-p4")]
+                if crate::drivers::eth_p4::is_link_up() {
+                    let _ = out.write_str("Eth DHCP...");
+                    return true;
+                }
+                let _ = out.write_str("Offline");
                 true
             }
             "eth" => {

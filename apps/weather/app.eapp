@@ -1,7 +1,7 @@
 STATE|url="http://wttr.in/Hanoi?format=3"
 STATE|weather="Tap a city or Fetch to load live weather"
 ICON|wifi
-H|Weather|{clock} · {wifi_ssid}
+H|Weather|{clock} · {net_link}
 COL|8|1|0
 COL|6|0|96|0|14|card|16
 TEXT|Live Forecast ({fetch_status})|1|muted|center

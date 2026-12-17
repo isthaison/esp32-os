@@ -285,9 +285,13 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
                 return Ok(());
             }
             if let Some(name) = strip_sd_prefix(other) {
-                let mut buf = vec![0u8; storage::MAX_FILE_SIZE];
-                let len = crate::drivers::sdcard::read_file(name, &mut buf)?;
-                write_text_or_binary(out, &buf[..len]);
+                let buf = crate::drivers::sdcard::read_file_bounded(name, storage::MAX_FILE_SIZE)?;
+                write_text_or_binary(out, &buf);
+                if let Some(sz) = crate::drivers::sdcard::file_size(name) {
+                    if (sz as usize) > buf.len() {
+                        let _ = writeln!(out, "... (truncated to {} of {} B)", buf.len(), sz);
+                    }
+                }
                 return Ok(());
             }
             if let Some(id) = strip_apps_prefix(other) {
@@ -354,6 +358,11 @@ pub fn copy_file(src: &str, dst: &str) -> Result<usize, &'static str> {
         return Ok(n);
     }
     if let Some(name) = strip_sd_prefix(s) {
+        if let Some(sz) = crate::drivers::sdcard::file_size(name) {
+            if (sz as usize) > storage::MAX_FILE_SIZE {
+                return Err("source exceeds 4096 B flash limit");
+            }
+        }
         let buf = crate::drivers::sdcard::read_file_bounded(name, storage::MAX_FILE_SIZE + 1)?;
         if buf.len() > storage::MAX_FILE_SIZE {
             return Err("source exceeds 4096 B flash limit");

@@ -473,14 +473,19 @@ pub fn slider(
     }
 }
 
-/// Map a touch X coordinate inside `rect` to `[min, max]`.
+/// Map a touch X coordinate inside `rect` to `[min, max]`, aligned with `slider()` geometry.
 pub fn slider_value(x: i32, rect: (i32, i32, i32, i32), min: u32, max: u32) -> u32 {
-    let (rx, _, rw, _) = rect;
-    let knob_d = 18;
-    let usable = (rw - knob_d).max(1);
-    let rel = (x - (rx + knob_d / 2)).clamp(0, usable) as u32;
+    let (rx, _, rw, rh) = rect;
+    let knob_w = if rh >= 40 {
+        24
+    } else {
+        34.min(rw / 4).max(22)
+    };
+    let usable = (rw - knob_w).max(1);
+    let rel = (x - (rx + knob_w / 2)).clamp(0, usable) as u32;
+    let usable_u = usable as u32;
     let span = max.saturating_sub(min);
-    min + (rel * span + usable as u32 / 2) / usable as u32
+    min + (rel.saturating_mul(span).saturating_add(usable_u / 2)) / usable_u
 }
 
 /// Hit-test a slider rect with generous touch margin without overlapping neighbors.

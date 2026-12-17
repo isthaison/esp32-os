@@ -927,6 +927,11 @@ fn has_event_handler(script: &str, event: &str) -> bool {
     false
 }
 
+#[inline]
+fn slider_track_rect(rect: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    (rect.0, rect.1 + 14, rect.2, (rect.3 - 14).max(28))
+}
+
 fn apply_slider_change(
     script: &str,
     state_key: &str,
@@ -981,7 +986,7 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
             } = tree.kinds[i]
             {
                 let r = tree.layout.nodes[i].rect;
-                let track_rect = (r.0, r.1 - scroll + 14, r.2, (r.3 - 14).max(18));
+                let track_rect = slider_track_rect((r.0, r.1 - scroll, r.2, r.3));
                 if components::slider_hit(start_x, start_y, track_rect) {
                     let val = components::slider_value(cur_x, track_rect, min_val, max_val);
                     let prev = services::live_slider_value(on_change)
@@ -1234,7 +1239,7 @@ fn draw_script(
                 let val_w = Canvas::text_width(val_s.as_str(), 1);
                 draw_template_left(canvas, x + 2, y, w - val_w - 12, label, theme::text_dim());
                 canvas.text_right(x + w - 2, y, val_s.as_str(), 1, theme::text());
-                let track_rect = (x, y + 14, w, (h - 14).max(28));
+                let track_rect = slider_track_rect((x, y, w, h));
                 let active = components::is_pressed(frame.press_pos, track_rect, 6);
                 components::slider(canvas, track_rect, val, min_val, max_val, theme::accent(), active);
             }
@@ -1709,7 +1714,7 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
                 on_change,
                 ..
             } => {
-                let track_rect = (rect.0, rect.1 + 14, rect.2, (rect.3 - 14).max(18));
+                let track_rect = slider_track_rect(rect);
                 let val = components::slider_value(x, track_rect, min_val, max_val);
                 apply_slider_change(script, state_key, on_change, val, true);
                 return;

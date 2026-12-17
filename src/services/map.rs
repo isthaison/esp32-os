@@ -196,8 +196,10 @@ static MAP: Mutex<MapState> = Mutex::new(MapState {
 
 // ── Google Maps 256x256 PNG Tile Cache & Async HTTP Fetchers ──────────────────
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-const MAX_CACHED_TILES: usize = 6;
+#[cfg(all(feature = "chip-esp32p4", any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
+const MAX_CACHED_TILES: usize = 18;
+#[cfg(all(not(feature = "chip-esp32p4"), any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
+const MAX_CACHED_TILES: usize = 12;
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1315,6 +1317,7 @@ pub fn draw_view(
 
         let center_tx = (center_wx >> 8) as i32;
         let center_ty = (center_wy >> 8) as i32;
+        let now_ms = crate::kernel::time::millis();
         let mut best_missing: Option<(i32, TileKey)> = None;
 
         TILE_STORE.with(|st| {
@@ -1335,7 +1338,9 @@ pub fn draw_view(
                         let dst_y = cy + ((ty as i64 * 256) - center_wy) as i32;
                         canvas.blit_rgb565(dst_x, dst_y, 256, 256, &tile.pixels, (ix, iy, iw, ih));
                         live_tiles_drawn = live_tiles_drawn.saturating_add(1);
-                    } else {
+                    } else if !(st.failed_key == Some(key)
+                        && now_ms.saturating_sub(st.failed_at_ms) < 8_000)
+                    {
                         let dist = (tx_raw - center_tx).abs() + (ty - center_ty).abs();
                         if best_missing.map_or(true, |(bd, _)| dist < bd) {
                             best_missing = Some((dist, key));
@@ -1415,8 +1420,11 @@ pub fn draw_view(
         6..=8 => "50 km",
         9..=10 => "10 km",
         11..=12 => "2 km",
-        13..=14 => "500 m",
-        _ => "100 m",
+        13 => "1 km",
+        14 => "500 m",
+        15 => "250 m",
+        16 => "100 m",
+        _ => "50 m",
     };
     canvas.round_rect(ix + 6, iy + ih - 30, 86, 24, 8, badge_bg);
     canvas.hline(ix + 14, iy + ih - 12, 32, badge_fg);
@@ -1427,9 +1435,11 @@ pub fn draw_view(
     let status_lbl = if live_tiles_drawn > 0 { "Live" } else { tile_status };
     let mut zbuf = crate::gui::canvas::FmtBuf::<40>::new();
     let _ = write!(zbuf, "Google Maps · {} · Z{}", status_lbl, zoom);
-    let zw = (crate::gui::canvas::Canvas::text_width(zbuf.as_str(), 1) + 16).min(iw - 104);
+    let zw = (crate::gui::canvas::Canvas::text_width(zbuf.as_str(), 1) + 16)
+        .min((iw - 104).max(60));
     canvas.round_rect(ix + iw - zw - 6, iy + ih - 30, zw, 24, 8, badge_bg);
-    canvas.text(ix + iw - zw + 2, iy + ih - 24, zbuf.as_str(), 1, badge_fg);
+    let zfit = crate::gui::canvas::truncate_px(zbuf.as_str(), (zw - 16).max(24), 1);
+    canvas.text(ix + iw - zw + 2, iy + ih - 24, zfit, 1, badge_fg);
 
     canvas.round_rect_stroke(rx, ry, rw, rh, 16, rgb(70, 78, 92));
     true

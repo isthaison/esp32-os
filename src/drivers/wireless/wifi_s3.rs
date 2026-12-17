@@ -197,6 +197,8 @@ pub fn request_connect_no_save(ssid: &str, password: &str) -> bool {
 }
 
 async fn wifi_task(mut controller: WifiController<'static>) {
+    let mut loop_ticks: u32 = 0;
+
     loop {
         let do_disconnect = STATE.with(|s| {
             if s.disconnect_requested {
@@ -252,6 +254,10 @@ async fn wifi_task(mut controller: WifiController<'static>) {
         if let Some((ssid_buf, slen, pass_buf, plen)) = do_connect {
             let ssid_str = core::str::from_utf8(&ssid_buf[..slen]).unwrap_or("");
             let pass_str = core::str::from_utf8(&pass_buf[..plen]).unwrap_or("");
+            // Disconnect cleanly first when switching networks so esp-radio accepts new STA config.
+            if controller.is_connected() {
+                let _ = controller.disconnect_async().await;
+            }
             let auth = if pass_str.is_empty() {
                 Ok(AuthenticationMethodConfig::Open)
             } else {
@@ -375,6 +381,47 @@ async fn wifi_task(mut controller: WifiController<'static>) {
             }
             #[cfg(feature = "has-display")]
             crate::gui::mark_dirty();
+        }
+
+        loop_ticks = loop_ticks.wrapping_add(1);
+        // Monitor STA association loss every 500 ms and refresh RSSI every 5 s while idle.
+        if loop_ticks % 10 == 0 {
+            let (is_conn, idle_now) = STATE.with(|s| {
+                (
+                    s.connect_status == ConnectStatus::Connected,
+                    !s.connect_requested && !s.disconnect_requested && !s.scanning,
+                )
+            });
+            if is_conn && idle_now {
+                if !controller.is_connected() {
+                    STATE.with(|s| {
+                        s.connect_status = ConnectStatus::Idle;
+                        s.connection_info = None;
+                    });
+                    kprintln!("wifi: AP link lost");
+                    #[cfg(feature = "has-display")]
+                    crate::gui::mark_dirty();
+                } else if loop_ticks % 100 == 0 {
+                    if let Ok(rssi_val) = controller.rssi() {
+                        let clamped = rssi_val.clamp(-128, 127) as i8;
+                        let changed = STATE.with(|s| {
+                            if let Some(info) = s.connection_info.as_mut() {
+                                let delta = info.rssi.map_or(i8::MAX, |prev| prev.saturating_sub(clamped).abs());
+                                info.rssi = Some(clamped);
+                                delta >= 2
+                            } else {
+                                false
+                            }
+                        });
+                        #[cfg(feature = "has-display")]
+                        if changed {
+                            crate::gui::mark_dirty();
+                        }
+                        #[cfg(not(feature = "has-display"))]
+                        let _ = changed;
+                    }
+                }
+            }
         }
 
         time::sleep_ms(50).await;

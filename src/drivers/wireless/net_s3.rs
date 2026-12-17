@@ -195,30 +195,33 @@ async fn net_task(mut phy: WifiPhy) {
         }
         was_connected = connected;
 
+        if !connected {
+            time::sleep_ms(50).await;
+            continue;
+        }
+
         let ts = Instant::from_millis(time::millis() as i64);
         iface.poll(ts, &mut phy, &mut sockets);
 
-        if connected {
-            match super::http::poll_dhcp_events(
-                &mut iface,
-                &mut sockets,
-                dhcp_handle,
-                dns_handle,
-                tcp_handle,
-                &HTTP,
-            ) {
-                Some(super::http::DhcpOutcome::Configured(octets)) => {
-                    NET.with(|n| n.ip = Some(octets));
-                    if !crate::kernel::time::is_wall_synced() {
-                        let _ = request_time_sync();
-                    }
+        match super::http::poll_dhcp_events(
+            &mut iface,
+            &mut sockets,
+            dhcp_handle,
+            dns_handle,
+            tcp_handle,
+            &HTTP,
+        ) {
+            Some(super::http::DhcpOutcome::Configured(octets)) => {
+                NET.with(|n| n.ip = Some(octets));
+                if !crate::kernel::time::is_wall_synced() {
+                    let _ = request_time_sync();
                 }
-                Some(super::http::DhcpOutcome::Deconfigured) => {
-                    NET.with(|n| n.ip = None);
-                    phase = ClientPhase::Idle;
-                }
-                None => {}
             }
+            Some(super::http::DhcpOutcome::Deconfigured) => {
+                NET.with(|n| n.ip = None);
+                phase = ClientPhase::Idle;
+            }
+            None => {}
         }
 
         // Advance HTTP client state machine.

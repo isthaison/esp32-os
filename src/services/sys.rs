@@ -8,6 +8,42 @@ use super::OsService;
 
 pub struct SysService;
 
+/// Return `true` if `name` is an essential kernel/driver task that must not be terminated.
+pub fn is_protected_task(name: &str) -> bool {
+    matches!(
+        name,
+        "gui"
+            | "shell"
+            | "net"
+            | "net-c6"
+            | "eth-p4"
+            | "wifi"
+            | "wifi-auto"
+            | "ble"
+            | "idle"
+            | "touch"
+            | "button"
+            | "usb-remote"
+            | "heartbeat"
+            | "housekeeping"
+    )
+}
+
+/// Terminate user task `id` unless it is an essential OS driver/kernel task.
+pub fn kill_task(id: u32) -> Result<&'static str, &'static str> {
+    let tasks = executor::EXECUTOR.task_info();
+    if let Some(t) = tasks.iter().find(|t| t.id == id) {
+        if is_protected_task(t.name) {
+            return Err("Protected system task");
+        }
+    }
+    if executor::EXECUTOR.kill(id) {
+        Ok("Task terminated")
+    } else {
+        Err("Task already finished")
+    }
+}
+
 /// Launch any React Native app by ID (installed in Flash `/apps` or built-in system `.eapp`).
 pub fn open_rn_app(app_id: &str) -> Option<&'static str> {
     if pkg::launch(app_id).is_ok() {
@@ -100,17 +136,9 @@ impl OsService for SysService {
             let Ok(id) = id_str.parse::<u32>() else {
                 return Some("Select a task first");
             };
-            let tasks = executor::EXECUTOR.task_info();
-            if let Some(t) = tasks.iter().find(|t| t.id == id) {
-                if matches!(t.name, "gui" | "shell" | "net" | "wifi" | "idle" | "touch") {
-                    return Some("Protected system task");
-                }
-            }
-            return if executor::EXECUTOR.kill(id) {
-                Some("Task terminated")
-            } else {
-                Some("Task already finished")
-            };
+            return Some(match kill_task(id) {
+                Ok(msg) | Err(msg) => msg,
+            });
         }
         match cmd {
             "tasks" => open_rn_app("tasks"),

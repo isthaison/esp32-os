@@ -1012,10 +1012,9 @@ fn cmd_kill(args: &[&str]) {
         console::print_fmt(format_args!("usage: kill <id>\r\n"));
         return;
     };
-    if executor::EXECUTOR.kill(id as u32) {
-        console::print_fmt(format_args!("task {} aborted\r\n", id));
-    } else {
-        console::print_fmt(format_args!("no task with id {}\r\n", id));
+    match crate::services::sys::kill_task(id as u32) {
+        Ok(_) => console::print_fmt(format_args!("task {} aborted\r\n", id)),
+        Err(reason) => console::print_fmt(format_args!("kill {}: {}\r\n", id, reason)),
     }
 }
 

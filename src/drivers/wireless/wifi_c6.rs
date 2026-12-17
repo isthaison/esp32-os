@@ -149,6 +149,7 @@ impl WifiState {
 }
 
 static STATE: Mutex<WifiState> = Mutex::new(WifiState::new());
+static SCAN_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
 
 // ── Minimal protobuf helpers ──────────────────────────────────────────────────
 
@@ -778,6 +779,7 @@ pub fn is_ready() -> bool {
 }
 
 pub fn on_c6_restart() {
+    SCAN_TASK_RUNNING.store(false, Ordering::Release);
     STATE.with(|s| {
         s.ready = false;
         s.started = false;
@@ -809,8 +811,12 @@ pub fn connection_info() -> Option<ConnectionInfo> {
     STATE.with(|s| s.connection_info)
 }
 
-/// Trigger a blocking Wi-Fi scan and fetch up to `max_aps` AP records.
-pub fn scan(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
+fn mark_ui_dirty() {
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+fn start_nonblocking_scan() -> Result<(), &'static str> {
     if !is_ready() {
         start_sta()?;
     }
@@ -842,17 +848,10 @@ pub fn scan(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
             }
         }
     }
+    Ok(())
+}
 
-    // Wait for Event_StaScanDone (up to ~6 s); keep the SDIO link drained meanwhile.
-    let delay = esp_hal::delay::Delay::new();
-    for _ in 0..120 {
-        poll_events();
-        if !STATE.with(|s| s.scanning) {
-            break;
-        }
-        delay.delay_millis(50);
-    }
-
+fn fetch_and_store_ap_records(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
     let mut rec_req = Vec::new();
     pb_write_u32(&mut rec_req, 1, max_aps.clamp(1, 20));
     let records = rpc_call(
@@ -896,6 +895,23 @@ pub fn scan(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
         }
     });
     Ok(aps)
+}
+
+/// Trigger a blocking Wi-Fi scan (for shell `wifi scan`) and fetch up to `max_aps` AP records.
+pub fn scan(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
+    start_nonblocking_scan()?;
+
+    // Wait for Event_StaScanDone (up to ~6 s); keep the SDIO link drained meanwhile.
+    let delay = esp_hal::delay::Delay::new();
+    for _ in 0..120 {
+        poll_events();
+        if !STATE.with(|s| s.scanning) {
+            break;
+        }
+        delay.delay_millis(50);
+    }
+
+    fetch_and_store_ap_records(max_aps)
 }
 
 fn parse_ap_record(rec: &[u8]) -> ApRecord {
@@ -1024,19 +1040,44 @@ pub fn disconnect() -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Request a blocking C6 scan from GUI/shell code. The result is cached in
-/// `aps()` and can be rendered by the normal Wi-Fi app.
-pub fn request_scan() -> bool {
+/// Start a non-blocking C6 Wi-Fi scan in the cooperative executor and refresh `aps()` when complete.
+pub fn request_scan_async() -> Result<(), &'static str> {
     if !c6_link::is_ready() {
-        return false;
+        return Err("C6 SDIO link not ready");
     }
-    if start_sta().is_err() {
-        return false;
+    if SCAN_TASK_RUNNING.swap(true, Ordering::AcqRel) {
+        return Ok(());
     }
-    match scan(MAX_APS as u32) {
-        Ok(_) => true,
-        Err(_) => false,
+    if let Err(e) = start_nonblocking_scan() {
+        SCAN_TASK_RUNNING.store(false, Ordering::Release);
+        return Err(e);
     }
+    mark_ui_dirty();
+    crate::kernel::executor::spawn("wifi-scan", async {
+        for _ in 0..120 {
+            crate::kernel::time::sleep_ms(50).await;
+            if !c6_link::is_ready() || !is_ready() {
+                break;
+            }
+            poll_events();
+            if !STATE.with(|s| s.scanning) {
+                break;
+            }
+        }
+        if c6_link::is_ready() && is_ready() {
+            let _ = fetch_and_store_ap_records(MAX_APS as u32);
+        } else {
+            STATE.with(|s| s.scanning = false);
+        }
+        SCAN_TASK_RUNNING.store(false, Ordering::Release);
+        mark_ui_dirty();
+    });
+    Ok(())
+}
+
+/// Request a non-blocking C6 scan from GUI/shell code (`true` if started).
+pub fn request_scan() -> bool {
+    request_scan_async().is_ok()
 }
 
 pub fn request_connect(ssid: &str, password: &str) -> bool {

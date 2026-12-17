@@ -391,6 +391,7 @@ impl OsService for NetService {
                 let st = match crate::drivers::wifi::connect_status() {
                     crate::drivers::wifi::ConnectStatus::Connected => "Connected",
                     crate::drivers::wifi::ConnectStatus::Connecting => "Connecting...",
+                    _ if crate::drivers::wifi::is_scanning() => "Scanning...",
                     crate::drivers::wifi::ConnectStatus::Failed => "Failed",
                     _ => "Idle",
                 };
@@ -398,6 +399,7 @@ impl OsService for NetService {
                 let st = match crate::drivers::wifi_s3::connect_status() {
                     crate::drivers::wifi_s3::ConnectStatus::Connected => "Connected",
                     crate::drivers::wifi_s3::ConnectStatus::Connecting => "Connecting...",
+                    _ if crate::drivers::wifi_s3::is_scanning() => "Scanning...",
                     crate::drivers::wifi_s3::ConnectStatus::Failed => "Failed",
                     _ => "Idle",
                 };
@@ -704,8 +706,8 @@ impl OsService for NetService {
             "scan" => {
                 #[cfg(feature = "chip-esp32p4")]
                 {
-                    return match crate::drivers::wifi::scan(crate::drivers::wifi::MAX_APS as u32) {
-                        Ok(_) => Some("Wi-Fi scan complete"),
+                    return match crate::drivers::wifi::request_scan_async() {
+                        Ok(()) => Some("Scanning Wi-Fi..."),
                         Err(e) => Some(e),
                     };
                 }

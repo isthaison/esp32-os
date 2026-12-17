@@ -1,7 +1,7 @@
 //! Audio OS service (`beep:<freq>:<ms>`, `beep:vol:<pct>`, `beep:say:<text>`, `beep:wav:<file>`, `{volume}`, `{alarm_voice_src}`).
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 
 use crate::kernel::{app_vm, config, storage};
 
@@ -10,6 +10,40 @@ use super::OsService;
 static MIC_SAMPLED: AtomicBool = AtomicBool::new(false);
 static MIC_PEAK: AtomicU16 = AtomicU16::new(0);
 static MIC_RMS: AtomicU16 = AtomicU16::new(0);
+static PRE_MUTE_VOL: AtomicU8 = AtomicU8::new(70);
+
+fn current_volume() -> u8 {
+    #[cfg(feature = "drv-audio-es8311")]
+    {
+        crate::drivers::audio::info()
+            .map(|i| i.volume)
+            .unwrap_or(config::current().volume)
+    }
+    #[cfg(not(feature = "drv-audio-es8311"))]
+    {
+        config::current().volume
+    }
+}
+
+fn apply_volume(pct: u8) -> u8 {
+    let clamped = pct.min(100);
+    #[cfg(feature = "has-display")]
+    crate::gui::set_volume_live(clamped);
+    #[cfg(not(feature = "has-display"))]
+    {
+        #[cfg(feature = "drv-audio-es8311")]
+        let _ = crate::drivers::audio::set_volume(clamped);
+        config::set_volume(clamped);
+    }
+    clamped
+}
+
+#[cfg(feature = "drv-audio-es8311")]
+fn store_mic_stats(st: crate::drivers::audio::MicStats) {
+    MIC_PEAK.store(st.peak.unsigned_abs(), Ordering::Relaxed);
+    MIC_RMS.store(st.rms, Ordering::Relaxed);
+    MIC_SAMPLED.store(true, Ordering::Relaxed);
+}
 
 const MAX_WAV_BYTES: usize = 131_072;
 
@@ -218,9 +252,7 @@ impl OsService for AudioService {
             {
                 return match crate::drivers::audio::record_stats(350) {
                     Ok(st) => {
-                        MIC_PEAK.store(st.peak.unsigned_abs(), Ordering::Relaxed);
-                        MIC_RMS.store(st.rms, Ordering::Relaxed);
-                        MIC_SAMPLED.store(true, Ordering::Relaxed);
+                        store_mic_stats(st);
                         Some("Mic sampled")
                     }
                     Err(e) => Some(e),
@@ -234,9 +266,7 @@ impl OsService for AudioService {
             {
                 return match crate::drivers::audio::echo(800) {
                     Ok(st) => {
-                        MIC_PEAK.store(st.peak.unsigned_abs(), Ordering::Relaxed);
-                        MIC_RMS.store(st.rms, Ordering::Relaxed);
-                        MIC_SAMPLED.store(true, Ordering::Relaxed);
+                        store_mic_stats(st);
                         Some("Mic echo played")
                     }
                     Err(e) => Some(e),
@@ -247,66 +277,29 @@ impl OsService for AudioService {
         }
         if let Some(vol_str) = cmd.strip_prefix("vol:") {
             if let Ok(v) = vol_str.parse::<u8>() {
-                let clamped = v.min(100);
-                #[cfg(feature = "has-display")]
-                crate::gui::set_volume_live(clamped);
-                #[cfg(not(feature = "has-display"))]
-                {
-                    #[cfg(feature = "drv-audio-es8311")]
-                    let _ = crate::drivers::audio::set_volume(clamped);
-                    config::set_volume(clamped);
-                }
+                apply_volume(v);
             }
             return None;
         }
         match cmd {
             "vol+" => {
-                #[cfg(feature = "drv-audio-es8311")]
-                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
-                #[cfg(not(feature = "drv-audio-es8311"))]
-                let cur = config::current().volume;
-                let next = cur.saturating_add(10).min(100);
-                #[cfg(feature = "has-display")]
-                crate::gui::set_volume_live(next);
-                #[cfg(not(feature = "has-display"))]
-                {
-                    #[cfg(feature = "drv-audio-es8311")]
-                    let _ = crate::drivers::audio::set_volume(next);
-                    config::set_volume(next);
-                }
+                apply_volume(current_volume().saturating_add(10));
                 return Some("Volume +");
             }
             "vol-" => {
-                #[cfg(feature = "drv-audio-es8311")]
-                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
-                #[cfg(not(feature = "drv-audio-es8311"))]
-                let cur = config::current().volume;
-                let next = cur.saturating_sub(10);
-                #[cfg(feature = "has-display")]
-                crate::gui::set_volume_live(next);
-                #[cfg(not(feature = "has-display"))]
-                {
-                    #[cfg(feature = "drv-audio-es8311")]
-                    let _ = crate::drivers::audio::set_volume(next);
-                    config::set_volume(next);
-                }
+                apply_volume(current_volume().saturating_sub(10));
                 return Some("Volume -");
             }
             "mute" => {
-                #[cfg(feature = "drv-audio-es8311")]
-                let cur = crate::drivers::audio::info().map(|i| i.volume).unwrap_or(config::current().volume);
-                #[cfg(not(feature = "drv-audio-es8311"))]
-                let cur = config::current().volume;
-                let next = if cur == 0 { 70 } else { 0 };
-                #[cfg(feature = "has-display")]
-                crate::gui::set_volume_live(next);
-                #[cfg(not(feature = "has-display"))]
-                {
-                    #[cfg(feature = "drv-audio-es8311")]
-                    let _ = crate::drivers::audio::set_volume(next);
-                    config::set_volume(next);
-                }
-                return Some("Audio mute toggled");
+                let cur = current_volume();
+                let (next, msg) = if cur == 0 {
+                    (PRE_MUTE_VOL.load(Ordering::Relaxed).clamp(10, 100), "Audio unmuted")
+                } else {
+                    PRE_MUTE_VOL.store(cur, Ordering::Relaxed);
+                    (0, "Audio muted")
+                };
+                apply_volume(next);
+                return Some(msg);
             }
             _ => {}
         }

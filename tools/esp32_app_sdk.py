@@ -272,6 +272,48 @@ def validate_eapp_text(app_name: str, text: str) -> list[str]:
     return errors
 
 
+_VALID_SLATE_RADII = {7, 14, 16}
+_FORBIDDEN_HEX_COLORS = {"#14B8A6", "#8A5CF6", "#333333", "#1E1E1E", "#222222"}
+_TOUCH_TARGET_KEYS = {"row", "infoRow", "statusRow", "ledCard", "banner", "actions", "card"}
+
+
+def validate_design_system(app_name: str, tsx_source: str) -> list[str]:
+    """Validate an app's StyleSheet.create rules against the ESP32-OS Tactile Slate standard."""
+    errors: list[str] = []
+    sheets = _parse_stylesheet(tsx_source)
+    for cls_name, props in sheets.items():
+        bg = props.get("backgroundColor", "")
+        if bg.upper() in _FORBIDDEN_HEX_COLORS:
+            errors.append(
+                f"{app_name}: style '{cls_name}' uses off-spec hex '{bg}' (use semantic tokens or iOS palette)"
+            )
+        rad_s = props.get("borderRadius")
+        h_s = props.get("height")
+        if rad_s is not None:
+            try:
+                rad = int(rad_s)
+                capsule = int(h_s) // 2 if h_s is not None and int(h_s) > 0 else None
+                if rad not in _VALID_SLATE_RADII and rad != capsule:
+                    errors.append(
+                        f"{app_name}: style '{cls_name}' borderRadius={rad} violates Tactile Slate (allowed: 7, 14, 16, or capsule height/2)"
+                    )
+                if bg == "card" and rad not in (14, 16):
+                    errors.append(
+                        f"{app_name}: card style '{cls_name}' borderRadius={rad} should be 14 (row) or 16 (hero/tile)"
+                    )
+            except ValueError:
+                errors.append(f"{app_name}: style '{cls_name}' has non-integer borderRadius '{rad_s}'")
+        if cls_name in _TOUCH_TARGET_KEYS and h_s is not None:
+            try:
+                if int(h_s) < 42:
+                    errors.append(
+                        f"{app_name}: interactive style '{cls_name}' height={h_s} < 42 px minimum touch target"
+                    )
+            except ValueError:
+                pass
+    return errors
+
+
 def validate_app_dir(app_dir: Path) -> list[str]:
     errors: list[str] = []
     manifest_path = app_dir / "manifest.json"
@@ -308,8 +350,9 @@ def validate_app_dir(app_dir: Path) -> list[str]:
 
     tsx_path = app_dir / "App.tsx"
     if tsx_path.is_file():
+        tsx_text = tsx_path.read_text(encoding="utf-8")
         try:
-            expected_eapp = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+            expected_eapp = compile_tsx_to_eapp(tsx_text)
         except Exception as exc:
             errors.append(f"{app_dir.name}: App.tsx failed to compile ({exc})")
         else:
@@ -317,6 +360,7 @@ def validate_app_dir(app_dir: Path) -> list[str]:
                 errors.append(
                     f"{app_dir.name}: app.eapp is out of sync with App.tsx (run esp32_app_sdk.py build {app_dir.name})"
                 )
+        errors.extend(validate_design_system(app_dir.name, tsx_text))
 
     errors.extend(validate_eapp_text(app_dir.name, text))
     return errors
@@ -4147,7 +4191,30 @@ const styles = StyleSheet.create({
         print("DIR VALIDATOR TEST FAILED:", dir_val_checks, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks)
+    # 15. Tactile Slate design system validator checks
+    design_checks = [
+        validate_design_system(
+            "ok_slate",
+            'const styles = StyleSheet.create({ row: { height: 44, backgroundColor: "card", borderRadius: 14 }, badge: { width: 28, height: 28, borderRadius: 7 }, pill: { height: 44, borderRadius: 22 } });',
+        ) == [],
+        any("borderRadius=12" in e for e in validate_design_system(
+            "bad_rad",
+            'const styles = StyleSheet.create({ row: { height: 44, backgroundColor: "card", borderRadius: 12 } });',
+        )),
+        any("off-spec hex" in e for e in validate_design_system(
+            "bad_hex",
+            'const styles = StyleSheet.create({ card: { height: 44, backgroundColor: "#333333", borderRadius: 14 } });',
+        )),
+        any("minimum touch target" in e for e in validate_design_system(
+            "bad_height",
+            'const styles = StyleSheet.create({ row: { height: 32, backgroundColor: "card", borderRadius: 14 } });',
+        )),
+    ]
+    if not all(design_checks):
+        print("DESIGN VALIDATOR TEST FAILED:", design_checks, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

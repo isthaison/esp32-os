@@ -332,7 +332,7 @@
       <div class="brand"><span class="brand-dot"></span> ESP32-OS</div>
       <nav class="nav-links">
         <a class="glass-pill primary" href="#flash">Web Flasher</a>
-        <a class="glass-pill" href="#boards">Boards (11)</a>
+        <a class="glass-pill" href="#boards">Boards (12)</a>
         <a class="glass-pill" href="#showcase">UI Showcase</a>
         <a class="glass-pill" href="#apps">Apps (31)</a>
         <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">Releases</a>
@@ -347,12 +347,12 @@
       </p>
       <div class="hero-actions">
         <a class="glass-pill primary" href="#flash">Flash ESP32-OS via USB</a>
-        <a class="glass-pill" href="#boards">Browse 11 Boards</a>
+        <a class="glass-pill" href="#boards">Browse 12 Boards</a>
         <a class="glass-pill" href="#showcase">Live Screenshots</a>
         <a class="glass-pill" href="store/index.json">Official Store JSON</a>
       </div>
       <div class="stats-grid">
-        <div class="glass-card stat-box"><div class="stat-val">11</div><div class="stat-lbl">Supported ESP32 Boards</div></div>
+        <div class="glass-card stat-box"><div class="stat-val">12</div><div class="stat-lbl">Supported ESP32 Boards</div></div>
         <div class="glass-card stat-box"><div class="stat-val">31</div><div class="stat-lbl">React Native TSX Apps</div></div>
         <div class="glass-card stat-box"><div class="stat-val">39.9 KiB</div><div class="stat-lbl">Total .eapp Ecosystem</div></div>
         <div class="glass-card stat-box"><div class="stat-val">20ms</div><div class="stat-lbl">Tactile Slate Frame Draw</div></div>
@@ -401,12 +401,12 @@
     <section id="boards">
       <div class="sec-head">
         <div>
-          <h2>Supported Hardware Boards (11 Boards)</h2>
+          <h2>Supported Hardware Boards (12 Boards)</h2>
           <p>Every supported ESP32-P4 and ESP32-S3 board with its display form-factor preview, peripherals, and one-click Web Flasher selector.</p>
         </div>
         <div class="filter-bar" style="margin-bottom:0">
-          <button class="glass-pill active" onclick="filterBoards('all', this)">All (11)</button>
-          <button class="glass-pill" onclick="filterBoards('p4', this)">ESP32-P4 (3)</button>
+          <button class="glass-pill active" onclick="filterBoards('all', this)">All (12)</button>
+          <button class="glass-pill" onclick="filterBoards('p4', this)">ESP32-P4 (4)</button>
           <button class="glass-pill" onclick="filterBoards('s3', this)">ESP32-S3 (8)</button>
         </div>
       </div>
@@ -480,6 +480,24 @@
             <div class="board-actions">
               <button class="glass-pill sm primary" onclick="jumpToFlash('p4-7b')">Flash Board</button>
               <button class="glass-pill sm" onclick="jumpToShowcase('p4-7b')">UI Showcase</button>
+              
+            </div>
+          </div>
+        </article>
+        <article class="glass-card board-card" data-soc="p4">
+          <div class="board-img-wrap" onclick="openLightbox('boards/waveshare-p4-nano.svg', 'Waveshare ESP32-P4-NANO (UART Console (Headless))')">
+            <img src="boards/waveshare-p4-nano.svg" alt="Waveshare ESP32-P4-NANO" loading="lazy" />
+          </div>
+          <div class="board-meta">
+            <div class="shot-head">
+              <h3>Waveshare ESP32-P4-NANO</h3>
+              <span class="pill-badge">ESP32-P4</span>
+            </div>
+            <p class="shot-board">UART Console (Headless)</p>
+            <p class="shot-desc">RMII Ethernet, C6 Wi-Fi/BLE, ES8311 Audio, PCF85063 RTC, SC2336 CSI</p>
+            <div class="board-actions">
+              <button class="glass-pill sm primary" onclick="jumpToFlash('waveshare-p4-nano')">Flash Board</button>
+              <button class="glass-pill sm" onclick="jumpToShowcase('waveshare-p4-nano')">UI Showcase</button>
               
             </div>
           </div>
@@ -616,19 +634,19 @@
     <section id="showcase">
       <div class="sec-head">
         <div>
-          <h2>UI Showcase — Every Supported Board (15 Screens)</h2>
-          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Tactile Slate UI layouts for all 11 boards. Tap any screen to zoom.</p>
+          <h2>UI Showcase — Every Supported Board (16 Screens)</h2>
+          <p>Live framebuffer captures from connected ESP32-P4 &amp; ESP32-S3 boards plus responsive Tactile Slate UI layouts for all 12 boards. Tap any screen to zoom.</p>
         </div>
       </div>
       <div class="showcase-controls">
         <div class="filter-bar" style="margin-bottom:0" id="shot-filter-bar">
-          <button class="glass-pill active" onclick="filterShots('all', this)">All (15)</button>
+          <button class="glass-pill active" onclick="filterShots('all', this)">All (16)</button>
           <button class="glass-pill" onclick="filterShots('live', this)">Live Hardware (6)</button>
           <button class="glass-pill" onclick="filterShots('p4', this)">ESP32-P4</button>
           <button class="glass-pill" onclick="filterShots('s3', this)">ESP32-S3</button>
         </div>
         <select id="showcase-board-select" class="showcase-select" onchange="filterShotsByBoard(this.value)">
-          <option value="all">All 11 Boards (15 screens)</option><option value="p4-function-ev">ESP32-P4-Function-EV (4 · Live)</option><option value="waveshare-s3-lcd-4-3">Waveshare ESP32-S3-Touch-LCD-4.3 (2 · Live)</option><option value="s3-lcd-ev-v1-5">ESP32-S3-LCD-EV-Board v1.5 (1 · Preview)</option><option value="p4-7b">Waveshare ESP32-P4-Module-DEV-KIT 7B (1 · Preview)</option><option value="jc1060p470">Guition JC1060P470C (1 · Preview)</option><option value="s3-lcd-7">Waveshare ESP32-S3-Touch-LCD-7 (1 · Preview)</option><option value="t-display-s3-touch">LilyGO T-Display-S3 Touch (1 · Preview)</option><option value="s3-box-3">ESP32-S3-BOX-3 (1 · Preview)</option><option value="s3-8048s043">Sunton ESP32-8048S043 (1 · Preview)</option><option value="crowpanel-s3-7">Elecrow CrowPanel 7&quot; ESP32-S3 (1 · Preview)</option><option value="s3-devkitc-1">ESP32-S3-DevKitC-1 (Headless) (1 · Preview)</option>
+          <option value="all">All 12 Boards (16 screens)</option><option value="p4-function-ev">ESP32-P4-Function-EV (4 · Live)</option><option value="waveshare-s3-lcd-4-3">Waveshare ESP32-S3-Touch-LCD-4.3 (2 · Live)</option><option value="s3-lcd-ev-v1-5">ESP32-S3-LCD-EV-Board v1.5 (1 · Preview)</option><option value="p4-7b">Waveshare ESP32-P4-Module-DEV-KIT 7B (1 · Preview)</option><option value="waveshare-p4-nano">Waveshare ESP32-P4-NANO (1 · Preview)</option><option value="jc1060p470">Guition JC1060P470C (1 · Preview)</option><option value="s3-lcd-7">Waveshare ESP32-S3-Touch-LCD-7 (1 · Preview)</option><option value="t-display-s3-touch">LilyGO T-Display-S3 Touch (1 · Preview)</option><option value="s3-box-3">ESP32-S3-BOX-3 (1 · Preview)</option><option value="s3-8048s043">Sunton ESP32-8048S043 (1 · Preview)</option><option value="crowpanel-s3-7">Elecrow CrowPanel 7&quot; ESP32-S3 (1 · Preview)</option><option value="s3-devkitc-1">ESP32-S3-DevKitC-1 (Headless) (1 · Preview)</option>
         </select>
       </div>
       <div class="shots-grid" id="shots-grid">
@@ -737,7 +755,20 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 1024×600 MIPI-DSI — EK79007, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="p4" data-board-id="jc1060p470" data-live="0" data-idx="8">
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="waveshare-p4-nano" data-live="0" data-idx="8">
+          <div class="shot-frame" onclick="openLightbox('boards/ui-waveshare-p4-nano.svg', 'Waveshare ESP32-P4-NANO UI Layout — Waveshare ESP32-P4-NANO (UART Console (Headless))')">
+            <img src="boards/ui-waveshare-p4-nano.svg" alt="Waveshare ESP32-P4-NANO UI Layout" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="shot-head">
+              <h3>Waveshare ESP32-P4-NANO UI Layout</h3>
+              <span class="pill-badge">Native Layout</span>
+            </div>
+            <p class="shot-board">Waveshare ESP32-P4-NANO · UART Console (Headless)</p>
+            <p class="shot-desc">Adaptive Tactile Slate UI layout for UART Console (Headless) — RMII Ethernet, C6 Wi-Fi/BLE, ES8311 Audio, PCF85063 RTC, SC2336 CSI.</p>
+          </div>
+        </article>
+        <article class="glass-card shot-card" data-soc="p4" data-board-id="jc1060p470" data-live="0" data-idx="9">
           <div class="shot-frame" onclick="openLightbox('boards/ui-jc1060p470.svg', 'Guition JC1060P470C UI Layout — Guition JC1060P470C (7&quot; 1024×600 MIPI-DSI)')">
             <img src="boards/ui-jc1060p470.svg" alt="Guition JC1060P470C UI Layout" loading="lazy" />
           </div>
@@ -750,7 +781,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 1024×600 MIPI-DSI — JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-lcd-7" data-live="0" data-idx="9">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-lcd-7" data-live="0" data-idx="10">
           <div class="shot-frame" onclick="openLightbox('boards/ui-s3-lcd-7.svg', 'Waveshare ESP32-S3-Touch-LCD-7 UI Layout — Waveshare ESP32-S3-Touch-LCD-7 (7&quot; 800×480 RGB565)')">
             <img src="boards/ui-s3-lcd-7.svg" alt="Waveshare ESP32-S3-Touch-LCD-7 UI Layout" loading="lazy" />
           </div>
@@ -763,7 +794,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 800×480 RGB565 — GT911 Touch, CH422G, 8MB Octal PSRAM.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="t-display-s3-touch" data-live="0" data-idx="10">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="t-display-s3-touch" data-live="0" data-idx="11">
           <div class="shot-frame" onclick="openLightbox('boards/ui-t-display-s3-touch.svg', 'LilyGO T-Display-S3 Touch UI Layout — LilyGO T-Display-S3 Touch (1.9&quot; 320×170 I80)')">
             <img src="boards/ui-t-display-s3-touch.svg" alt="LilyGO T-Display-S3 Touch UI Layout" loading="lazy" />
           </div>
@@ -776,7 +807,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 1.9&quot; 320×170 I80 — CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-box-3" data-live="0" data-idx="11">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-box-3" data-live="0" data-idx="12">
           <div class="shot-frame" onclick="openLightbox('boards/ui-s3-box-3.svg', 'ESP32-S3-BOX-3 UI Layout — ESP32-S3-BOX-3 (2.4&quot; 320×240 SPI)')">
             <img src="boards/ui-s3-box-3.svg" alt="ESP32-S3-BOX-3 UI Layout" loading="lazy" />
           </div>
@@ -789,7 +820,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 2.4&quot; 320×240 SPI — ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-8048s043" data-live="0" data-idx="12">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-8048s043" data-live="0" data-idx="13">
           <div class="shot-frame" onclick="openLightbox('boards/ui-s3-8048s043.svg', 'Sunton ESP32-8048S043 UI Layout — Sunton ESP32-8048S043 (4.3&quot; 800×480 RGB565)')">
             <img src="boards/ui-s3-8048s043.svg" alt="Sunton ESP32-8048S043 UI Layout" loading="lazy" />
           </div>
@@ -802,7 +833,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 4.3&quot; 800×480 RGB565 — GT911 Touch, 8MB Octal PSRAM, MicroSD.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="crowpanel-s3-7" data-live="0" data-idx="13">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="crowpanel-s3-7" data-live="0" data-idx="14">
           <div class="shot-frame" onclick="openLightbox('boards/ui-crowpanel-s3-7.svg', 'Elecrow CrowPanel 7&quot; ESP32-S3 UI Layout — Elecrow CrowPanel 7&quot; ESP32-S3 (7&quot; 800×480 RGB565)')">
             <img src="boards/ui-crowpanel-s3-7.svg" alt="Elecrow CrowPanel 7&quot; ESP32-S3 UI Layout" loading="lazy" />
           </div>
@@ -815,7 +846,7 @@
             <p class="shot-desc">Adaptive Tactile Slate UI layout for 7&quot; 800×480 RGB565 — GT911 Touch, Wi-Fi/BLE, UART/I2C Groves.</p>
           </div>
         </article>
-        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-devkitc-1" data-live="0" data-idx="14">
+        <article class="glass-card shot-card" data-soc="s3" data-board-id="s3-devkitc-1" data-live="0" data-idx="15">
           <div class="shot-frame" onclick="openLightbox('boards/ui-s3-devkitc-1.svg', 'ESP32-S3-DevKitC-1 (Headless) UI Layout — ESP32-S3-DevKitC-1 (Headless) (UART Console (Headless))')">
             <img src="boards/ui-s3-devkitc-1.svg" alt="ESP32-S3-DevKitC-1 (Headless) UI Layout" loading="lazy" />
           </div>
@@ -1138,7 +1169,7 @@ python3 tools/build_pages.py</pre>
 
   <script>
     const INLINE_FW_CATALOG = null;
-    const INLINE_BOARD_SPECS = [{"id": "p4-function-ev", "name": "ESP32-P4-Function-EV", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, RMII Ethernet, C6 Wi-Fi/BLE"}, {"id": "waveshare-s3-lcd-4-3", "name": "Waveshare ESP32-S3-Touch-LCD-4.3", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, MicroSD, SRAM Bounce Buffer"}, {"id": "s3-lcd-ev-v1-5", "name": "ESP32-S3-LCD-EV-Board v1.5", "chip": "ESP32-S3", "display": "480\u00d7480 RGB565", "peripherals": "FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "p4-7b", "name": "Waveshare ESP32-P4-Module-DEV-KIT 7B", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "EK79007, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "jc1060p470", "name": "Guition JC1060P470C", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "s3-lcd-7", "name": "Waveshare ESP32-S3-Touch-LCD-7", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, 8MB Octal PSRAM"}, {"id": "t-display-s3-touch", "name": "LilyGO T-Display-S3 Touch", "chip": "ESP32-S3", "display": "1.9\" 320\u00d7170 I80", "peripherals": "CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE"}, {"id": "s3-box-3", "name": "ESP32-S3-BOX-3", "chip": "ESP32-S3", "display": "2.4\" 320\u00d7240 SPI", "peripherals": "ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "s3-8048s043", "name": "Sunton ESP32-8048S043", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, 8MB Octal PSRAM, MicroSD"}, {"id": "crowpanel-s3-7", "name": "Elecrow CrowPanel 7\" ESP32-S3", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, Wi-Fi/BLE, UART/I2C Groves"}, {"id": "s3-devkitc-1", "name": "ESP32-S3-DevKitC-1 (Headless)", "chip": "ESP32-S3", "display": "UART Console (Headless)", "peripherals": "USB-Serial, Dual Pin Headers, Flash /home & /apps"}];
+    const INLINE_BOARD_SPECS = [{"id": "p4-function-ev", "name": "ESP32-P4-Function-EV", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, RMII Ethernet, C6 Wi-Fi/BLE"}, {"id": "waveshare-s3-lcd-4-3", "name": "Waveshare ESP32-S3-Touch-LCD-4.3", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, MicroSD, SRAM Bounce Buffer"}, {"id": "s3-lcd-ev-v1-5", "name": "ESP32-S3-LCD-EV-Board v1.5", "chip": "ESP32-S3", "display": "480\u00d7480 RGB565", "peripherals": "FT5x06 Touch, TCA9554, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "p4-7b", "name": "Waveshare ESP32-P4-Module-DEV-KIT 7B", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "EK79007, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "waveshare-p4-nano", "name": "Waveshare ESP32-P4-NANO", "chip": "ESP32-P4", "display": "UART Console (Headless)", "peripherals": "RMII Ethernet, C6 Wi-Fi/BLE, ES8311 Audio, PCF85063 RTC, SC2336 CSI"}, {"id": "jc1060p470", "name": "Guition JC1060P470C", "chip": "ESP32-P4", "display": "7\" 1024\u00d7600 MIPI-DSI", "peripherals": "JD9165BA, GT911 Touch, ES8311 Audio, C6 SDIO"}, {"id": "s3-lcd-7", "name": "Waveshare ESP32-S3-Touch-LCD-7", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, CH422G, 8MB Octal PSRAM"}, {"id": "t-display-s3-touch", "name": "LilyGO T-Display-S3 Touch", "chip": "ESP32-S3", "display": "1.9\" 320\u00d7170 I80", "peripherals": "CST816S Touch, LiPo Battery ADC, Wi-Fi/BLE"}, {"id": "s3-box-3", "name": "ESP32-S3-BOX-3", "chip": "ESP32-S3", "display": "2.4\" 320\u00d7240 SPI", "peripherals": "ILI9342C, GT911 Touch, ES8311/ES7210, Wi-Fi/BLE"}, {"id": "s3-8048s043", "name": "Sunton ESP32-8048S043", "chip": "ESP32-S3", "display": "4.3\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, 8MB Octal PSRAM, MicroSD"}, {"id": "crowpanel-s3-7", "name": "Elecrow CrowPanel 7\" ESP32-S3", "chip": "ESP32-S3", "display": "7\" 800\u00d7480 RGB565", "peripherals": "GT911 Touch, Wi-Fi/BLE, UART/I2C Groves"}, {"id": "s3-devkitc-1", "name": "ESP32-S3-DevKitC-1 (Headless)", "chip": "ESP32-S3", "display": "UART Console (Headless)", "peripherals": "USB-Serial, Dual Pin Headers, Flash /home & /apps"}];
     let fwCatalog = INLINE_FW_CATALOG;
     let activeAppCat = 'all';
     let lightboxGallery = [];

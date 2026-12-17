@@ -44,7 +44,7 @@ ESP32-OS follows an **Ubuntu-inspired modular kernel + OS Service Bus + React Na
 
 4. **GitHub Pages, Releases & Web Flasher (`tools/`, `.github/workflows/`)**
    - `tools/build_release.py`: Builds `--release` merged `.bin` images (`espflash save-image --merge --skip-padding`, using `partitions/bootloader-p4-v01.bin` for P4), ESP Web Tools manifests (`manifest-<board>.json`), `firmware-catalog.json`, and `SHA256SUMS.txt`.
-   - `tools/build_pages.py`: Generates mobile-responsive `docs/index.html` (Tactile Slate UI Showcase + **ESP Web Tools** `#flash` Web Flasher + 11-board visual gallery with hardware & per-board UI SVGs in `docs/boards/*.svg` + 31-app catalog) and mirrors all compiled `.eapp` packages into `docs/store/` (gitignored, built in CI).
+   - `tools/build_pages.py`: Generates mobile-responsive `docs/index.html` (Tactile Slate UI Showcase + **ESP Web Tools** `#flash` Web Flasher + 12-board visual gallery with hardware & per-board UI SVGs in `docs/boards/*.svg` + 31-app catalog) and mirrors all compiled `.eapp` packages into `docs/store/` (gitignored, built in CI).
    - `tools/capture_showcase.py`: Captures native PNG screenshots from connected P4/S3 boards via PC Studio HTTP MCP (`127.0.0.1:8765/mcp`) with automatic standalone `Esp32McpCore` fallback + `wait_board_ready()` boot-settle check into `docs/screenshots/`.
    - `.github/workflows/release.yml`: Triggered on `v*` tags / `workflow_dispatch` to build & attach merged `.bin` + manifests to GitHub Releases.
    - `.github/workflows/pages.yml`: Triggered on `push` to `main` or `release: [published]`; downloads latest release firmware into `docs/firmware/` (same-origin, zero CORS) and deploys GitHub Pages.

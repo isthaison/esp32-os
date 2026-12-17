@@ -6,13 +6,13 @@
   <circle cx="48" cy="43" r="6" fill="#FF453A"/><circle cx="68" cy="43" r="6" fill="#FF9F0A"/><circle cx="88" cy="43" r="6" fill="#30D158"/>
   <text x="320" y="48" text-anchor="middle" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="13" font-weight="600">esp32-os — UART Serial Shell (ESP32-S3-DevKitC-1 (Headless))</text>
   <text x="44" y="92" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; services</text>
-  <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [wireless]  Running   Wi-Fi STA &amp; TLS 1.3 HTTPS</text>
+  <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [network]   Running   Wi-Fi STA &amp; TLS 1.3 HTTPS</text>
   <text x="44" y="144" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">pkg      [store]     Running   isthaison.github.io:443/esp32-os/store/</text>
   <text x="44" y="168" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">fs       [storage]   Running   EspFS /home &amp; EspPkg /apps</text>
   <text x="44" y="192" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">gpio     [hardware]  Running   Digital / ADC / PWM probe</text>
   <text x="44" y="226" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; pkg update</text>
-  <text x="44" y="254" fill="#6cb8ff" font-family="ui-monospace,monospace" font-size="13">pkg: synced 30 remote apps from Official GitHub Pages Store</text>
+  <text x="44" y="254" fill="#6cb8ff" font-family="ui-monospace,monospace" font-size="13">pkg: synced 31 remote apps from Official GitHub Pages Store</text>
   <text x="44" y="284" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; df</text>
-  <text x="44" y="312" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="13">/home 412 KB free · /apps 30 packages · heap 82% free</text>
+  <text x="44" y="312" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="13">/home 412 KB free · /apps 31 packages · heap 82% free</text>
   <rect x="44" y="326" width="10" height="16" fill="#AEAEB2"/>
 </svg>

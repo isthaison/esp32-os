@@ -86,7 +86,7 @@ SHOWCASE_ITEMS = [
     },
 ]
 
-# Complete 11-board catalog (matches tools/build_release.py & src/boards/)
+# Complete 12-board catalog (matches tools/build_release.py & src/boards/)
 BOARDS: list[dict[str, str]] = [
     {
         "id": "p4-function-ev",
@@ -130,6 +130,17 @@ BOARDS: list[dict[str, str]] = [
         "peripherals": "EK79007, GT911 Touch, ES8311 Audio, C6 SDIO",
         "form": "wide7",
         "accent": "#30B0C7",
+        "live_shot": "",
+    },
+    {
+        "id": "waveshare-p4-nano",
+        "name": "Waveshare ESP32-P4-NANO",
+        "chip": "ESP32-P4",
+        "tag": "p4",
+        "display": "UART Console (Headless)",
+        "peripherals": "RMII Ethernet, C6 Wi-Fi/BLE, ES8311 Audio, PCF85063 RTC, SC2336 CSI",
+        "form": "p4nano",
+        "accent": "#30D158",
         "live_shot": "",
     },
     {
@@ -326,25 +337,38 @@ def render_board_svg(board: dict[str, str]) -> str:
   <rect x="114" y="164" width="18" height="36" rx="4" fill="#9aa4b5"/>
   {_svg_mini_ui(156, 122, 326, 120, accent, cols=4)}"""
     else:
-        # ESP32-S3-DevKitC-1 headless board with RF shield & terminal
+        # Headless dev/nano board with dual pin headers, SoC module, optional RJ45 & UART shell
+        is_p4 = form == "p4nano"
+        pcb_fill = "#132236" if is_p4 else "#132620"
+        pcb_stroke = "#0A84FF" if is_p4 else "#30D158"
+        soc_title = "ESP32-P4" if is_p4 else "ESP32-S3"
+        soc_sub = "NANO + C6" if is_p4 else "WROOM-1"
+        net_line = "eth0   [rmii]     UP 100M" if is_p4 else "net    [wireless] up"
+        baud_line = "UART0 · RMII Eth" if is_p4 else "USB-Serial 115200"
+        rj45 = (
+            '<rect x="488" y="138" width="28" height="44" rx="4" fill="#6b7485" stroke="#c7d2e4" stroke-width="1.2"/>'
+            '<rect x="494" y="148" width="16" height="24" rx="2" fill="#0d1118"/>'
+            if is_p4
+            else '<rect x="504" y="146" width="14" height="30" rx="3" fill="#9aa4b5"/>'
+        )
         pins = "".join(
             f'<circle cx="{156 + i * 21}" cy="92" r="4" fill="#d9a648"/>'
             f'<circle cx="{156 + i * 21}" cy="272" r="4" fill="#d9a648"/>'
             for i in range(16)
         )
         hw = f"""
-  <rect x="132" y="76" width="376" height="212" rx="14" fill="#132620" stroke="#30D158" stroke-opacity="0.35" stroke-width="1.5"/>
+  <rect x="132" y="76" width="376" height="212" rx="14" fill="{pcb_fill}" stroke="{pcb_stroke}" stroke-opacity="0.38" stroke-width="1.5"/>
   {pins}
   <rect x="156" y="114" width="122" height="136" rx="8" fill="#8f9bb0" stroke="#d5deed" stroke-width="1.5"/>
-  <text x="217" y="176" text-anchor="middle" fill="#141923" font-family="ui-monospace,monospace" font-size="14" font-weight="700">ESP32-S3</text>
-  <text x="217" y="196" text-anchor="middle" fill="#222a38" font-family="ui-monospace,monospace" font-size="10">WROOM-1</text>
-  <rect x="296" y="114" width="192" height="136" rx="10" fill="#0c1018" stroke="#ffffff" stroke-opacity="0.16"/>
+  <text x="217" y="176" text-anchor="middle" fill="#141923" font-family="ui-monospace,monospace" font-size="14" font-weight="700">{soc_title}</text>
+  <text x="217" y="196" text-anchor="middle" fill="#222a38" font-family="ui-monospace,monospace" font-size="10">{soc_sub}</text>
+  <rect x="296" y="114" width="188" height="136" rx="10" fill="#0c1018" stroke="#ffffff" stroke-opacity="0.16"/>
   <text x="310" y="142" fill="#30D158" font-family="ui-monospace,monospace" font-size="11">esp32-os&gt; services</text>
-  <text x="310" y="164" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">net    [wireless] up</text>
+  <text x="310" y="164" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">{net_line}</text>
   <text x="310" y="182" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">pkg    [store]    up</text>
   <text x="310" y="200" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="10">fs     [/home]    up</text>
-  <text x="310" y="224" fill="#0A84FF" font-family="ui-monospace,monospace" font-size="10">USB-Serial 115200</text>
-  <rect x="504" y="146" width="14" height="30" rx="3" fill="#9aa4b5"/>
+  <text x="310" y="224" fill="#0A84FF" font-family="ui-monospace,monospace" font-size="10">{baud_line}</text>
+  {rj45}
   <rect x="504" y="190" width="14" height="30" rx="3" fill="#9aa4b5"/>"""
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-label="{name}">
@@ -368,7 +392,7 @@ def render_board_svg(board: dict[str, str]) -> str:
 """
 
 
-def render_board_ui_svg(board: dict[str, str]) -> str:
+def render_board_ui_svg(board: dict[str, str], app_count: int = 31) -> str:
     """Render a native-aspect Tactile Slate OS UI showcase SVG tailored to each board."""
     accent = board["accent"]
     name = html.escape(board["name"])
@@ -376,21 +400,22 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
     chip = html.escape(board["chip"])
     form = board["form"]
 
-    if form == "devkit":
+    if form in ("devkit", "p4nano"):
+        net_desc = "RMII Ethernet + C6 Wi-Fi · TLS 1.3 HTTPS" if form == "p4nano" else "Wi-Fi STA &amp; TLS 1.3 HTTPS"
         body = f"""
   <rect x="24" y="24" width="592" height="332" rx="18" fill="#0d1118" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
   <rect x="24" y="24" width="592" height="38" rx="18" fill="#182030"/>
   <circle cx="48" cy="43" r="6" fill="#FF453A"/><circle cx="68" cy="43" r="6" fill="#FF9F0A"/><circle cx="88" cy="43" r="6" fill="#30D158"/>
   <text x="320" y="48" text-anchor="middle" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="13" font-weight="600">esp32-os — UART Serial Shell ({name})</text>
   <text x="44" y="92" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; services</text>
-  <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [wireless]  Running   Wi-Fi STA &amp; TLS 1.3 HTTPS</text>
+  <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [network]   Running   {net_desc}</text>
   <text x="44" y="144" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">pkg      [store]     Running   isthaison.github.io:443/esp32-os/store/</text>
   <text x="44" y="168" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">fs       [storage]   Running   EspFS /home &amp; EspPkg /apps</text>
   <text x="44" y="192" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">gpio     [hardware]  Running   Digital / ADC / PWM probe</text>
   <text x="44" y="226" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; pkg update</text>
-  <text x="44" y="254" fill="#6cb8ff" font-family="ui-monospace,monospace" font-size="13">pkg: synced 30 remote apps from Official GitHub Pages Store</text>
+  <text x="44" y="254" fill="#6cb8ff" font-family="ui-monospace,monospace" font-size="13">pkg: synced {app_count} remote apps from Official GitHub Pages Store</text>
   <text x="44" y="284" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; df</text>
-  <text x="44" y="312" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="13">/home 412 KB free · /apps 30 packages · heap 82% free</text>
+  <text x="44" y="312" fill="#9ba5b8" font-family="ui-monospace,monospace" font-size="13">/home 412 KB free · /apps {app_count} packages · heap 82% free</text>
   <rect x="44" y="326" width="10" height="16" fill="{accent}"/>"""
     else:
         cols = {"wide7": 6, "wide43": 5, "square": 4, "box3": 4, "dongle": 4}.get(form, 5)
@@ -422,7 +447,7 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
   <text x="{sx + pad + 14}" y="{w_y + 42}" fill="#F2F5FA" font-family="system-ui,sans-serif" font-size="13" font-weight="700">{disp}</text>
   <rect x="{sx + pad + w_w + 12}" y="{w_y}" width="{w_w}" height="{w_h}" rx="14" fill="#181E28"/>
   <text x="{sx + pad + w_w + 26}" y="{w_y + 22}" fill="#9CA8BA" font-family="system-ui,sans-serif" font-size="11" font-weight="600">OFFICIAL STORE · 20MS UI</text>
-  <text x="{sx + pad + w_w + 26}" y="{w_y + 42}" fill="#30D158" font-family="system-ui,sans-serif" font-size="13" font-weight="700">30 Apps · TLS 1.3</text>"""
+  <text x="{sx + pad + w_w + 26}" y="{w_y + 42}" fill="#30D158" font-family="system-ui,sans-serif" font-size="13" font-weight="700">{app_count} Apps · TLS 1.3</text>"""
 
         grid_top = w_y + (w_h + 14 if w_h else 4)
         grid_h = dock_y - grid_top - 12
@@ -473,11 +498,11 @@ def render_board_ui_svg(board: dict[str, str]) -> str:
 """
 
 
-def generate_board_images() -> int:
+def generate_board_images(app_count: int = 31) -> int:
     BOARDS_DIR.mkdir(parents=True, exist_ok=True)
     for b in BOARDS:
         (BOARDS_DIR / f"{b['id']}.svg").write_text(render_board_svg(b), encoding="utf-8")
-        (BOARDS_DIR / f"ui-{b['id']}.svg").write_text(render_board_ui_svg(b), encoding="utf-8")
+        (BOARDS_DIR / f"ui-{b['id']}.svg").write_text(render_board_ui_svg(b, app_count), encoding="utf-8")
     return len(BOARDS)
 
 
@@ -562,7 +587,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           </div>
         </article>""")
 
-    showcase_board_opts = ['<option value="all">All 11 Boards ({} screens)</option>'.format(len(all_shots))]
+    showcase_board_opts = ['<option value="all">All {} Boards ({} screens)</option>'.format(len(BOARDS), len(all_shots))]
     for b in BOARDS:
         cnt = sum(1 for s in all_shots if s["board_id"] == b["id"])
         tag_lbl = "Live" if b["id"] in live_board_ids else "Preview"
@@ -1351,7 +1376,7 @@ def main() -> int:
     apps = load_apps()
     fw_catalog = load_firmware_catalog()
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    boards_gen = generate_board_images()
+    boards_gen = generate_board_images(len(apps))
     published = publish_store(apps)
     out = DOCS_DIR / "index.html"
     out.write_text(render_html(apps, fw_catalog), encoding="utf-8")

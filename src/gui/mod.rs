@@ -1194,29 +1194,33 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
     let mut tick: u8 = 0;
     let mut last_clock_min: u32 = u32::MAX;
 
+    #[inline]
+    fn take_due_nvs(deadline_ms: &mut u64, val: u8, now_ms: u64) -> Option<u8> {
+        if *deadline_ms != 0 && now_ms >= *deadline_ms {
+            *deadline_ms = 0;
+            Some(val)
+        } else {
+            None
+        }
+    }
+
     loop {
         drain_input_events();
-        // Flush time-debounced brightness save to Flash NVS 300ms after dragging stops
+        // Flush time-debounced brightness/volume saves to Flash NVS strictly after finger release
         let now_ms = time::millis();
-        let persist_bright = STATE.with(|state| {
-            if state.bright_save_at_ms != 0 && now_ms >= state.bright_save_at_ms {
-                state.bright_save_at_ms = 0;
-                Some(state.brightness)
+        let (persist_bright, persist_vol) = STATE.with(|state| {
+            if state.touch_down {
+                (None, None)
             } else {
-                None
+                (
+                    take_due_nvs(&mut state.bright_save_at_ms, state.brightness, now_ms),
+                    take_due_nvs(&mut state.vol_save_at_ms, state.vol_pending, now_ms),
+                )
             }
         });
         if let Some(b) = persist_bright {
             crate::kernel::config::set_brightness(b);
         }
-        let persist_vol = STATE.with(|state| {
-            if state.vol_save_at_ms != 0 && now_ms >= state.vol_save_at_ms {
-                state.vol_save_at_ms = 0;
-                Some(state.vol_pending)
-            } else {
-                None
-            }
-        });
         if let Some(v) = persist_vol {
             crate::kernel::config::set_volume(v);
         }

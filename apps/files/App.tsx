@@ -10,6 +10,7 @@ import {
   List,
   StyleSheet,
   NativeModules,
+  Alert,
   navigation,
 } from "@esp32-os/react-native";
 
@@ -18,13 +19,21 @@ export default function FilesApp() {
   const [content, setContent] = useState("");
 
   const handleOpen = () => {
-    NativeModules.Fs.load("fname", "content");
-    navigation.navigate("viewer");
+    if (fname !== "") {
+      NativeModules.Fs.load("fname", "content");
+      navigation.navigate("viewer");
+    } else {
+      Alert.alert("Select a file first");
+    }
   };
 
   const handleOpenSd = () => {
-    NativeModules.Fs.loadSd("fname", "content");
-    navigation.navigate("sdviewer");
+    if (fname !== "") {
+      NativeModules.Fs.loadSd("fname", "content");
+      navigation.navigate("sdviewer");
+    } else {
+      Alert.alert("Select an SD file first");
+    }
   };
 
   return (
@@ -93,6 +102,10 @@ export default function FilesApp() {
       <Screen name="sdcard" title="SD Card">
         <View style={styles.col}>
           <List source="sd_files" onSelect="fname" flex={1} />
+          <View style={styles.row}>
+            <Text style={styles.title}>Selected File</Text>
+            <Text style={styles.val}>{fname === "" ? "Tap file above" : fname}</Text>
+          </View>
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={handleOpenSd}>
               <Text>Read</Text>

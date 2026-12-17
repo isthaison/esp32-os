@@ -122,12 +122,13 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
             let _ = writeln!(out, "psram       : {} MiB", BOARD.psram_mb);
             let _ = writeln!(
                 out,
-                "features    : display={} touch={} audio={} wifi={} ble={} camera={}",
+                "features    : display={} touch={} audio={} wifi={} ble={} eth={} camera={}",
                 cfg!(feature = "has-display"),
                 BOARD.touch.is_some(),
                 cfg!(feature = "drv-audio-es8311"),
                 cfg!(any(feature = "drv-wifi-s3", feature = "chip-esp32p4")),
                 cfg!(any(feature = "drv-ble-s3", feature = "chip-esp32p4")),
+                cfg!(feature = "drv-eth-p4"),
                 cfg!(feature = "drv-camera-p4"),
             );
             Ok(())
@@ -254,6 +255,8 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
         "/dev/fb0" | "dev/fb0" => {
             if let Some(d) = BOARD.display {
                 let _ = writeln!(out, "mipi-dsi {}x{} rgb565", d.width, d.height);
+            } else if let Some(spi) = BOARD.spi_display {
+                let _ = writeln!(out, "spi-lcd {}x{} rgb565", spi.width, spi.height);
             } else {
                 #[cfg(feature = "chip-esp32s3")]
                 if let Some(rgb) = BOARD.rgb_display {

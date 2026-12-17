@@ -58,6 +58,10 @@ ENDSCR
 SCR|sdcard|SD Card|
 COL|8|1|0
 L|sd_files|fname|1
+ROW|10|0|46|0|10|card|14
+TEXT|Selected File|1|||1
+TEXT|{fname==''?Tap file above:fname}|1|muted|right|1
+END
 ROW|8|0|44
 BTN|Read|ev2|primary|1
 BTN|Play WAV|beep:wav_state:fname|secondary|1
@@ -79,5 +83,5 @@ BTN|Reload SD|fs:sd_load:fname:content|secondary|1
 END
 END
 ENDSCR
-ON|ev1|fs:load:fname:content;nav:viewer
-ON|ev2|fs:sd_load:fname:content;nav:sdviewer
+ON|ev1|set _b0=0;if fname!="" then set _b0=1;if _b0==1 then fs:load:fname:content;if _b0==1 then nav:viewer;if _b0==0 then toast:Select a file first
+ON|ev2|set _b0=0;if fname!="" then set _b0=1;if _b0==1 then fs:sd_load:fname:content;if _b0==1 then nav:sdviewer;if _b0==0 then toast:Select an SD file first

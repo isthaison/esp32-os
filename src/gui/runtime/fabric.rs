@@ -1138,13 +1138,42 @@ fn draw_script(
                 let mut f2 = FmtBuf::<96>::new();
                 format_template(v1, &mut f1);
                 format_template(v2, &mut f2);
-                let gap = 8;
-                let cw = (w - gap) / 2;
-                let max_val_px = (cw - 24).max(20);
-                components::card(canvas, x, y, cw, h, l1, theme::accent(), false);
-                canvas.text(x + 12, y + (h / 2).max(18), truncate_px(f1.as_str(), max_val_px, 1), 1, theme::text());
-                components::card(canvas, x + cw + gap, y, cw, h, l2, theme::BLUE, false);
-                canvas.text(x + cw + gap + 12, y + (h / 2).max(18), truncate_px(f2.as_str(), max_val_px, 1), 1, theme::text());
+                let (r1, r2) = stat_card_rects(rect);
+                let max_val_px = (r1.2 - 28).max(20);
+                components::card(
+                    canvas,
+                    r1.0,
+                    r1.1,
+                    r1.2,
+                    r1.3,
+                    l1,
+                    theme::accent(),
+                    components::is_pressed(frame.press_pos, r1, 2),
+                );
+                canvas.text(
+                    r1.0 + 14,
+                    r1.1 + (r1.3 / 2).max(18),
+                    truncate_px(f1.as_str(), max_val_px, 1),
+                    1,
+                    theme::text(),
+                );
+                components::card(
+                    canvas,
+                    r2.0,
+                    r2.1,
+                    r2.2,
+                    r2.3,
+                    l2,
+                    theme::BLUE,
+                    components::is_pressed(frame.press_pos, r2, 2),
+                );
+                canvas.text(
+                    r2.0 + 14,
+                    r2.1 + (r2.3 / 2).max(18),
+                    truncate_px(f2.as_str(), max_val_px, 1),
+                    1,
+                    theme::text(),
+                );
             }
             NodeKind::Text { body, scale, color, align } => {
                 let mut fmt = FmtBuf::<96>::new();
@@ -1767,9 +1796,25 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
             }
             NodeKind::TextInput { state_key, masked, .. } => {
                 set_focus(state_key, masked);
-                show_toast("Input focused (type via kbd/BLE)");
+                show_toast("Keyboard ready (touch or BLE)");
                 mark_dirty();
                 return;
+            }
+            NodeKind::Stat { l1, l2, .. } => {
+                let (r1, r2) = stat_card_rects(rect);
+                let target = if components::hit_rect(x, y, r1, 2) {
+                    Some(stat_target_app(l1))
+                } else if components::hit_rect(x, y, r2, 2) {
+                    Some(stat_target_app(l2))
+                } else {
+                    None
+                };
+                if let Some(app_id) = target {
+                    if let Some(msg) = services::sys::open_rn_app(app_id) {
+                        show_toast(msg);
+                    }
+                    return;
+                }
             }
             NodeKind::AppGrid => {
                 touch_app_grid(x, y, rect);
@@ -1799,6 +1844,25 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
             }
             _ => {}
         }
+    }
+}
+
+fn stat_card_rects(rect: (i32, i32, i32, i32)) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+    let (x, y, w, h) = rect;
+    let gap = 8;
+    let cw = (w - gap) / 2;
+    ((x, y, cw, h), (x + cw + gap, y, cw, h))
+}
+
+fn stat_target_app(label: &str) -> &'static str {
+    if label.eq_ignore_ascii_case("Storage") || label.eq_ignore_ascii_case("Flash") {
+        "files"
+    } else if label.eq_ignore_ascii_case("Battery") {
+        "power"
+    } else if label.eq_ignore_ascii_case("Heap") {
+        "sysmon"
+    } else {
+        "wifi"
     }
 }
 

@@ -1,5 +1,5 @@
 ICON|oslogo
 H||EspApp
-STAT|Wi-Fi|{wifi_ssid}|Storage|{int_storage}
+STAT|Network|{net_link}|Storage|{int_storage}
 G|apps|1
 DOCK|wifi,store,files,settings

@@ -92,7 +92,7 @@ impl OsService for CameraService {
     }
 }
 
-/// Render a 2D pixel block helper inside `rect` with rounded surface framing.
+/// Render a 2D pixel block helper inside `rect` via scanline `blit_rgb565` with rounded framing.
 #[cfg(feature = "has-display")]
 fn draw_scaled_grid(
     canvas: &mut crate::gui::canvas::Canvas,
@@ -105,20 +105,29 @@ fn draw_scaled_grid(
     let (vx, vy, vw, vh) = rect;
     let dst_w = (vw - 4).max(1) as usize;
     let dst_h = (vh - 4).max(1) as usize;
+    let mut rows = alloc::vec![0u16; dst_w * 2];
     for dy in (0..dst_h).step_by(2) {
         let sy = (dy * src_h) / dst_h;
         let bh = if dy + 1 < dst_h { 2 } else { 1 };
         for dx in (0..dst_w).step_by(2) {
             let sx = (dx * src_w) / dst_w;
-            let bw = if dx + 1 < dst_w { 2 } else { 1 };
-            canvas.fill_rect(
-                vx + 2 + dx as i32,
-                vy + 2 + dy as i32,
-                bw,
-                bh,
-                pixel_at(sx, sy),
-            );
+            let px = pixel_at(sx, sy).0;
+            rows[dx] = px;
+            if dx + 1 < dst_w {
+                rows[dx + 1] = px;
+            }
         }
+        if bh == 2 {
+            rows.copy_within(0..dst_w, dst_w);
+        }
+        canvas.blit_rgb565(
+            vx + 2,
+            vy + 2 + dy as i32,
+            dst_w as i32,
+            bh as i32,
+            &rows[..dst_w * bh],
+            rect,
+        );
     }
     canvas.round_rect_stroke(vx, vy, vw, vh, 14, theme::surface_hi());
 }

@@ -16,7 +16,7 @@ const METRICS = [
   { label: "UI Render", value: "{draw_ms} ({fps})" },
   { label: "RAM Free", value: "{ram_free} ({heap})" },
   { label: "Scheduler", value: "{tasks} / {services}" },
-  { label: "Network / IP", value: "{wifi_ssid} ({ip})" },
+  { label: "Network / IP", value: "{net_link} ({ip})" },
   { label: "Internal Flash", value: "{int_storage}" },
   { label: "External SD", value: "{sd_storage}" },
   { label: "Clock / Uptime", value: "{clock} - {uptime}s" },

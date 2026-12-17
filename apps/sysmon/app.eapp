@@ -22,7 +22,7 @@ TEXT|{tasks} / {services}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Network / IP|1|||1
-TEXT|{wifi_ssid} ({ip})|1|muted|right|2
+TEXT|{net_link} ({ip})|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Internal Flash|1|||1

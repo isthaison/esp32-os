@@ -158,7 +158,7 @@ impl HttpMailbox {
     pub fn on_disconnect(&mut self) {
         self.pending = None;
         if self.status == HttpStatus::Busy {
-            self.fail("Wi-Fi disconnected");
+            self.fail("Network disconnected");
         }
     }
 

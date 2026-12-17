@@ -254,8 +254,20 @@ fn top_bar(canvas: &mut Canvas, frame: &Frame) {
     icons::draw(canvas, bx, ico_y, Icon::Bluetooth, 1, bt_col);
     let wx = bx - 22;
     icons::draw(canvas, wx, ico_y, Icon::Wifi, 1, wifi_col);
+    #[allow(unused_mut)]
+    let mut status_x = wx;
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        let ew = 30;
+        let eh = if bar_h >= 30 { 16 } else { 14 };
+        let ey = (bar_h - eh) / 2;
+        let ex = status_x - ew - 6;
+        canvas.round_rect(ex, ey, ew, eh, eh / 2, theme::GREEN);
+        canvas.text_center(ex + ew / 2, ey + (eh - 8) / 2, "ETH", 1, theme::rgb(255, 255, 255));
+        status_x = ex;
+    }
     if crate::services::locale::is_alarm_armed() {
-        let ax = wx - 22;
+        let ax = status_x - 22;
         icons::draw(canvas, ax, ico_y, Icon::Bell, 1, theme::AMBER);
     }
 }

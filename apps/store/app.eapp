@@ -1,8 +1,8 @@
-STATE|appid=""
+STATE|appid="Tap app below"
 STATE|host="isthaison.github.io"
 STATE|port="443"
 ICON|oslogo
-SCR|discover|App Store|{pkg_status}
+SCR|discover|App Store|{net_link} · {pkg_status}
 COL|8|1|0
 ROW|8|0|44|0|10|card|14|nav:repo
 TEXT|Repo Server|1|||1
@@ -10,6 +10,11 @@ TEXT|{pkg_repo}|1|muted|right|1
 TEXT|>|1|faint|center|0|14
 END
 L|pkg_remote|appid|1
+ROW|8|0|44|0|10|card|14|pkg:open:appid
+TEXT|Selected App|1|||1
+TEXT|{appid}|1|muted|right|1
+TEXT|>|1|faint|center|0|14
+END
 ROW|8|0|44
 BTN|Sync|pkg:sync|primary|1
 BTN|Install|pkg:install:appid|secondary|1
@@ -35,8 +40,8 @@ TEXT|Active Repo|1|||1
 TEXT|{pkg_repo}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
-TEXT|Network IP|1|||1
-TEXT|{ip}|1|muted|right|1
+TEXT|Network|1|||1
+TEXT|{net_link} ({ip})|1|muted|right|1
 END
 INP|Server Host / IP|host|isthaison.github.io
 INP|Port|port|443
@@ -53,6 +58,10 @@ TEXT|SD Card|1|||1
 TEXT|{sd_storage}|1|muted|right|1
 END
 L|sd_files|appid|1
+ROW|8|0|44|0|10|card|14
+TEXT|Selected File|1|||1
+TEXT|{appid}|1|muted|right|1
+END
 ROW|8|0|44
 BTN|Install .eapp|fs:sd_install:appid|primary|1
 BTN|Refresh SD|fs:mount_sd|secondary|1

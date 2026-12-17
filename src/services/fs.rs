@@ -191,7 +191,7 @@ impl OsService for FsService {
         if let Some(arg) = cmd.strip_prefix("sd_install:") {
             let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
             let file = super::resolve_arg(arg, &mut fbuf);
-            if file.is_empty() {
+            if file.is_empty() || file.starts_with("Tap ") {
                 return Some("Select an .eapp file first");
             }
             let buf = match sd_read_checked(file, pkg::MAX_CODE_SIZE, ".eapp exceeds 3968 B limit") {

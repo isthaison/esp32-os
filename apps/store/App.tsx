@@ -14,7 +14,7 @@ import {
 } from "@esp32-os/react-native";
 
 export default function StoreApp() {
-  const [appid, setAppid] = useState("");
+  const [appid, setAppid] = useState("Tap app below");
   const [host, setHost] = useState("isthaison.github.io");
   const [port, setPort] = useState("443");
 
@@ -26,7 +26,7 @@ export default function StoreApp() {
 
   return (
     <Navigator initial="discover" icon="oslogo">
-      <Screen name="discover" title="App Store" subtitle="{pkg_status}">
+      <Screen name="discover" title="App Store" subtitle="{net_link} · {pkg_status}">
         <View style={styles.col}>
           <TouchableOpacity style={styles.banner} onPress={() => navigation.navigate("repo")}>
             <Text style={styles.title}>Repo Server</Text>
@@ -34,6 +34,11 @@ export default function StoreApp() {
             <Text style={styles.chev}>&gt;</Text>
           </TouchableOpacity>
           <List source="pkg_remote" onSelect="appid" flex={1} />
+          <TouchableOpacity style={styles.banner} onPress={() => NativeModules.Pkg.open("appid")}>
+            <Text style={styles.title}>Selected App</Text>
+            <Text style={styles.val}>{appid}</Text>
+            <Text style={styles.chev}>&gt;</Text>
+          </TouchableOpacity>
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Pkg.sync()}>
               <Text>Sync</Text>
@@ -73,8 +78,8 @@ export default function StoreApp() {
             <Text style={styles.valWide}>{pkg_repo}</Text>
           </View>
           <View style={styles.banner}>
-            <Text style={styles.title}>Network IP</Text>
-            <Text style={styles.valWide}>{ip}</Text>
+            <Text style={styles.title}>Network</Text>
+            <Text style={styles.valWide}>{net_link} ({ip})</Text>
           </View>
           <TextInput label="Server Host / IP" state="host" placeholder="isthaison.github.io" />
           <TextInput label="Port" state="port" placeholder="443" />
@@ -96,6 +101,10 @@ export default function StoreApp() {
             <Text style={styles.valWide}>{sd_storage}</Text>
           </View>
           <List source="sd_files" onSelect="appid" flex={1} />
+          <View style={styles.banner}>
+            <Text style={styles.title}>Selected File</Text>
+            <Text style={styles.valWide}>{appid}</Text>
+          </View>
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={() => NativeModules.Fs.installSd("appid")}>
               <Text>Install .eapp</Text>

@@ -82,8 +82,8 @@ impl OsService for PkgService {
         ) -> Option<&'static str> {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
             let id = super::resolve_arg(arg, &mut buf);
-            if id.is_empty() {
-                return Some("Enter app ID first");
+            if id.is_empty() || id.starts_with("Tap ") {
+                return Some("Select an app first");
             }
             f(id)
         }

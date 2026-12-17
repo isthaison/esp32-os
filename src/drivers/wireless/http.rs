@@ -18,6 +18,7 @@ use rand_core::{CryptoRng, RngCore};
 use smoltcp::iface::{Interface, SocketHandle, SocketSet};
 use smoltcp::phy::Device;
 use smoltcp::socket::{
+    dhcpv4,
     dns::{self, GetQueryResultError},
     tcp,
 };
@@ -227,6 +228,83 @@ fn connect_or_tls<'b, D: Device>(
     } else {
         ClientPhase::Connecting(PlainTcpConn::new(req, now_ms + 8000))
     }
+}
+
+/// Result of polling `smoltcp`'s DHCPv4 socket for a single tick.
+pub enum DhcpOutcome {
+    Configured([u8; 4]),
+    Deconfigured,
+}
+
+/// Poll DHCPv4 events, apply lease IP/router/DNS to `iface` + `dns_handle`, or clear link state on loss.
+pub fn poll_dhcp_events(
+    iface: &mut Interface,
+    sockets: &mut SocketSet<'_>,
+    dhcp_handle: SocketHandle,
+    dns_handle: SocketHandle,
+    tcp_handle: SocketHandle,
+    mailbox: &Mutex<HttpMailbox>,
+) -> Option<DhcpOutcome> {
+    let ev = match sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).poll()? {
+        dhcpv4::Event::Configured(cfg) => {
+            let mut dns_list = [IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8)); 2];
+            let mut dns_cnt = 0usize;
+            for s in cfg.dns_servers.iter() {
+                if dns_cnt < dns_list.len() {
+                    dns_list[dns_cnt] = IpAddress::Ipv4(*s);
+                    dns_cnt += 1;
+                }
+            }
+            Some((cfg.address, cfg.router, dns_list, dns_cnt.max(1)))
+        }
+        dhcpv4::Event::Deconfigured => None,
+    };
+    if let Some((addr, router, dns_list, dns_cnt)) = ev {
+        let octets = addr.address().octets();
+        iface.update_ip_addrs(|addrs| {
+            addrs.clear();
+            let _ = addrs.push(smoltcp::wire::IpCidr::Ipv4(addr));
+        });
+        if let Some(r) = router {
+            let _ = iface.routes_mut().add_default_ipv4_route(r);
+        }
+        sockets
+            .get_mut::<dns::Socket>(dns_handle)
+            .update_servers(&dns_list[..dns_cnt]);
+        #[cfg(feature = "has-display")]
+        crate::gui::mark_dirty();
+        crate::kprintln!(
+            "net: DHCP IP {}.{}.{}.{}",
+            octets[0],
+            octets[1],
+            octets[2],
+            octets[3]
+        );
+        Some(DhcpOutcome::Configured(octets))
+    } else {
+        let _ = clear_link_state(iface, sockets, None, tcp_handle, mailbox);
+        Some(DhcpOutcome::Deconfigured)
+    }
+}
+
+/// Tear down link IP/routes/sockets and fail any in-flight HTTP request on disconnect or DHCP loss.
+pub fn clear_link_state(
+    iface: &mut Interface,
+    sockets: &mut SocketSet<'_>,
+    dhcp_handle: Option<SocketHandle>,
+    tcp_handle: SocketHandle,
+    mailbox: &Mutex<HttpMailbox>,
+) -> ClientPhase {
+    mailbox.with(|h| h.on_disconnect());
+    iface.update_ip_addrs(|addrs| addrs.clear());
+    let _ = iface.routes_mut().remove_default_ipv4_route();
+    if let Some(dh) = dhcp_handle {
+        sockets.get_mut::<dhcpv4::Socket>(dh).reset();
+    }
+    sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+    ClientPhase::Idle
 }
 
 /// Advance the non-blocking DNS + HTTP/1.0 + HTTPS TLS 1.3 client state machine.

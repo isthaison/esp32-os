@@ -9,7 +9,7 @@ use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address};
+use smoltcp::wire::{EthernetAddress, HardwareAddress, IpAddress, Ipv4Address};
 
 use crate::drivers::wifi_s3::{self, ConnectStatus};
 use crate::kernel::executor;
@@ -185,14 +185,13 @@ async fn net_task(mut phy: WifiPhy) {
         let connected = wifi_s3::connect_status() == ConnectStatus::Connected;
         if !connected && was_connected {
             NET.with(|n| n.ip = None);
-            HTTP.with(|h| h.on_disconnect());
-            iface.update_ip_addrs(|addrs| addrs.clear());
-            iface.routes_mut().remove_default_ipv4_route();
-            sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).reset();
-            sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
-            phase = ClientPhase::Idle;
-            #[cfg(feature = "has-display")]
-            crate::gui::mark_dirty();
+            phase = super::http::clear_link_state(
+                &mut iface,
+                &mut sockets,
+                Some(dhcp_handle),
+                tcp_handle,
+                &HTTP,
+            );
         }
         was_connected = connected;
 
@@ -200,55 +199,25 @@ async fn net_task(mut phy: WifiPhy) {
         iface.poll(ts, &mut phy, &mut sockets);
 
         if connected {
-            if let Some(ev) = sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).poll() {
-                match ev {
-                    dhcpv4::Event::Configured(config) => {
-                        let octets = config.address.address().octets();
-                        iface.update_ip_addrs(|addrs| {
-                            addrs.clear();
-                            let _ = addrs.push(IpCidr::Ipv4(config.address));
-                        });
-                        if let Some(router) = config.router {
-                            let _ = iface.routes_mut().add_default_ipv4_route(router);
-                        }
-                        let mut dns_list = [IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8)); 2];
-                        let mut dns_cnt = 0usize;
-                        for s in config.dns_servers.iter() {
-                            if dns_cnt < 2 {
-                                dns_list[dns_cnt] = IpAddress::Ipv4(*s);
-                                dns_cnt += 1;
-                            }
-                        }
-                        if dns_cnt == 0 {
-                            dns_cnt = 1;
-                        }
-                        sockets
-                            .get_mut::<dns::Socket>(dns_handle)
-                            .update_servers(&dns_list[..dns_cnt]);
-
-                        NET.with(|n| n.ip = Some(octets));
-                        crate::kprintln!(
-                            "net: DHCP IP {}.{}.{}.{}",
-                            octets[0],
-                            octets[1],
-                            octets[2],
-                            octets[3]
-                        );
-                        // Auto-sync real-time UTC clock from Internet server on first DHCP lease.
-                        if !crate::kernel::time::is_wall_synced() {
-                            let _ = request_time_sync();
-                        }
-                        #[cfg(feature = "has-display")]
-                        crate::gui::mark_dirty();
-                    }
-                    dhcpv4::Event::Deconfigured => {
-                        iface.update_ip_addrs(|addrs| addrs.clear());
-                        let _ = iface.routes_mut().remove_default_ipv4_route();
-                        NET.with(|n| n.ip = None);
-                        #[cfg(feature = "has-display")]
-                        crate::gui::mark_dirty();
+            match super::http::poll_dhcp_events(
+                &mut iface,
+                &mut sockets,
+                dhcp_handle,
+                dns_handle,
+                tcp_handle,
+                &HTTP,
+            ) {
+                Some(super::http::DhcpOutcome::Configured(octets)) => {
+                    NET.with(|n| n.ip = Some(octets));
+                    if !crate::kernel::time::is_wall_synced() {
+                        let _ = request_time_sync();
                     }
                 }
+                Some(super::http::DhcpOutcome::Deconfigured) => {
+                    NET.with(|n| n.ip = None);
+                    phase = ClientPhase::Idle;
+                }
+                None => {}
             }
         }
 

@@ -8,7 +8,7 @@ use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{dhcpv4, dns, tcp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{EthernetAddress, HardwareAddress, IpAddress, IpCidr, Ipv4Address};
+use smoltcp::wire::{EthernetAddress, HardwareAddress, IpAddress, Ipv4Address};
 
 use crate::drivers::{c6_link, wifi};
 use crate::kernel::executor;
@@ -208,12 +208,13 @@ async fn net_task(mut phy: C6StaPhy) {
         let connected = wifi::connect_status() == wifi::ConnectStatus::Connected;
         if !connected && was_connected {
             NET.with(|n| n.ip = None);
-            HTTP.with(|h| h.on_disconnect());
-            iface.update_ip_addrs(|addrs| addrs.clear());
-            iface.routes_mut().remove_default_ipv4_route();
-            sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).reset();
-            sockets.get_mut::<tcp::Socket>(tcp_handle).abort();
-            phase = ClientPhase::Idle;
+            phase = super::http::clear_link_state(
+                &mut iface,
+                &mut sockets,
+                Some(dhcp_handle),
+                tcp_handle,
+                &HTTP,
+            );
         }
         was_connected = connected;
 
@@ -225,41 +226,23 @@ async fn net_task(mut phy: C6StaPhy) {
         let instant = Instant::from_millis(now_ms as i64);
         let _ = iface.poll(instant, &mut phy, &mut sockets);
 
-        match sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).poll() {
-            Some(dhcpv4::Event::Configured(config)) => {
-                let ip = config.address.address();
-                let octets = ip.octets();
-                iface.update_ip_addrs(|addrs| {
-                    addrs.clear();
-                    let _ = addrs.push(IpCidr::Ipv4(config.address));
-                });
-                if let Some(router) = config.router {
-                    let _ = iface.routes_mut().add_default_ipv4_route(router);
-                }
-                let mut dns_servers = Vec::new();
-                for s in config.dns_servers.iter() {
-                    dns_servers.push(IpAddress::Ipv4(*s));
-                }
-                if !dns_servers.is_empty() {
-                    sockets
-                        .get_mut::<dns::Socket>(dns_handle)
-                        .update_servers(&dns_servers);
-                }
+        match super::http::poll_dhcp_events(
+            &mut iface,
+            &mut sockets,
+            dhcp_handle,
+            dns_handle,
+            tcp_handle,
+            &HTTP,
+        ) {
+            Some(super::http::DhcpOutcome::Configured(octets)) => {
                 NET.with(|n| n.ip = Some(octets));
-                crate::kprintln!(
-                    "net: DHCP IP {}.{}.{}.{}",
-                    octets[0],
-                    octets[1],
-                    octets[2],
-                    octets[3]
-                );
-                // Automatically sync wall-clock time via HTTP Date header on DHCP lease.
-                let _ = request_time_sync();
+                if !crate::kernel::time::is_wall_synced() {
+                    let _ = request_time_sync();
+                }
             }
-            Some(dhcpv4::Event::Deconfigured) => {
+            Some(super::http::DhcpOutcome::Deconfigured) => {
                 NET.with(|n| n.ip = None);
-                iface.update_ip_addrs(|addrs| addrs.clear());
-                iface.routes_mut().remove_default_ipv4_route();
+                phase = ClientPhase::Idle;
             }
             None => {}
         }

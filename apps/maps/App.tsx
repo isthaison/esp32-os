@@ -48,37 +48,17 @@ export default function MapsApp() {
             <Text style={styles.val}>{map_eta}</Text>
           </View>
           <View style={styles.actions}>
-            <TouchableOpacity variant="primary" onPress={() => NativeModules.Map.zoomIn()}>
-              <Text>Zoom +</Text>
+            <TouchableOpacity variant="primary" onPress={() => navigation.navigate("places")}>
+              <Text>Search</Text>
             </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.zoomOut()}>
-              <Text>Zoom -</Text>
+            <TouchableOpacity variant="primary" onPress={() => navigation.navigate("route")}>
+              <Text>Route</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.cycleLayer()}>
               <Text>Layer</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.center()}>
               <Text>Center</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="primary" onPress={() => navigation.navigate("places")}>
-              <Text>Places</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="primary" onPress={() => navigation.navigate("route")}>
-              <Text>Route</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.actions}>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.pan("west")}>
-              <Text>West</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.pan("north")}>
-              <Text>North</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.pan("south")}>
-              <Text>South</Text>
-            </TouchableOpacity>
-            <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.pan("east")}>
-              <Text>East</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => NativeModules.Map.refresh()}>
               <Text>Tiles</Text>

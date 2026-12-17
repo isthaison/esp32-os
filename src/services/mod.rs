@@ -188,6 +188,24 @@ pub fn draw_view(
     }
 }
 
+/// Dispatch a tap inside a native surface (`<NativeView provider="..." />`).
+#[cfg(feature = "has-display")]
+pub fn touch_view(kind: &str, rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
+    match kind {
+        "map" => map::touch_view(rect, x, y),
+        _ => false,
+    }
+}
+
+/// Dispatch a 1:1 finger drag inside a native surface (`<NativeView provider="..." />`).
+#[cfg(feature = "has-display")]
+pub fn drag_view(kind: &str, rect: (i32, i32, i32, i32), step_dx: i32, step_dy: i32) -> bool {
+    match kind {
+        "map" => map::drag_view(rect, step_dx, step_dy),
+        _ => false,
+    }
+}
+
 /// Read the live hardware/OS value for a slider bound to `on_change` (e.g. `"display:bright"`, `"beep:vol"`).
 pub fn live_slider_value(on_change: &str) -> Option<i32> {
     match on_change {

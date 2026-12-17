@@ -965,6 +965,42 @@ fn apply_slider_change(
     mark_dirty();
 }
 
+/// Dispatch a 1:1 finger drag inside any `<NativeView provider="..." />` surface.
+pub fn try_drag_view(
+    start_x: i32,
+    start_y: i32,
+    step_dx: i32,
+    step_dy: i32,
+    width: i32,
+    height: i32,
+) -> bool {
+    with_active_script(|fallback_title, script| {
+        ensure_app_mounted(fallback_title, script);
+
+        let vp = viewport_bounds(width, height);
+        let mut tree = build_tree(script, fallback_title, height);
+        tree.layout.compute(tree.root, vp);
+        let max_s = content_max_scroll(&tree, vp);
+        let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
+
+        for i in (0..tree.layout.count).rev() {
+            if let NodeKind::View { provider } = tree.kinds[i] {
+                let r = tree.layout.nodes[i].rect;
+                let rect = (r.0, r.1 - scroll, r.2, r.3);
+                if components::hit_rect(start_x, start_y, rect, 0) {
+                    if services::drag_view(provider, rect, step_dx, step_dy) {
+                        mark_dirty();
+                        return true;
+                    }
+                    return false;
+                }
+            }
+        }
+        false
+    })
+    .unwrap_or(false)
+}
+
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
 pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
     with_active_script(|fallback_title, script| {
@@ -1740,6 +1776,12 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
             NodeKind::List { source, target_key } => {
                 touch_dynamic_list(x, y, rect, source, target_key);
                 return;
+            }
+            NodeKind::View { provider } => {
+                if services::touch_view(provider, rect, x, y) {
+                    mark_dirty();
+                    return;
+                }
             }
             NodeKind::Container { action, .. } if !action.is_empty() => {
                 dispatch_event(script, action);

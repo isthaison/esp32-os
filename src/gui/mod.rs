@@ -704,6 +704,8 @@ struct GestureTracker {
     sheet_was_open: bool,
     /// Interactive left-edge back-swipe peek active.
     edge_back_drag: bool,
+    /// Interactive 1:1 drag inside a NativeView (e.g. Google Maps panning).
+    dragging_view: bool,
 }
 
 impl GestureTracker {
@@ -725,6 +727,7 @@ impl GestureTracker {
             dragging_sheet: 0,
             sheet_was_open: false,
             edge_back_drag: false,
+            dragging_view: false,
         }
     }
 
@@ -739,6 +742,7 @@ impl GestureTracker {
         self.dragging_sheet = 0;
         self.sheet_was_open = false;
         self.edge_back_drag = false;
+        self.dragging_view = false;
     }
 
     /// Feed a continuous touch sample (`Some((x, y))` while down, `None` on release).
@@ -834,6 +838,7 @@ impl GestureTracker {
             self.triggered = false;
             self.dragging_slider = false;
             self.locked_shade_slider = 0;
+            self.dragging_view = false;
             self.scrolling = false;
             self.scroll_vel_y = 0;
             self.start_x = x;
@@ -936,6 +941,19 @@ impl GestureTracker {
                 let (_hit, changed) =
                     try_drag_slider(self.start_x, self.start_y, self.smooth_x, width as i32, height as i32);
                 return changed;
+            }
+            if self.dragging_view {
+                if !shade_open && !notif_open && (step_dx != 0 || step_dy != 0) {
+                    return try_drag_view(
+                        self.start_x,
+                        self.start_y,
+                        step_dx,
+                        step_dy,
+                        width as i32,
+                        height as i32,
+                    );
+                }
+                return false;
             }
             // Strictly isolate modal Control Center / Notification Center: never scroll background app!
             if !shade_open && !notif_open && step_dy != 0 {
@@ -1066,6 +1084,16 @@ impl GestureTracker {
                 s.anim.edge_drag_dx = dx.clamp(0, (width as i32) / 2);
                 s.dirty = true;
             });
+            return true;
+        }
+
+        // Priority 1c: Interactive 1:1 finger drag inside a NativeView (e.g. Google Maps pan).
+        if !home_bar_zone
+            && (dx.abs() >= 8 || dy.abs() >= 8)
+            && try_drag_view(self.start_x, self.start_y, dx, dy, width as i32, height as i32)
+        {
+            self.dragging_view = true;
+            self.triggered = true;
             return true;
         }
 
@@ -1689,6 +1717,20 @@ pub fn spawn_counter_app() {
     } else {
         show_toast("Max 8 counters reached");
     }
+}
+
+fn try_drag_view(
+    start_x: i32,
+    start_y: i32,
+    step_dx: i32,
+    step_dy: i32,
+    width: i32,
+    height: i32,
+) -> bool {
+    if STATE.with(|s| s.screen == Screen::AppHost) {
+        return runtime::fabric::try_drag_view(start_x, start_y, step_dx, step_dy, width, height);
+    }
+    false
 }
 
 fn try_scroll_list(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {

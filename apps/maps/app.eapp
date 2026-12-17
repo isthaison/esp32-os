@@ -9,18 +9,10 @@ TEXT|{map_coords}|1|accent||1
 TEXT|{map_eta}|1|muted|right|1
 END
 ROW|8|0|44
-BTN|Zoom +|map:zoom_in|primary|1
-BTN|Zoom -|map:zoom_out|secondary|1
+BTN|Search|nav:places|primary|1
+BTN|Route|nav:route|primary|1
 BTN|Layer|map:layer|secondary|1
 BTN|Center|map:center|secondary|1
-BTN|Places|nav:places|primary|1
-BTN|Route|nav:route|primary|1
-END
-ROW|8|0|44
-BTN|West|map:west|secondary|1
-BTN|North|map:north|secondary|1
-BTN|South|map:south|secondary|1
-BTN|East|map:east|secondary|1
 BTN|Tiles|map:refresh|secondary|1
 END
 END

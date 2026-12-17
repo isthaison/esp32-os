@@ -1058,6 +1058,85 @@ impl OsService for MapService {
     }
 }
 
+/// Handle a tap on the on-map Google Maps HUD chips (Compass recenter, Zoom +/-, Layer, Tiles).
+#[cfg(feature = "has-display")]
+pub fn touch_view(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
+    let (rx, ry, rw, rh) = rect;
+    let ix = rx + 6;
+    let iy = ry + 6;
+    let iw = rw - 12;
+    let ih = rh - 12;
+    if iw < 80 || ih < 80 {
+        return false;
+    }
+
+    // Right-edge floating control column: Compass (N), Zoom +, Zoom -
+    if x >= ix + iw - 42 && x <= ix + iw {
+        if y >= iy && y < iy + 36 {
+            MAP.with(|m| {
+                let p = m.active;
+                m.lat_e5 = p.lat_e5;
+                m.lon_e5 = p.lon_e5;
+                m.zoom = 14;
+            });
+            return true;
+        }
+        if y >= iy + 36 && y < iy + 68 {
+            MAP.with(|m| m.zoom = (m.zoom + 1).min(17));
+            return true;
+        }
+        if y >= iy + 68 && y < iy + 100 {
+            MAP.with(|m| m.zoom = m.zoom.saturating_sub(1).max(3));
+            return true;
+        }
+    }
+
+    // Bottom-right Google Maps / Layer badge cycles map style
+    if y >= iy + ih - 34 && y <= iy + ih && x >= ix + iw - 190 {
+        MAP.with(|m| m.layer = m.layer.next());
+        return true;
+    }
+
+    // Top-left place chip clears failed tile retries and refreshes tiles
+    if y >= iy && y <= iy + 36 && x >= ix && x <= ix + 240 {
+        #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+        TILE_STORE.with(|st| st.failed_key = None);
+        return true;
+    }
+
+    false
+}
+
+/// Pan Google Maps 1:1 in exact Web Mercator pixel space when dragging inside `<NativeView provider="map" />`.
+#[cfg(feature = "has-display")]
+pub fn drag_view(_rect: (i32, i32, i32, i32), step_dx: i32, step_dy: i32) -> bool {
+    const PI: f64 = 3.141_592_653_589_793;
+    if step_dx == 0 && step_dy == 0 {
+        return false;
+    }
+    MAP.with(|m| {
+        let scale = (256u64 << (m.zoom.clamp(3, 17) as u32)) as f64;
+        let deg_e5_per_px = 36_000_000.0 / scale;
+        let lat_rad = ((m.lat_e5 as f64) * 1e-5).clamp(-85.0, 85.0) * (PI / 180.0);
+        let c = cos_rad(lat_rad).clamp(0.15, 1.0);
+        let dlon = (step_dx as f64) * deg_e5_per_px;
+        let dlat = (step_dy as f64) * deg_e5_per_px * c;
+        let dlon_i = if dlon >= 0.0 {
+            (dlon + 0.5) as i32
+        } else {
+            (dlon - 0.5) as i32
+        };
+        let dlat_i = if dlat >= 0.0 {
+            (dlat + 0.5) as i32
+        } else {
+            (dlat - 0.5) as i32
+        };
+        m.lon_e5 = (m.lon_e5 - dlon_i).clamp(-18_000_000, 18_000_000);
+        m.lat_e5 = (m.lat_e5 + dlat_i).clamp(-8_500_000, 8_500_000);
+    });
+    true
+}
+
 #[cfg(feature = "has-display")]
 pub fn draw_view(
     canvas: &mut crate::gui::canvas::Canvas,
@@ -1323,6 +1402,13 @@ pub fn draw_view(
     let comp_x = ix + iw - 34;
     canvas.round_rect(comp_x, iy + 6, 28, 28, 10, badge_bg);
     canvas.text_center(comp_x + 14, iy + 13, "N", 1, g_red);
+
+    if ih >= 148 {
+        canvas.round_rect(comp_x, iy + 38, 28, 26, 8, badge_bg);
+        canvas.text_center(comp_x + 14, iy + 44, "+", 1, badge_fg);
+        canvas.round_rect(comp_x, iy + 68, 28, 26, 8, badge_bg);
+        canvas.text_center(comp_x + 14, iy + 74, "-", 1, badge_fg);
+    }
 
     let scale_txt = match zoom {
         3..=5 => "200 km",

@@ -80,21 +80,6 @@ impl DynPlace {
     fn from_parts(name_s: &str, lat_e5: i32, lon_e5: i32) -> Self {
         let mut buf = [0u8; MAX_PLACE_NAME];
         let mut len = 0usize;
-        for &b in name_s.as_bytes() {
-            if len >= MAX_PLACE_NAME {
-                break;
-            }
-            if (0x20..=0x7E).contains(&b) {
-                buf[len] = b;
-                len += 1;
-            } else if b >= 0x80 && len + 1 < MAX_PLACE_NAME {
-                // Keep printable ASCII / fold or skip non-ASCII bytes cleanly for bitmap font
-                // (we copy valid UTF-8 chars via `str::chars` below)
-                break;
-            }
-        }
-        // Clean ASCII-safe copy (bitmap font renders ASCII cleanly)
-        len = 0;
         for ch in name_s.chars() {
             if len >= MAX_PLACE_NAME {
                 break;
@@ -465,101 +450,7 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
     Some(out)
 }
 
-// ── Shared Network Dispatch & Online Nominatim Geocoder ───────────────────────
-
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn any_net_online() -> bool {
-    #[cfg(feature = "drv-eth-p4")]
-    if crate::drivers::eth_p4::is_online() {
-        return true;
-    }
-    #[cfg(feature = "drv-net-c6")]
-    if crate::drivers::net_c6::is_online() {
-        return true;
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    if crate::drivers::net_s3::is_online() {
-        return true;
-    }
-    false
-}
-
-/// Dispatch an HTTP or HTTPS GET preferring Ethernet (`eth_p4`) over Wi-Fi (`net_c6`/`net_s3`).
-/// Returns `Some(via_eth)` if queued, or `None` if offline/busy.
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn dispatch_get(host: &str, port: u16, path: &str, use_tls: bool) -> Option<bool> {
-    #[cfg(feature = "drv-eth-p4")]
-    if crate::drivers::eth_p4::is_online() {
-        let ok = if use_tls {
-            crate::drivers::eth_p4::request_https_get(host, port, path)
-        } else {
-            crate::drivers::eth_p4::request_http_get(host, port, path)
-        };
-        if ok {
-            return Some(true);
-        }
-    }
-    #[cfg(feature = "drv-net-c6")]
-    {
-        let ok = if use_tls {
-            crate::drivers::net_c6::request_https_get(host, port, path)
-        } else {
-            crate::drivers::net_c6::request_http_get(host, port, path)
-        };
-        if ok {
-            return Some(false);
-        }
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    {
-        let ok = if use_tls {
-            crate::drivers::net_s3::request_https_get(host, port, path)
-        } else {
-            crate::drivers::net_s3::request_http_get(host, port, path)
-        };
-        if ok {
-            return Some(false);
-        }
-    }
-    None
-}
-
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn poll_get(via_eth: bool) -> Option<Result<Vec<u8>, &'static str>> {
-    if via_eth {
-        #[cfg(feature = "drv-eth-p4")]
-        {
-            use crate::drivers::eth_p4::{self, HttpStatus};
-            return match eth_p4::http_status() {
-                HttpStatus::Done => Some(Ok(eth_p4::take_http_body())),
-                HttpStatus::Error => Some(Err(eth_p4::http_error())),
-                _ => None,
-            };
-        }
-        #[cfg(not(feature = "drv-eth-p4"))]
-        return Some(Err("no eth"));
-    }
-    #[cfg(feature = "drv-net-c6")]
-    {
-        use crate::drivers::net_c6::{self, HttpStatus};
-        return match net_c6::http_status() {
-            HttpStatus::Done => Some(Ok(net_c6::take_http_body())),
-            HttpStatus::Error => Some(Err(net_c6::http_error())),
-            _ => None,
-        };
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    {
-        use crate::drivers::net_s3::{self, HttpStatus};
-        return match net_s3::http_status() {
-            HttpStatus::Done => Some(Ok(net_s3::take_http_body())),
-            HttpStatus::Error => Some(Err(net_s3::http_error())),
-            _ => None,
-        };
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
-    Some(Err("no net"))
-}
+// ── Online Nominatim Geocoder (Shared NetTransport) ──────────────────────────
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn url_encode(raw: &str) -> String {
@@ -682,7 +573,7 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
             crate::kernel::time::sleep_ms(50).await;
         }
 
-        let Some(via_eth) = dispatch_get("nominatim.openstreetmap.org", 443, &path, true) else {
+        let Some(transport) = super::net::dispatch_http_get("nominatim.openstreetmap.org", 443, &path, true) else {
             MAP.with(|m| m.search_status = "HTTP busy");
             GEO_FETCH_BUSY.store(false, Ordering::Release);
             mark_ui_dirty();
@@ -691,7 +582,7 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
 
         for _ in 0..360 {
             crate::kernel::time::sleep_ms(50).await;
-            if let Some(res) = poll_get(via_eth) {
+            if let Some(res) = super::net::poll_http(transport) {
                 match res {
                     Ok(body) => {
                         if let Some(place) = parse_nominatim_place(&body, &q_owned) {
@@ -769,7 +660,7 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
     if GEO_FETCH_BUSY.load(Ordering::Acquire) {
         return;
     }
-    if !any_net_online() {
+    if !super::net::any_online() {
         MAP.with(|m| m.tile_status = "Offline");
         return;
     }
@@ -798,7 +689,7 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
         key.z
     );
 
-    let Some(via_eth) = dispatch_get("mt1.google.com", 80, &path, false) else {
+    let Some(transport) = super::net::dispatch_http_get("mt1.google.com", 80, &path, false) else {
         TILE_FETCH_BUSY.store(false, Ordering::Release);
         return;
     };
@@ -808,7 +699,7 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
     let _ = crate::kernel::executor::spawn("map-tile", async move {
         for _ in 0..240 {
             crate::kernel::time::sleep_ms(50).await;
-            if let Some(res) = poll_get(via_eth) {
+            if let Some(res) = super::net::poll_http(transport) {
                 match res {
                     Ok(body) => {
                         if let Some(pixels) = decode_png_256(&body, night) {
@@ -1067,7 +958,7 @@ impl OsService for MapService {
                 return Some("Enter a place or address");
             }
             #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-            if any_net_online() {
+            if super::net::any_online() {
                 return Some(spawn_online_search(query, false));
             }
             if let Some(place) = find_preset(query) {
@@ -1085,7 +976,7 @@ impl OsService for MapService {
                 return Some("Enter destination address");
             }
             #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-            if any_net_online() {
+            if super::net::any_online() {
                 return Some(spawn_online_search(query, true));
             }
             if let Some(place) = find_preset(query) {
@@ -1163,40 +1054,6 @@ impl OsService for MapService {
                 Some("Refreshing Google Maps tiles...")
             }
             _ => None,
-        }
-    }
-}
-
-#[cfg(all(
-    feature = "has-display",
-    any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")
-))]
-fn blit_tile_clipped(
-    canvas: &mut crate::gui::canvas::Canvas,
-    pixels: &[u16],
-    dst_x: i32,
-    dst_y: i32,
-    clip_x: i32,
-    clip_y: i32,
-    clip_w: i32,
-    clip_h: i32,
-) {
-    if pixels.len() < 256 * 256 {
-        return;
-    }
-    let x0 = dst_x.max(clip_x);
-    let y0 = dst_y.max(clip_y);
-    let x1 = (dst_x + 256).min(clip_x + clip_w);
-    let y1 = (dst_y + 256).min(clip_y + clip_h);
-    if x1 <= x0 || y1 <= y0 {
-        return;
-    }
-    for sy in y0..y1 {
-        let ty = (sy - dst_y) as usize;
-        let row_off = ty * 256;
-        for sx in x0..x1 {
-            let tx = (sx - dst_x) as usize;
-            canvas.pixel(sx, sy, crate::gui::theme::Color(pixels[row_off + tx]));
         }
     }
 }
@@ -1397,7 +1254,7 @@ pub fn draw_view(
                         tile.last_used = tick;
                         let dst_x = cx + ((tx_raw as i64 * 256) - center_wx) as i32;
                         let dst_y = cy + ((ty as i64 * 256) - center_wy) as i32;
-                        blit_tile_clipped(canvas, &tile.pixels, dst_x, dst_y, ix, iy, iw, ih);
+                        canvas.blit_rgb565(dst_x, dst_y, 256, 256, &tile.pixels, (ix, iy, iw, ih));
                         live_tiles_drawn = live_tiles_drawn.saturating_add(1);
                     } else {
                         let dist = (tx_raw - center_tx).abs() + (ty - center_ty).abs();

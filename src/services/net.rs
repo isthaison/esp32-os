@@ -1,16 +1,185 @@
 //! Network, Wi-Fi & async HTTP fetch OS service (`net:*`, `{wifi}`, `{wifi_state}`, `{wifi_aps}`, `{fetch_status}`, `{fetch_body}`).
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::kernel::app_vm;
 use crate::kernel::sync::Mutex;
 
 use super::OsService;
 
+/// Active IP transport interface used to route and poll an async HTTP request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum NetTransport {
+    Eth = 1,
+    C6 = 2,
+    S3 = 3,
+}
+
+impl NetTransport {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            1 => Some(Self::Eth),
+            2 => Some(Self::C6),
+            3 => Some(Self::S3),
+            _ => None,
+        }
+    }
+}
+
+/// Preferred active LAN IPv4 address (prefers wired Ethernet on P4 when up, else Wi-Fi).
+pub fn active_ip() -> Option<[u8; 4]> {
+    #[cfg(feature = "drv-eth-p4")]
+    if let Some(ip) = crate::drivers::eth_p4::ip_addr() {
+        return Some(ip);
+    }
+    #[cfg(feature = "drv-net-c6")]
+    if let Some(ip) = crate::drivers::net_c6::ip_addr() {
+        return Some(ip);
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    if let Some(ip) = crate::drivers::net_s3::ip_addr() {
+        return Some(ip);
+    }
+    None
+}
+
+/// True when any configured network transport has an active link and DHCP IPv4 lease.
+pub fn any_online() -> bool {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        return true;
+    }
+    #[cfg(feature = "drv-net-c6")]
+    if crate::drivers::net_c6::is_online() {
+        return true;
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    if crate::drivers::net_s3::is_online() {
+        return true;
+    }
+    false
+}
+
+/// Queue an HTTP/1.0 or HTTPS GET request, preferring wired Ethernet (`Eth`) over Wi-Fi (`C6`/`S3`).
+pub fn dispatch_http_get(host: &str, port: u16, path: &str, use_tls: bool) -> Option<NetTransport> {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        let ok = if use_tls {
+            crate::drivers::eth_p4::request_https_get(host, port, path)
+        } else {
+            crate::drivers::eth_p4::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(NetTransport::Eth);
+        }
+    }
+    #[cfg(feature = "drv-net-c6")]
+    {
+        let ok = if use_tls {
+            crate::drivers::net_c6::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_c6::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(NetTransport::C6);
+        }
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        let ok = if use_tls {
+            crate::drivers::net_s3::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_s3::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(NetTransport::S3);
+        }
+    }
+    let _ = (host, port, path, use_tls);
+    None
+}
+
+/// Poll an in-flight HTTP request previously started on `transport`.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+pub fn poll_http(transport: NetTransport) -> Option<Result<alloc::vec::Vec<u8>, &'static str>> {
+    match transport {
+        NetTransport::Eth => {
+            #[cfg(feature = "drv-eth-p4")]
+            {
+                use crate::drivers::eth_p4::{self, HttpStatus};
+                return match eth_p4::http_status() {
+                    HttpStatus::Done => Some(Ok(eth_p4::take_http_body())),
+                    HttpStatus::Error => Some(Err(eth_p4::http_error())),
+                    _ => None,
+                };
+            }
+            #[cfg(not(feature = "drv-eth-p4"))]
+            Some(Err("No Ethernet driver"))
+        }
+        NetTransport::C6 => {
+            #[cfg(feature = "drv-net-c6")]
+            {
+                use crate::drivers::net_c6::{self, HttpStatus};
+                return match net_c6::http_status() {
+                    HttpStatus::Done => Some(Ok(net_c6::take_http_body())),
+                    HttpStatus::Error => Some(Err(net_c6::http_error())),
+                    _ => None,
+                };
+            }
+            #[cfg(not(feature = "drv-net-c6"))]
+            Some(Err("No C6 driver"))
+        }
+        NetTransport::S3 => {
+            #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+            {
+                use crate::drivers::net_s3::{self, HttpStatus};
+                return match net_s3::http_status() {
+                    HttpStatus::Done => Some(Ok(net_s3::take_http_body())),
+                    HttpStatus::Error => Some(Err(net_s3::http_error())),
+                    _ => None,
+                };
+            }
+            #[cfg(not(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3")))]
+            Some(Err("No S3 Wi-Fi driver"))
+        }
+    }
+}
+
+/// Queue an Internet wall-clock UTC time sync over Ethernet (preferred) or Wi-Fi.
+pub fn sync_time() -> Result<&'static str, &'static str> {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() && crate::drivers::eth_p4::request_time_sync() {
+        return Ok("Syncing Internet time (ETH)...");
+    }
+    #[cfg(feature = "drv-net-c6")]
+    {
+        return if crate::drivers::net_c6::request_time_sync() {
+            Ok("Syncing Internet time...")
+        } else {
+            Err("Connect Wi-Fi or Ethernet to sync")
+        };
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        return if crate::drivers::net_s3::request_time_sync() {
+            Ok("Syncing Internet time...")
+        } else {
+            Err("Connect Wi-Fi to sync time")
+        };
+    }
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    {
+        #[cfg(feature = "drv-eth-p4")]
+        return Err("Plug Ethernet cable to sync");
+        #[cfg(not(feature = "drv-eth-p4"))]
+        return Err("No network driver");
+    }
+}
+
 static FETCH_ACTIVE: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "drv-eth-p4")]
-static FETCH_VIA_ETH: AtomicBool = AtomicBool::new(false);
+static FETCH_TRANSPORT: AtomicU8 = AtomicU8::new(0);
 
 struct FetchState {
     target_key: [u8; app_vm::MAX_KEY_LEN],
@@ -66,56 +235,14 @@ pub fn poll_fetch() -> bool {
     if !FETCH_ACTIVE.load(Ordering::Relaxed) {
         return false;
     }
-    #[cfg(feature = "drv-eth-p4")]
-    let eth_poll: Option<Option<Result<alloc::vec::Vec<u8>, &'static str>>> =
-        if FETCH_VIA_ETH.load(Ordering::Relaxed) {
-            Some(match crate::drivers::eth_p4::http_status() {
-                crate::drivers::eth_p4::HttpStatus::Done => {
-                    Some(Ok(crate::drivers::eth_p4::take_http_body()))
-                }
-                crate::drivers::eth_p4::HttpStatus::Error => {
-                    Some(Err(crate::drivers::eth_p4::http_error()))
-                }
-                _ => None,
-            })
-        } else {
-            None
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> =
+        match NetTransport::from_u8(FETCH_TRANSPORT.load(Ordering::Relaxed)) {
+            Some(t) => poll_http(t),
+            None => Some(Err("No network")),
         };
-    #[cfg(not(feature = "drv-eth-p4"))]
-    let eth_poll: Option<Option<Result<alloc::vec::Vec<u8>, &'static str>>> = None;
-
-    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> = if let Some(res) = eth_poll {
-        res
-    } else {
-        #[cfg(feature = "drv-net-c6")]
-        {
-            match crate::drivers::net_c6::http_status() {
-                crate::drivers::net_c6::HttpStatus::Done => {
-                    Some(Ok(crate::drivers::net_c6::take_http_body()))
-                }
-                crate::drivers::net_c6::HttpStatus::Error => {
-                    Some(Err(crate::drivers::net_c6::http_error()))
-                }
-                _ => None,
-            }
-        }
-        #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-        {
-            match crate::drivers::net_s3::http_status() {
-                crate::drivers::net_s3::HttpStatus::Done => {
-                    Some(Ok(crate::drivers::net_s3::take_http_body()))
-                }
-                crate::drivers::net_s3::HttpStatus::Error => {
-                    Some(Err(crate::drivers::net_s3::http_error()))
-                }
-                _ => None,
-            }
-        }
-        #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-        {
-            Some(Err("No network"))
-        }
-    };
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
+    let done_or_err: Option<Result<alloc::vec::Vec<u8>, &'static str>> = Some(Err("No network"));
 
     let Some(res) = done_or_err else {
         return false;
@@ -432,53 +559,16 @@ impl OsService for NetService {
             let Some(target) = crate::drivers::wireless::http::parse_url(url, false) else {
                 return Some("Invalid URL");
             };
-            #[cfg(feature = "drv-eth-p4")]
-            let eth_ok = if crate::drivers::eth_p4::is_online() {
-                let queued = if target.use_tls {
-                    crate::drivers::eth_p4::request_https_get(&target.host, target.port, &target.path)
-                } else {
-                    crate::drivers::eth_p4::request_http_get(&target.host, target.port, &target.path)
-                };
-                if queued {
-                    FETCH_VIA_ETH.store(true, Ordering::Relaxed);
-                }
-                queued
-            } else {
-                false
-            };
-            #[cfg(not(feature = "drv-eth-p4"))]
-            let eth_ok = false;
-
-            let ok = if eth_ok {
-                true
-            } else {
-                #[cfg(feature = "drv-eth-p4")]
-                FETCH_VIA_ETH.store(false, Ordering::Relaxed);
-                #[cfg(feature = "drv-net-c6")]
-                {
-                    if target.use_tls {
-                        crate::drivers::net_c6::request_https_get(&target.host, target.port, &target.path)
-                    } else {
-                        crate::drivers::net_c6::request_http_get(&target.host, target.port, &target.path)
-                    }
-                }
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                {
-                    if target.use_tls {
-                        crate::drivers::net_s3::request_https_get(&target.host, target.port, &target.path)
-                    } else {
-                        crate::drivers::net_s3::request_http_get(&target.host, target.port, &target.path)
-                    }
-                }
-                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-                {
-                    let _ = url;
-                    false
-                }
-            };
-            if !ok {
+            #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+            let Some(tr) = dispatch_http_get(&target.host, target.port, &target.path, target.use_tls) else {
                 return Some("Network offline or HTTP busy");
-            }
+            };
+            #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
+            let tr: NetTransport = {
+                let _ = url;
+                return Some("Network offline or HTTP busy");
+            };
+            FETCH_TRANSPORT.store(tr as u8, Ordering::Relaxed);
             FETCH_STATE.with(|fs| {
                 let kb = target_key.as_bytes();
                 let kl = kb.len().min(app_vm::MAX_KEY_LEN);

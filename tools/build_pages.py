@@ -94,7 +94,7 @@ BOARDS: list[dict[str, str]] = [
         "chip": "ESP32-P4",
         "tag": "p4",
         "display": "7\" 1024×600 MIPI-DSI",
-        "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, C6 Wi-Fi/BLE",
+        "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, RMII Ethernet, C6 Wi-Fi/BLE",
         "form": "wide7",
         "accent": "#0A84FF",
         "live_shot": "home-p4.png",

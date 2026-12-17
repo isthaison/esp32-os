@@ -314,19 +314,7 @@ fn build_state_json() -> String {
     let (app_buf, app_len) = crate::kernel::pkg::active_id();
     let active_app = core::str::from_utf8(&app_buf[..app_len]).unwrap_or("launcher");
 
-    #[cfg(feature = "drv-eth-p4")]
-    let eth_ip = crate::drivers::eth_p4::ip_addr();
-    #[cfg(not(feature = "drv-eth-p4"))]
-    let eth_ip: Option<[u8; 4]> = None;
-
-    #[cfg(feature = "drv-net-c6")]
-    let wifi_ip = crate::drivers::net_c6::ip_addr();
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    let wifi_ip = crate::drivers::net_s3::ip_addr();
-    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-    let wifi_ip: Option<[u8; 4]> = None;
-
-    let ip_opt = eth_ip.or(wifi_ip);
+    let ip_opt = crate::services::net::active_ip();
 
     let ip_str = match ip_opt {
         Some(ip) => alloc::format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]),

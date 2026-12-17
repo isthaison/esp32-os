@@ -9,7 +9,10 @@ use crate::kernel::time;
 pub async fn heartbeat() {
     let mut beat = 0u32;
     let mut prev_isr = 0u32;
+    #[cfg(feature = "drv-s3-rgb")]
     let mut prev_frames = 0u32;
+    #[cfg(not(feature = "drv-s3-rgb"))]
+    let prev_frames = 0u32;
     loop {
         beat += 1;
         let hs = crate::kernel::heap::stats();

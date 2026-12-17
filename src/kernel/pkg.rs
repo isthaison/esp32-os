@@ -893,91 +893,6 @@ fn parse_index_json(body: &[u8]) -> usize {
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-enum NetHttpPoll {
-    Pending,
-    Done(alloc::vec::Vec<u8>),
-    Err(&'static str),
-}
-
-#[cfg(feature = "drv-eth-p4")]
-static HTTP_VIA_ETH: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn dispatch_net_get(host: &str, port: u16, path: &str) -> bool {
-    #[cfg(feature = "drv-eth-p4")]
-    if crate::drivers::eth_p4::is_online() {
-        let ok = if port == 443 {
-            crate::drivers::eth_p4::request_https_get(host, port, path)
-        } else {
-            crate::drivers::eth_p4::request_http_get(host, port, path)
-        };
-        if ok {
-            HTTP_VIA_ETH.store(true, core::sync::atomic::Ordering::Relaxed);
-            return true;
-        }
-    }
-    #[cfg(feature = "drv-eth-p4")]
-    HTTP_VIA_ETH.store(false, core::sync::atomic::Ordering::Relaxed);
-
-    #[cfg(feature = "drv-net-c6")]
-    {
-        if port == 443 {
-            crate::drivers::net_c6::request_https_get(host, port, path)
-        } else {
-            crate::drivers::net_c6::request_http_get(host, port, path)
-        }
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    {
-        if port == 443 {
-            crate::drivers::net_s3::request_https_get(host, port, path)
-        } else {
-            crate::drivers::net_s3::request_http_get(host, port, path)
-        }
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
-    {
-        let _ = (host, port, path);
-        false
-    }
-}
-
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn poll_net_http() -> NetHttpPoll {
-    #[cfg(feature = "drv-eth-p4")]
-    if HTTP_VIA_ETH.load(core::sync::atomic::Ordering::Relaxed) {
-        use crate::drivers::eth_p4::{self, HttpStatus};
-        return match eth_p4::http_status() {
-            HttpStatus::Done => NetHttpPoll::Done(eth_p4::take_http_body()),
-            HttpStatus::Error => NetHttpPoll::Err(eth_p4::http_error()),
-            _ => NetHttpPoll::Pending,
-        };
-    }
-    #[cfg(feature = "drv-net-c6")]
-    {
-        use crate::drivers::net_c6::{self, HttpStatus};
-        match net_c6::http_status() {
-            HttpStatus::Done => NetHttpPoll::Done(net_c6::take_http_body()),
-            HttpStatus::Error => NetHttpPoll::Err(net_c6::http_error()),
-            _ => NetHttpPoll::Pending,
-        }
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-    {
-        use crate::drivers::net_s3::{self, HttpStatus};
-        match net_s3::http_status() {
-            HttpStatus::Done => NetHttpPoll::Done(net_s3::take_http_body()),
-            HttpStatus::Error => NetHttpPoll::Err(net_s3::http_error()),
-            _ => NetHttpPoll::Pending,
-        }
-    }
-    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
-    {
-        NetHttpPoll::Err("No network driver")
-    }
-}
-
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn spawn_http_get(
     task_name: &'static str,
     busy_msg: &'static str,
@@ -988,31 +903,27 @@ fn spawn_http_get(
     path: &str,
     on_done: impl FnOnce(alloc::vec::Vec<u8>) + Send + 'static,
 ) -> Result<(), &'static str> {
-    if !dispatch_net_get(host, port, path) {
-        PKG.with(|st| st.sync_msg = "Wi-Fi offline or HTTP busy");
+    let Some(transport) = crate::services::net::dispatch_http_get(host, port, path, port == 443) else {
+        PKG.with(|st| st.sync_msg = "Network offline or HTTP busy");
         return Err("network offline or HTTP busy");
-    }
+    };
     PKG.with(|st| st.sync_msg = busy_msg);
     let _ = crate::kernel::executor::spawn(task_name, async move {
         // Exceed 6s DNS + 14s TLS total deadline so real HTTP/TLS errors aren't masked.
         for _ in 0..440 {
             time::sleep_ms(50).await;
-            match poll_net_http() {
-                NetHttpPoll::Done(body) => {
-                    on_done(body);
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    return;
+            if let Some(res) = crate::services::net::poll_http(transport) {
+                match res {
+                    Ok(body) => on_done(body),
+                    Err(msg) => {
+                        let label = if msg.is_empty() { err_fallback } else { msg };
+                        PKG.with(|st| st.sync_msg = label);
+                        crate::kprintln!("pkg: {} failed: {}", task_name, label);
+                    }
                 }
-                NetHttpPoll::Err(msg) => {
-                    let label = if msg.is_empty() { err_fallback } else { msg };
-                    PKG.with(|st| st.sync_msg = label);
-                    #[cfg(feature = "has-display")]
-                    crate::gui::mark_dirty();
-                    crate::kprintln!("pkg: {} failed: {}", task_name, label);
-                    return;
-                }
-                NetHttpPoll::Pending => {}
+                #[cfg(feature = "has-display")]
+                crate::gui::mark_dirty();
+                return;
             }
         }
         PKG.with(|st| st.sync_msg = timeout_msg);

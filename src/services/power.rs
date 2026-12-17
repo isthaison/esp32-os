@@ -82,19 +82,7 @@ impl OsService for PowerService {
                 true
             }
             "ip" => {
-                #[cfg(feature = "drv-eth-p4")]
-                let eth_ip = crate::drivers::eth_p4::ip_addr();
-                #[cfg(not(feature = "drv-eth-p4"))]
-                let eth_ip: Option<[u8; 4]> = None;
-
-                #[cfg(feature = "drv-net-c6")]
-                let wifi_ip = crate::drivers::net_c6::ip_addr();
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                let wifi_ip = crate::drivers::net_s3::ip_addr();
-                #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-                let wifi_ip: Option<[u8; 4]> = None;
-
-                if let Some([a, b, c, d]) = eth_ip.or(wifi_ip) {
+                if let Some([a, b, c, d]) = super::net::active_ip() {
                     let _ = write!(out, "{}.{}.{}.{}", a, b, c, d);
                 } else {
                     let _ = out.write_str("offline");

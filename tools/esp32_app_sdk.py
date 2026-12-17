@@ -4062,6 +4062,12 @@ export default function FlowPipeApp() {
         '<TouchableOpacity onPress={() => NativeModules.Pkg.install("msg")}><Text>PkgInst</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Fs.append("sensor.csv", "{clock},{gpio_reading}")}><Text>FsApp</Text></TouchableOpacity>'
         '<TouchableOpacity onPress={() => NativeModules.Camera.clear()}><Text>CamClr</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Map.zoomIn()}><Text>MapZIn</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Map.pan("north")}><Text>MapPan</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Map.go("msg")}><Text>MapGo</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Map.route("msg")}><Text>MapRt</Text></TouchableOpacity>'
+        '<TouchableOpacity onPress={() => NativeModules.Map.refresh()}><Text>MapRef</Text></TouchableOpacity>'
+        '<NativeView provider="map" />'
         '<NativeView provider="photo" />'
         '</SafeAreaView>);\n'
         '}\n'
@@ -4089,6 +4095,12 @@ export default function FlowPipeApp() {
         "BTN|PkgInst|pkg:install:msg|primary|1",
         "BTN|FsApp|fs:append:sensor.csv:{clock},{gpio_reading}|primary|1",
         "BTN|CamClr|cam:clear|primary|1",
+        "BTN|MapZIn|map:zoom_in|primary|1",
+        "BTN|MapPan|map:north|primary|1",
+        "BTN|MapGo|map:go:msg|primary|1",
+        "BTN|MapRt|map:route:msg|primary|1",
+        "BTN|MapRef|map:refresh|primary|1",
+        "VIEW|map|1",
         "VIEW|photo|1",
     ]
     avfailed = [s for s in audio_voice_expected if s not in audio_voice_out]

@@ -174,14 +174,70 @@ impl OsService for FsService {
             }
             crate::drivers::sdcard::read_file_bounded(file, max_bytes)
         }
+        fn sanitize_flash_name(raw: &str, out: &mut [u8; storage::MAX_NAME_LEN]) -> usize {
+            let mut len = 0usize;
+            for &b in raw.trim().as_bytes() {
+                if len >= out.len() {
+                    break;
+                }
+                let mapped = if (0x21..=0x7E).contains(&b) && b != b'/' {
+                    b
+                } else {
+                    b'_'
+                };
+                out[len] = mapped;
+                len += 1;
+            }
+            len
+        }
+        fn strip_eapp_ext(file: &str) -> &str {
+            let b = file.as_bytes();
+            if b.len() > 5 && b[b.len() - 5..].eq_ignore_ascii_case(b".eapp") {
+                &file[..file.len() - 5]
+            } else if b.len() > 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".eap") {
+                &file[..file.len() - 4]
+            } else {
+                file
+            }
+        }
+        fn sanitize_pkg_id(stem: &str, out: &mut [u8; pkg::MAX_ID_LEN]) -> usize {
+            let mut len = 0usize;
+            let mut prev_sep = true;
+            for &b in stem.as_bytes() {
+                if len >= out.len() {
+                    break;
+                }
+                if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+                    out[len] = b.to_ascii_lowercase();
+                    len += 1;
+                    prev_sep = false;
+                } else if !prev_sep {
+                    out[len] = b'-';
+                    len += 1;
+                    prev_sep = true;
+                }
+            }
+            while len > 0 && out[len - 1] == b'-' {
+                len -= 1;
+            }
+            if len == 0 {
+                let fb = b"sdapp";
+                out[..fb.len()].copy_from_slice(fb);
+                return fb.len();
+            }
+            len
+        }
         if let Some(arg) = cmd.strip_prefix("sd_import:") {
             let mut fbuf = [0u8; app_vm::MAX_STR_LEN];
             let file = super::resolve_arg(arg, &mut fbuf);
-            if file.is_empty() {
+            if file.is_empty() || file.starts_with("Tap ") {
                 return Some("Select an SD file first");
             }
+            let mut dst_buf = [0u8; storage::MAX_NAME_LEN];
+            let dst_len = sanitize_flash_name(file, &mut dst_buf);
+            let dst = core::str::from_utf8(&dst_buf[..dst_len]).unwrap_or("sd_file");
             return match sd_read_checked(file, storage::MAX_FILE_SIZE, "File exceeds 4 KiB /home limit") {
-                Ok(buf) => match storage::write(file, &buf) {
+                Ok(buf) => match storage::write(dst, &buf) {
                     Ok(()) => Some("Imported to /home"),
                     Err(e) => Some(e),
                 },
@@ -200,22 +256,16 @@ impl OsService for FsService {
                 Err(e) => return Some(e),
             };
             let n = buf.len();
-            // Strip `.eapp` / `.EAPP` extension and lowercase FAT 8.3 names cleanly
-            let stem = file
-                .strip_suffix(".eapp")
-                .or_else(|| file.strip_suffix(".EAPP"))
-                .unwrap_or(file);
+            let stem = strip_eapp_ext(file).trim();
             let mut id_buf = [0u8; pkg::MAX_ID_LEN];
-            let mut id_len = 0usize;
-            for &b in stem.as_bytes() {
-                if id_len >= pkg::MAX_ID_LEN {
-                    break;
-                }
-                id_buf[id_len] = b.to_ascii_lowercase();
-                id_len += 1;
-            }
+            let id_len = sanitize_pkg_id(stem, &mut id_buf);
             let id = core::str::from_utf8(&id_buf[..id_len]).unwrap_or("sdapp");
-            return match pkg::install(id, id, 0x05BF, &buf[..n]) {
+            let mut title_len = stem.len().min(pkg::MAX_TITLE_LEN);
+            while title_len > 0 && !stem.is_char_boundary(title_len) {
+                title_len -= 1;
+            }
+            let title = if title_len > 0 { &stem[..title_len] } else { id };
+            return match pkg::install(id, title, 0x05BF, &buf[..n]) {
                 Ok(()) => {
                     app_vm::reset();
                     let _ = pkg::launch(id);

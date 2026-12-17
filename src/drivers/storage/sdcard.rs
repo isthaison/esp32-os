@@ -282,16 +282,184 @@ fn parse_csd_capacity_mib(csd: &[u8; 16]) -> u32 {
     }
 }
 
-fn parse_83_name(raw: &[u8]) -> ([u8; 32], usize) {
+const MAX_LFN_UNITS: usize = 65; // 5 VFAT LFN entries * 13 UTF-16LE chars
+const MAX_ROOT_SCAN_SECS: usize = 16;
+
+struct LfnState {
+    active: bool,
+    expected_seq: u8,
+    chksum: u8,
+    units: [u16; MAX_LFN_UNITS],
+    max_written: usize,
+    nul_idx: usize,
+}
+
+impl LfnState {
+    const fn new() -> Self {
+        Self {
+            active: false,
+            expected_seq: 0,
+            chksum: 0,
+            units: [0xFFFF; MAX_LFN_UNITS],
+            max_written: 0,
+            nul_idx: MAX_LFN_UNITS,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.active = false;
+        self.expected_seq = 0;
+    }
+
+    /// Feed a 32-byte VFAT LFN directory entry (`attr & 0x3F == 0x0F`).
+    fn feed(&mut self, ent: &[u8]) {
+        const LFN_OFFSETS: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+        let ord = ent[0];
+        let is_last = (ord & 0x40) != 0;
+        let seq = ord & 0x1F;
+        if !(1..=20).contains(&seq) || ent[12] != 0 || ent[26] != 0 || ent[27] != 0 {
+            self.reset();
+            return;
+        }
+        if is_last {
+            self.active = true;
+            self.chksum = ent[13];
+            self.expected_seq = seq - 1;
+            self.units.fill(0xFFFF);
+            self.max_written = 0;
+            self.nul_idx = MAX_LFN_UNITS;
+        } else if !self.active || seq != self.expected_seq || ent[13] != self.chksum {
+            self.reset();
+            return;
+        } else {
+            self.expected_seq = seq - 1;
+        }
+
+        let base = ((seq as usize) - 1) * 13;
+        for (k, &pos) in LFN_OFFSETS.iter().enumerate() {
+            let idx = base + k;
+            let unit = u16::from_le_bytes([ent[pos], ent[pos + 1]]);
+            if unit == 0x0000 {
+                if idx < self.nul_idx {
+                    self.nul_idx = idx;
+                }
+                break;
+            }
+            if unit == 0xFFFF {
+                break;
+            }
+            if idx < MAX_LFN_UNITS {
+                self.units[idx] = unit;
+                if idx + 1 > self.max_written {
+                    self.max_written = idx + 1;
+                }
+            }
+        }
+    }
+
+    /// Decode the accumulated LFN if its sequence is complete and matches the 8.3 checksum.
+    fn take_if_valid(&mut self, short_name: &[u8]) -> Option<([u8; 32], usize)> {
+        let valid =
+            self.active && self.expected_seq == 0 && self.chksum == short_name_checksum(short_name);
+        let len = self.nul_idx.min(self.max_written);
+        self.reset();
+        if !valid || len == 0 {
+            return None;
+        }
+        decode_lfn_units(&self.units[..len])
+    }
+}
+
+fn short_name_checksum(short_name: &[u8]) -> u8 {
+    let mut sum = 0u8;
+    for &b in &short_name[..11] {
+        sum = sum.rotate_right(1).wrapping_add(b);
+    }
+    sum
+}
+
+fn floor_char_boundary(bytes: &[u8], limit: usize) -> usize {
+    let mut i = limit.min(bytes.len());
+    while i > 0 && (bytes[i] & 0xC0) == 0x80 {
+        i -= 1;
+    }
+    i
+}
+
+fn decode_lfn_units(units: &[u16]) -> Option<([u8; 32], usize)> {
+    let mut utf8 = [0u8; 96];
+    let mut ulen = 0usize;
+    let mut idx = 0usize;
+    while idx < units.len() {
+        let u = units[idx];
+        idx += 1;
+        let ch = if (0xD800..=0xDBFF).contains(&u) {
+            if idx < units.len() && (0xDC00..=0xDFFF).contains(&units[idx]) {
+                let hi = (u as u32) - 0xD800;
+                let lo = (units[idx] as u32) - 0xDC00;
+                idx += 1;
+                core::char::from_u32(0x10000 + ((hi << 10) | lo))
+            } else {
+                None
+            }
+        } else if (0xDC00..=0xDFFF).contains(&u) {
+            None
+        } else {
+            core::char::from_u32(u as u32)
+        };
+        let Some(c) = ch else { continue };
+        let mut tmp = [0u8; 4];
+        let enc = c.encode_utf8(&mut tmp).as_bytes();
+        if ulen + enc.len() > utf8.len() {
+            break;
+        }
+        utf8[ulen..ulen + enc.len()].copy_from_slice(enc);
+        ulen += enc.len();
+    }
+    if ulen == 0 {
+        return None;
+    }
+
+    let mut out = [0u8; 32];
+    let out_len = if ulen <= out.len() {
+        out[..ulen].copy_from_slice(&utf8[..ulen]);
+        ulen
+    } else if let Some(dot) = utf8[..ulen].iter().rposition(|&b| b == b'.') {
+        let ext = &utf8[dot..ulen];
+        if ext.len() >= 2 && ext.len() <= 6 && dot > 0 {
+            let keep = floor_char_boundary(&utf8[..dot], out.len() - ext.len());
+            out[..keep].copy_from_slice(&utf8[..keep]);
+            out[keep..keep + ext.len()].copy_from_slice(ext);
+            keep + ext.len()
+        } else {
+            let keep = floor_char_boundary(&utf8[..ulen], out.len());
+            out[..keep].copy_from_slice(&utf8[..keep]);
+            keep
+        }
+    } else {
+        let keep = floor_char_boundary(&utf8[..ulen], out.len());
+        out[..keep].copy_from_slice(&utf8[..keep]);
+        keep
+    };
+    if out_len == 0 {
+        None
+    } else {
+        Some((out, out_len))
+    }
+}
+
+fn parse_83_name(raw: &[u8], nt_res: u8) -> ([u8; 32], usize) {
     let mut out = [0u8; 32];
     let mut len = 0usize;
+    let lower_base = (nt_res & 0x08) != 0;
+    let lower_ext = (nt_res & 0x10) != 0;
     let mut base_end = 8;
     while base_end > 0 && raw[base_end - 1] == b' ' {
         base_end -= 1;
     }
     for &b in &raw[..base_end] {
         if len < out.len() {
-            out[len] = b;
+            out[len] = if lower_base { b.to_ascii_lowercase() } else { b };
             len += 1;
         }
     }
@@ -304,7 +472,7 @@ fn parse_83_name(raw: &[u8]) -> ([u8; 32], usize) {
         len += 1;
         for &b in &raw[8..8 + ext_end] {
             if len < out.len() {
-                out[len] = b;
+                out[len] = if lower_ext { b.to_ascii_lowercase() } else { b };
                 len += 1;
             }
         }
@@ -365,11 +533,10 @@ fn parse_fat_root(
         return;
     }
 
-    let (root_lba, is_fat32) = if fat_sz16 == 0 && fat_sz32 > 0 {
+    let (mut cur_clus, mut cur_lba, mut rem_fat16_secs, is_fat32) = if fat_sz16 == 0 && fat_sz32 > 0 {
         let root_clus = u32::from_le_bytes([sec[44], sec[45], sec[46], sec[47]]);
         let fat_lba = part_lba + rsvd_secs;
         let first_data = fat_lba + num_fats * fat_sz32;
-        let lba = first_data + root_clus.saturating_sub(2) * sec_per_clus;
         info.fs_kind = "FAT32";
         *geom = FatGeom {
             is_fat32: true,
@@ -384,7 +551,7 @@ fn parse_fat_root(
         }
         info.label[..llen].copy_from_slice(&sec[71..71 + llen]);
         info.label_len = llen;
-        (lba, true)
+        (root_clus, 0, 0, true)
     } else if fat_sz16 > 0 && root_ent_cnt > 0 {
         let fat_lba = part_lba + rsvd_secs;
         let lba = fat_lba + num_fats * fat_sz16;
@@ -402,19 +569,42 @@ fn parse_fat_root(
         }
         info.label[..llen].copy_from_slice(&sec[43..43 + llen]);
         info.label_len = llen;
-        (lba, false)
+        (0, lba, root_secs.min(MAX_ROOT_SCAN_SECS as u32), false)
     } else {
         info.fs_kind = "Other";
         return;
     };
 
     let mut count = 0usize;
-    let scan_secs = sec_per_clus.min(4);
-    for s_off in 0..scan_secs {
+    let mut clus_sec = 0u32;
+    let mut lfn = LfnState::new();
+
+    for _ in 0..MAX_ROOT_SCAN_SECS {
         if count >= MAX_SD_FILES {
             break;
         }
-        if spi.read_sector(root_lba + s_off, sdhc, &mut sec).is_err() {
+        let sector_lba = if is_fat32 {
+            if cur_clus < 2 {
+                break;
+            }
+            let lba = geom.first_data_lba + (cur_clus - 2) * sec_per_clus + clus_sec;
+            clus_sec += 1;
+            if clus_sec >= sec_per_clus {
+                clus_sec = 0;
+                cur_clus = next_fat_cluster(spi, sdhc, *geom, cur_clus).unwrap_or(0);
+            }
+            lba
+        } else {
+            if rem_fat16_secs == 0 {
+                break;
+            }
+            let lba = cur_lba;
+            cur_lba += 1;
+            rem_fat16_secs -= 1;
+            lba
+        };
+
+        if spi.read_sector(sector_lba, sdhc, &mut sec).is_err() {
             break;
         }
         for e in 0..16 {
@@ -425,15 +615,22 @@ fn parse_fat_root(
                 return;
             }
             if first == 0xE5 {
+                lfn.reset();
                 continue;
             }
             let attr = sec[off + 11];
-            // Skip LFN (0x0F), volume label (0x08), hidden/system
-            if (attr & 0x0F) == 0x0F || (attr & 0x08) != 0 || (attr & 0x06) != 0 {
+            if (attr & 0x3F) == 0x0F {
+                lfn.feed(&sec[off..off + 32]);
                 continue;
             }
-            let (name, name_len) = parse_83_name(&sec[off..off + 11]);
-            if name_len == 0 {
+            if (attr & 0x08) != 0 || (attr & 0x06) != 0 {
+                lfn.reset();
+                continue;
+            }
+            let lfn_name = lfn.take_if_valid(&sec[off..off + 11]);
+            let (name, name_len) = lfn_name.unwrap_or_else(|| parse_83_name(&sec[off..off + 11], sec[off + 12]));
+            let name_s = core::str::from_utf8(&name[..name_len]).unwrap_or("");
+            if name_len == 0 || name_s == "." || name_s == ".." || name_s.starts_with("._") {
                 continue;
             }
             let clus_hi = if is_fat32 {

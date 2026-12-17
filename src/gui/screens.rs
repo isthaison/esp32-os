@@ -24,8 +24,13 @@ pub const TOP_BAR: i32 = 34;
 pub const FOOTER: i32 = 22;
 
 #[inline]
+pub const fn is_compact(height: i32) -> bool {
+    height <= 240
+}
+
+#[inline]
 pub fn top_bar_h(height: i32) -> i32 {
-    if height < 240 { 24 } else { TOP_BAR }
+    if is_compact(height) { 24 } else { TOP_BAR }
 }
 
 /// Everything a screen needs to render one frame.
@@ -123,7 +128,7 @@ pub fn draw(canvas: &mut Canvas, frame: &Frame) {
 pub fn splash(canvas: &mut Canvas) {
     let cx = canvas.width() / 2;
     let cy = canvas.height() / 2;
-    let compact = canvas.height() < 240;
+    let compact = is_compact(canvas.height());
     // Home screen paints its own full-screen edge-to-edge wallpaper; other apps get a subtle
     // ambient gradient backdrop so translucent Liquid Glass cards & pills visibly refract color.
     if !is_home_screen() {
@@ -304,7 +309,7 @@ pub struct ShadeLayout {
 }
 
 pub fn shade_geometry(width: i32, height: i32) -> ShadeLayout {
-    if height < 240 {
+    if is_compact(height) {
         let pw = (width - 16).max(200);
         let px = (width - pw) / 2;
         let py = 6;
@@ -418,11 +423,12 @@ fn draw_control_shade(canvas: &mut Canvas, frame: &Frame) {
         close: shift_rect(base.close, slide_dy),
     };
     let (px, py, pw, ph) = layout.panel;
-    let compact = ch < 240;
+    let compact = is_compact(ch);
     // WWDC 2025 Liquid Glass floating sheet (shadow + translucent tint + specular rim)
     canvas.liquid_glass(px, py, pw, ph, 28, theme::surface(), 224);
 
-    canvas.text(px + 20, py + if compact { 8 } else { 14 }, "Control Center", if compact { 1 } else { 2 }, theme::text());
+    let hdr_scale = if compact || pw < 360 { 1 } else { 2 };
+    canvas.text(px + 20, py + if compact { 8 } else { 14 }, "Control Center", hdr_scale, theme::text());
     let mut vol_str = FmtBuf::<24>::new();
     let vol = frame.audio_vol.unwrap_or(0);
     let _ = write!(vol_str, "{}% | {}%", vol, frame.brightness);
@@ -555,7 +561,7 @@ pub struct NotifLayout {
 }
 
 pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
-    let compact = height < 240;
+    let compact = is_compact(height);
     let pw = if width >= 700 { 440 } else { (width - 16).max(260) };
     let ph = (height - if compact { 16 } else { 56 }).min(if compact { 200 } else { 420 });
     let px = (width - pw) / 2;
@@ -580,7 +586,7 @@ pub fn notif_card_index_at(x: i32, y: i32, width: i32, height: i32) -> Option<us
     if x < px + 14 || x > px + pw - 14 {
         return None;
     }
-    let compact = height < 240;
+    let compact = is_compact(height);
     let list_top = py + if compact { 36 } else { 54 };
     let list_bottom = layout.close_btn.1 - 8;
     if y < list_top || y >= list_bottom {
@@ -613,14 +619,15 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
         close_btn: shift_rect(base.close_btn, slide_dy),
     };
     let (px, py, pw, ph) = layout.panel;
-    let compact = ch < 240;
+    let compact = is_compact(ch);
     canvas.liquid_glass(px, py, pw, ph, 24, theme::surface(), 234);
 
+    let hdr_scale = if compact || pw < 380 { 1 } else { 2 };
     canvas.text(
         px + 16,
         py + if compact { 10 } else { 16 },
         "Notifications",
-        if compact { 1 } else { 2 },
+        hdr_scale,
         theme::text(),
     );
     components::button(
@@ -710,7 +717,7 @@ pub struct LockLayout {
 }
 
 pub fn lock_geometry(width: i32, height: i32) -> LockLayout {
-    let compact = height < 240;
+    let compact = is_compact(height);
     let wide = width >= 640 && height >= 360;
     let pad_w = if compact { 180 } else if wide { 280 } else { (width - 48).min(270) };
     let key_gap = if compact { 6 } else { 10 };
@@ -722,7 +729,7 @@ pub fn lock_geometry(width: i32, height: i32) -> LockLayout {
         (width - pad_w) / 2
     };
     let pad_y = if compact {
-        62
+        (height - (key_h * 4 + key_gap * 3) - 10).clamp(62, 72)
     } else if wide {
         (height - (key_h * 4 + key_gap * 3)) / 2 + 24
     } else {
@@ -745,7 +752,7 @@ pub fn lock_geometry(width: i32, height: i32) -> LockLayout {
 fn draw_lock_screen(canvas: &mut Canvas, frame: &Frame, y_off: i32) {
     let cw = canvas.width();
     let ch = canvas.height();
-    let compact = ch < 240;
+    let compact = is_compact(ch);
     let wide = cw >= 640 && ch >= 360;
 
     // Fast solid Obsidian/Paper Slate lock backdrop (slides up smoothly on unlock)
@@ -879,7 +886,7 @@ pub struct AlarmOverlayLayout {
 }
 
 pub fn alarm_overlay_geometry(width: i32, height: i32) -> AlarmOverlayLayout {
-    let compact = height < 240;
+    let compact = is_compact(height);
     let cw = if compact { (width - 24).min(280) } else { (width - 48).min(420) };
     let ch = if compact { (height - 20).min(150) } else { 260 };
     let cx = (width - cw) / 2;
@@ -898,7 +905,7 @@ pub fn alarm_overlay_geometry(width: i32, height: i32) -> AlarmOverlayLayout {
 fn draw_alarm_overlay(canvas: &mut Canvas, frame: &Frame) {
     let cw = canvas.width();
     let ch = canvas.height();
-    let compact = ch < 240;
+    let compact = is_compact(ch);
     // Fast 1-instruction 50% bit-shift scrim (avoids slow SWAR pixel loop)
     canvas.fill_rect_alpha(0, 0, cw, ch, theme::rgb(0, 0, 0), 140);
 

@@ -191,7 +191,7 @@ pub fn on_keyboard_event(ev: components::KeyboardEvent) -> bool {
 
 fn kb_bounds(height: i32) -> (i32, i32) {
     let bottom = height - FOOTER - 4;
-    let kb_h = if height < 240 { 112 } else if height < 420 { 150 } else { 196 };
+    let kb_h = if is_compact(height) { 118 } else if height < 420 { 150 } else { 196 };
     ((bottom - kb_h).max(top_bar_h(height) + 40), bottom)
 }
 
@@ -199,7 +199,7 @@ use super::layout::{FlexDir, LayoutNode, LayoutTree, MAX_NODES};
 use super::super::canvas::{Canvas, FmtBuf, tail_px, truncate, truncate_px};
 use super::super::components::{self, ButtonStyle, TextAlign, TextProps, TextStyle};
 use super::super::icons::{self, Icon};
-use super::super::screens::{FOOTER, Frame, MARGIN, top_bar_h};
+use super::super::screens::{FOOTER, Frame, MARGIN, is_compact, top_bar_h};
 use super::super::theme;
 use super::super::{mark_dirty, show_toast};
 use crate::services;
@@ -351,7 +351,7 @@ fn draw_template_left(
 
 /// Parse `.eapp` source into a Flexbox [`ComponentTree`].
 fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> ComponentTree<'a> {
-    let compact = height < 240;
+    let compact = is_compact(height);
     let mut tree = ComponentTree {
         layout: LayoutTree::new(),
         kinds: vec![NodeKind::Spacer; MAX_NODES],
@@ -811,7 +811,7 @@ fn build_tree<'a>(script: &'a str, fallback_title: &'a str, height: i32) -> Comp
 }
 
 fn viewport_bounds(width: i32, height: i32) -> (i32, i32, i32, i32) {
-    let top = top_bar_h(height) + if height < 240 { 4 } else { 12 };
+    let top = top_bar_h(height) + if is_compact(height) { 4 } else { 12 };
     let h = (height - FOOTER - top - 6).max(60);
     (MARGIN, top, (width - 2 * MARGIN).max(120), h)
 }
@@ -1342,7 +1342,7 @@ fn draw_script(
                     canvas.fill_rect(0, vp.1 - 4, width, h + 6, theme::bg());
                     canvas.hline(0, vp.1 + h + 1, width, theme::divider());
                 }
-                let compact = height < 240;
+                let compact = is_compact(height);
                 // Tactile Slate Back/Home Capsule Pill
                 let pill_w = if compact { 64 } else { 78 };
                 let pill_h = if compact { 22 } else { 30 };
@@ -2911,6 +2911,7 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
             }
         }
         "notifs" => {
+            let _ = crate::services::notify::mark_read_at(idx);
             let (items, count) = crate::services::notify::snapshot();
             if idx < count {
                 let it = &items[idx];

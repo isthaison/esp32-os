@@ -1032,7 +1032,8 @@ impl GestureTracker {
             return slider_changed;
         }
 
-        let home_bar_zone = self.start_y >= height as i32 - if height < 240 { 34 } else { 64 };
+        let home_bar_zone =
+            self.start_y >= height as i32 - if screens::is_compact(height as i32) { 34 } else { 64 };
 
         let top_bar_zone = self.start_y < screens::top_bar_h(height as i32) + 18;
         let left_edge_zone = self.start_x < 36;

@@ -370,7 +370,7 @@ impl OsService for BleService {
                 {
                     crate::drivers::ble::set_enabled(true);
                     return match crate::drivers::ble::request_scan(2500) {
-                        Ok(()) => Some("BLE scan complete"),
+                        Ok(()) => Some("Scanning BLE..."),
                         Err(e) => Some(e),
                     };
                 }

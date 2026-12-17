@@ -236,76 +236,96 @@ pub fn read_bd_addr() -> Result<[u8; 6], &'static str> {
     Ok(addr)
 }
 
-/// Run a passive BLE scan for `duration_ms` and return unique discovered advertisers.
-pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
-    if !c6_link::is_ready() {
-        return Err("C6 SDIO link not ready");
+fn drain_adv_reports(devices: &mut Vec<BleDevice>) -> Result<bool, &'static str> {
+    let mut changed = false;
+    loop {
+        match c6_link::pop_hci_rx()? {
+            Some(frame) if frame.if_type == c6_link::IF_HCI => {
+                let evt = if frame.pkt_type == HCI_PKT_EVT {
+                    frame.payload.as_slice()
+                } else if frame.payload.first() == Some(&HCI_PKT_EVT) {
+                    &frame.payload[1..]
+                } else {
+                    &[]
+                };
+                if evt.len() >= 14 && evt[0] == EVT_LE_META && evt[2] == SUBEVT_LE_ADV_REPORT {
+                    let prev_len = devices.len();
+                    let named_before = devices.iter().filter(|d| !d.name.is_empty()).count();
+                    parse_adv_report(&evt[3..], devices);
+                    if devices.len() != prev_len
+                        || devices.iter().filter(|d| !d.name.is_empty()).count() != named_before
+                    {
+                        changed = true;
+                    }
+                }
+            }
+            Some(_) => {}
+            None => break,
+        }
     }
+    Ok(changed)
+}
+
+fn store_devices(devices: &[BleDevice]) {
+    STATE.with(|s| {
+        s.device_count = 0;
+        s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
+        for device in devices.iter().take(MAX_BLE_DEVICES) {
+            let name = device.name.as_bytes();
+            let name_len = name.len().min(32);
+            let mut entry = BleDeviceInfo::empty();
+            entry.addr = device.addr;
+            entry.rssi = device.rssi;
+            entry.name[..name_len].copy_from_slice(&name[..name_len]);
+            entry.name_len = name_len as u8;
+            s.devices[s.device_count] = entry;
+            s.device_count += 1;
+        }
+    });
+}
+
+fn scan_start() -> Result<(), &'static str> {
     if !STATE.with(|s| s.ready) {
         reset()?;
     }
     STATE.with(|s| s.scanning = true);
+    // Active scan (1), interval = 0x0060 (60 ms), window = 0x0030 (30 ms), own_addr=0, filter=0.
+    hci_cmd(
+        OPCODE_LE_SET_SCAN_PARAMS,
+        &[0x01, 0x60, 0x00, 0x30, 0x00, 0x00, 0x00],
+        1000,
+    )?;
+    // Enable scan, filter_duplicates = 0 so scan-response names merge with adv packets.
+    hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x01, 0x00], 1000)?;
+    Ok(())
+}
+
+/// Run a blocking BLE active scan for `duration_ms` (shell `ble scan`) and return discovered advertisers.
+pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
+    if !c6_link::is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
     let ms = duration_ms.clamp(200, 5000);
     let scan_result = (|| {
-        // Active scan (1), interval = 0x0060 (60 ms), window = 0x0030 (30 ms), own_addr=0, filter=0.
-        hci_cmd(
-            OPCODE_LE_SET_SCAN_PARAMS,
-            &[0x01, 0x60, 0x00, 0x30, 0x00, 0x00, 0x00],
-            1000,
-        )?;
-        // Enable scan, filter_duplicates = 0 so scan-response names merge with adv packets.
-        hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x01, 0x00], 1000)?;
-
+        scan_start()?;
         let mut devices: Vec<BleDevice> = Vec::new();
         let delay = Delay::new();
         let steps = (ms / 10).max(1);
-
         for _ in 0..steps {
-            loop {
-                match c6_link::pop_hci_rx()? {
-                    Some(frame) if frame.if_type == c6_link::IF_HCI => {
-                        let evt = if frame.pkt_type == HCI_PKT_EVT {
-                            frame.payload.as_slice()
-                        } else if frame.payload.first() == Some(&HCI_PKT_EVT) {
-                            &frame.payload[1..]
-                        } else {
-                            &[]
-                        };
-                        if evt.len() >= 14
-                            && evt[0] == EVT_LE_META
-                            && evt[2] == SUBEVT_LE_ADV_REPORT
-                        {
-                            parse_adv_report(&evt[3..], &mut devices);
-                        }
-                    }
-                    Some(_) => {}
-                    None => break,
-                }
-            }
+            let _ = drain_adv_reports(&mut devices)?;
             delay.delay_millis(10);
         }
-
         Ok(devices)
     })();
-    let stop_result = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000);
-    STATE.with(|s| {
-        s.scanning = false;
-        s.device_count = 0;
-        s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
-        if let Ok(devices) = &scan_result {
-            for device in devices.iter().take(MAX_BLE_DEVICES) {
-                let name = device.name.as_bytes();
-                let name_len = name.len().min(32);
-                let mut entry = BleDeviceInfo::empty();
-                entry.addr = device.addr;
-                entry.rssi = device.rssi;
-                entry.name[..name_len].copy_from_slice(&name[..name_len]);
-                entry.name_len = name_len as u8;
-                s.devices[s.device_count] = entry;
-                s.device_count += 1;
-            }
-        }
-    });
+    let stop_result = if c6_link::is_ready() {
+        hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000)
+    } else {
+        Ok(Vec::new())
+    };
+    STATE.with(|s| s.scanning = false);
+    if let Ok(devices) = &scan_result {
+        store_devices(devices);
+    }
     let devices = scan_result?;
     stop_result?;
     Ok(devices)
@@ -365,9 +385,61 @@ fn extract_adv_name(adv: &[u8]) -> String {
     String::new()
 }
 
+fn mark_ui_dirty() {
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+/// Start a non-blocking BLE scan in the cooperative executor so GUI/touch stay responsive.
 pub fn request_scan(duration_ms: u32) -> Result<(), &'static str> {
     if !c6_link::is_ready() {
         return Err("C6 SDIO link not ready");
     }
-    scan(duration_ms).map(|_| ())
+    let already_scanning = STATE.with(|s| {
+        if s.scanning {
+            true
+        } else {
+            s.scanning = true;
+            false
+        }
+    });
+    if already_scanning {
+        return Ok(());
+    }
+    mark_ui_dirty();
+
+    let ms = duration_ms.clamp(200, 5000);
+    crate::kernel::executor::spawn("ble-scan", async move {
+        if let Err(e) = scan_start() {
+            STATE.with(|s| s.scanning = false);
+            crate::kprintln!("ble: async scan start failed: {}", e);
+            mark_ui_dirty();
+            return;
+        }
+
+        let mut devices: Vec<BleDevice> = Vec::new();
+        let steps = (ms / 20).max(1);
+        for _ in 0..steps {
+            if !STATE.with(|s| s.enabled && s.scanning) || !c6_link::is_ready() {
+                break;
+            }
+            match drain_adv_reports(&mut devices) {
+                Ok(true) => {
+                    store_devices(&devices);
+                    mark_ui_dirty();
+                }
+                Ok(false) => {}
+                Err(_) => break,
+            }
+            crate::kernel::time::sleep_ms(20).await;
+        }
+
+        if c6_link::is_ready() {
+            let _ = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000);
+        }
+        store_devices(&devices);
+        STATE.with(|s| s.scanning = false);
+        mark_ui_dirty();
+    });
+    Ok(())
 }

@@ -165,8 +165,8 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
         Err(reason) => kprintln!("sdcard: {} (insert card & run 'svc call fs mount_sd')", reason),
     }
 
-    // 6. MIPI-DSI panel + GT911 touch + GUI compositor (brought up LAST so C6 SDIO / audio /
-    //    camera / SD bring-up never stalls the DSI VDMA ring before the GUI loop starts).
+    // 7. MIPI-DSI panel + GT911 touch + GUI compositor (initialises PSRAM and registers
+    //    the PSRAM heap, so keep it before Ethernet TCP/IP).
     #[cfg(feature = "has-display")]
     if let Some(profile) = board.display {
         kprintln!(
@@ -213,6 +213,30 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                 "display: unavailable ({}); continuing with the serial console",
                 reason
             ),
+        }
+    }
+
+    // 8. Wired RMII Ethernet (IP101GRI PHY on RJ45-equipped P4 boards).
+    //    Brought up after Display/PSRAM so EMAC DMA never contends with PSRAM calibration
+    //    and TCP socket buffers can allocate from the PSRAM heap.
+    #[cfg(feature = "drv-eth-p4")]
+    if let Some(eth_cfg) = board.ethernet {
+        let eth_res = drivers::eth_p4::init(eth_cfg);
+        report_service("eth", "net", "EMAC RMII IP101", &eth_res);
+        match eth_res {
+            Ok(info) => kprintln!(
+                "eth: RMII MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X} (MDC={} MDIO={} PHY={:?})",
+                info.mac[0],
+                info.mac[1],
+                info.mac[2],
+                info.mac[3],
+                info.mac[4],
+                info.mac[5],
+                eth_cfg.mdc,
+                eth_cfg.mdio,
+                info.phy_addr
+            ),
+            Err(reason) => kprintln!("eth: unavailable ({})", reason),
         }
     }
 

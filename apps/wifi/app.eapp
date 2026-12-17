@@ -27,6 +27,10 @@ TEXT|IP / Status|1|accent||1
 TEXT|{ip} - {fetch_status}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
+TEXT|Ethernet|1|accent||1
+TEXT|{eth_state}|1|muted|right|2
+END
+ROW|8|0|44|0|10|card|14
 TEXT|Signal / Saved|1|accent||1
 TEXT|{wifi_rssi} · {wifi_saved}|1|muted|right|2
 END

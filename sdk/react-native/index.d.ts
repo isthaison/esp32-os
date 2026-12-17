@@ -445,6 +445,9 @@ declare global {
   const wifi_ssid: string;
   const wifi_aps: string;
   const wifi_rssi: string;
+  const eth: string;
+  const eth_state: string;
+  const eth_mac: string;
   const net_stats: string;
   const wifi_saved: string;
   const fetch_status: string;

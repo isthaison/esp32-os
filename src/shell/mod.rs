@@ -199,6 +199,7 @@ fn execute(line: &str) {
         "audio" => cmd_audio(args),
         "camera" | "cam" => cmd_camera(args),
         "c6" => cmd_c6(args),
+        "eth" => cmd_eth(args),
         "wifi" => cmd_wifi(args),
         "net" => cmd_net(args),
         "config" => cmd_config(args),
@@ -261,6 +262,7 @@ fn cmd_help() {
          \x20 audio <cmd>       speaker & mic: status|beep|tone|vol|mic|echo\r\n\
          \x20 camera <cmd>      MIPI-CSI camera: status|info|csi|link\r\n\
          \x20 c6 <cmd>          ESP32-C6 SDIO link: status|reset|ota\r\n\
+         \x20 eth [cmd]         RMII Ethernet (P4): status|sync\r\n\
          \x20 wifi <cmd>        Wi-Fi via C6: status|init|mac|scan|connect|disconnect\r\n\
          \x20 ble <cmd>         BLE via C6 HCI: status|reset|addr|scan\r\n\
          \x20 clear             clear the screen\r\n\
@@ -868,6 +870,14 @@ fn cmd_board() {
             panel.width, panel.height, panel.reset, panel.backlight
         )),
         None => console::print_fmt(format_args!("  display   none\r\n")),
+    }
+    #[cfg(feature = "chip-esp32p4")]
+    match board.ethernet {
+        Some(eth) => console::print_fmt(format_args!(
+            "  ethernet  RMII 100M (MDC=GPIO{}, MDIO=GPIO{}, RST={:?}, PHY={:?})\r\n",
+            eth.mdc, eth.mdio, eth.phy_reset, eth.phy_addr
+        )),
+        None => console::print_fmt(format_args!("  ethernet  none\r\n")),
     }
     console::print_fmt(format_args!("  notes     {}\r\n", board.notes));
 }
@@ -1658,6 +1668,54 @@ fn cmd_wifi(args: &[&str]) {
             "usage: wifi [status|scan|list|connect <ssid> [pass]]\r\n"
         )),
     }
+}
+
+#[cfg(feature = "drv-eth-p4")]
+fn cmd_eth(args: &[&str]) {
+    use crate::drivers::eth_p4;
+
+    match args.get(1).copied().unwrap_or("status") {
+        "status" | "info" => {
+            if !eth_p4::is_ready() {
+                console::print_fmt(format_args!("eth: not initialized (no PHY or disabled)\r\n"));
+                return;
+            }
+            let (up, speed, full) = eth_p4::link_info();
+            let mac = eth_p4::mac_addr();
+            let (tx, rx) = eth_p4::pkt_counts();
+            console::print_fmt(format_args!(
+                "eth: link={} ({} Mbps {})\r\n  mac: {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}\r\n",
+                if up { "UP" } else { "DOWN" },
+                speed,
+                if full { "full-duplex" } else { "half-duplex" },
+                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+            ));
+            match eth_p4::ip_addr() {
+                Some([a, b, c, d]) => console::print_fmt(format_args!(
+                    "  ipv4: {}.{}.{}.{} (DHCP)\r\n",
+                    a, b, c, d
+                )),
+                None => console::print_fmt(format_args!(
+                    "  ipv4: {}\r\n",
+                    if up { "acquiring DHCP..." } else { "none" }
+                )),
+            }
+            console::print_fmt(format_args!("  pkts: TX {} / RX {}\r\n", tx, rx));
+        }
+        "sync" => {
+            if eth_p4::request_time_sync() {
+                console::print_fmt(format_args!("eth: syncing wall-clock UTC time...\r\n"));
+            } else {
+                console::print_fmt(format_args!("eth: offline or HTTP busy\r\n"));
+            }
+        }
+        _ => console::print_fmt(format_args!("usage: eth [status|sync]\r\n")),
+    }
+}
+
+#[cfg(not(feature = "drv-eth-p4"))]
+fn cmd_eth(_args: &[&str]) {
+    console::print_fmt(format_args!("eth: wired Ethernet not present on this board\r\n"));
 }
 
 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]

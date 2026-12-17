@@ -7,7 +7,7 @@
 //! - ES8311 I2S MCLK=13, BCLK=12, WS=10, DOUT=9, DIN=11, PA=53
 //! - ESP32-C6 SDIO Slot 1 (CLK=18, CMD=19, D0..D3=14..17, RST=54)
 
-use super::{AudioProfile, Board, C6Profile, ConsoleKind, UartPins};
+use super::{AudioProfile, Board, C6Profile, ConsoleKind, EthernetProfile, UartPins};
 
 pub const BOARD: Board = Board {
     name: "Waveshare ESP32-P4-NANO",
@@ -17,7 +17,7 @@ pub const BOARD: Board = Board {
     console: ConsoleKind::Uart,
     uart: Some(UartPins { tx: 37, rx: 38 }),
     led: None,
-    button: Some(35),
+    button: None,
     flash_mb: 16,
     psram_mb: 32,
     display: None,
@@ -40,6 +40,12 @@ pub const BOARD: Board = Board {
         d2: 16,
         d3: 17,
         reset: 54,
+    }),
+    ethernet: Some(EthernetProfile {
+        phy_addr: Some(1),
+        phy_reset: Some(51),
+        mdc: 31,
+        mdio: 52,
     }),
     expansion_pins: &[
         super::ExpansionPin { port: "Header", label: "GPIO2", gpio: 2, kind: "GPIO" },

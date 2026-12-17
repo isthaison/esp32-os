@@ -11,11 +11,11 @@ use alloc::vec;
 use super::config::with_flash;
 use super::storage::partition_offset;
 use super::sync::Mutex;
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 use super::time;
 
 pub const MAX_PACKAGES: usize = 48;
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 pub const MAX_REMOTE_CATALOG: usize = 48;
 pub const MAX_ID_LEN: usize = 24;
 pub const MAX_TITLE_LEN: usize = 24;
@@ -89,7 +89,7 @@ pub struct RemoteApp {
 }
 
 impl RemoteApp {
-    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
     const fn empty() -> Self {
         Self {
             id: [0; MAX_ID_LEN],
@@ -764,7 +764,7 @@ pub fn active_snapshot(
     })
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn scan_json_str(s: &str, start: usize) -> Option<(usize, usize)> {
     let b = s.as_bytes();
     let mut i = start;
@@ -781,7 +781,7 @@ fn scan_json_str(s: &str, start: usize) -> Option<(usize, usize)> {
     None
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
     let b = obj.as_bytes();
     let mut i = 0usize;
@@ -812,13 +812,13 @@ fn json_str_field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn parse_hex_color(s: &str) -> u16 {
     let clean = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
     u16::from_str_radix(clean, 16).unwrap_or(0x05BF)
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn parse_index_json(body: &[u8]) -> usize {
     let Ok(text) = core::str::from_utf8(body) else {
         return 0;
@@ -892,15 +892,33 @@ fn parse_index_json(body: &[u8]) -> usize {
     count
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 enum NetHttpPoll {
     Pending,
     Done(alloc::vec::Vec<u8>),
     Err(&'static str),
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(feature = "drv-eth-p4")]
+static HTTP_VIA_ETH: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn dispatch_net_get(host: &str, port: u16, path: &str) -> bool {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        let ok = if port == 443 {
+            crate::drivers::eth_p4::request_https_get(host, port, path)
+        } else {
+            crate::drivers::eth_p4::request_http_get(host, port, path)
+        };
+        if ok {
+            HTTP_VIA_ETH.store(true, core::sync::atomic::Ordering::Relaxed);
+            return true;
+        }
+    }
+    #[cfg(feature = "drv-eth-p4")]
+    HTTP_VIA_ETH.store(false, core::sync::atomic::Ordering::Relaxed);
+
     #[cfg(feature = "drv-net-c6")]
     {
         if port == 443 {
@@ -917,10 +935,24 @@ fn dispatch_net_get(host: &str, port: u16, path: &str) -> bool {
             crate::drivers::net_s3::request_http_get(host, port, path)
         }
     }
+    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
+    {
+        let _ = (host, port, path);
+        false
+    }
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn poll_net_http() -> NetHttpPoll {
+    #[cfg(feature = "drv-eth-p4")]
+    if HTTP_VIA_ETH.load(core::sync::atomic::Ordering::Relaxed) {
+        use crate::drivers::eth_p4::{self, HttpStatus};
+        return match eth_p4::http_status() {
+            HttpStatus::Done => NetHttpPoll::Done(eth_p4::take_http_body()),
+            HttpStatus::Error => NetHttpPoll::Err(eth_p4::http_error()),
+            _ => NetHttpPoll::Pending,
+        };
+    }
     #[cfg(feature = "drv-net-c6")]
     {
         use crate::drivers::net_c6::{self, HttpStatus};
@@ -939,9 +971,13 @@ fn poll_net_http() -> NetHttpPoll {
             _ => NetHttpPoll::Pending,
         }
     }
+    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
+    {
+        NetHttpPoll::Err("No network driver")
+    }
 }
 
-#[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn spawn_http_get(
     task_name: &'static str,
     busy_msg: &'static str,
@@ -993,7 +1029,7 @@ pub fn spawn_update() -> Result<(), &'static str> {
     let mut path = String::from(base.trim_end_matches('/'));
     path.push_str("/index.json");
 
-    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
     {
         spawn_http_get(
             "pkg-update",
@@ -1009,7 +1045,7 @@ pub fn spawn_update() -> Result<(), &'static str> {
             },
         )
     }
-    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
     {
         let _ = (host, port, path);
         Err("networking not enabled on this board")
@@ -1054,7 +1090,7 @@ fn spawn_fetch_colored(
     if !valid_id(id) {
         return Err("invalid app id");
     }
-    #[cfg(any(feature = "drv-net-c6", feature = "drv-wifi-s3"))]
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
     {
         let id_s = String::from(id);
         let title_s = String::from(title);
@@ -1082,7 +1118,7 @@ fn spawn_fetch_colored(
             },
         )
     }
-    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
+    #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
     {
         let _ = (title, color, host, port, path);
         Err("networking not enabled on this board")

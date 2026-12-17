@@ -7,8 +7,8 @@ TEXT|Display / UI|1|accent||1
 TEXT|{draw_ms} ({fps}) · {theme} {brightness}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
-TEXT|Wireless|1|accent||1
-TEXT|{wifi_ssid} ({ip}) · BLE {ble_state}|1|muted|right|2
+TEXT|Network|1|accent||1
+TEXT|{wifi_ssid} · ETH {eth} · BLE {ble_state}|1|muted|right|2
 END
 ROW|8|0|44|0|10|card|14
 TEXT|Storage|1|accent||1

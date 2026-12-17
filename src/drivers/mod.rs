@@ -61,6 +61,8 @@ pub use wireless::ble_c6 as ble;
 pub use wireless::ble_s3;
 #[cfg(feature = "chip-esp32p4")]
 pub use wireless::c6_link;
+#[cfg(feature = "drv-eth-p4")]
+pub use wireless::eth_p4;
 #[cfg(feature = "drv-net-c6")]
 pub use wireless::net_c6;
 #[cfg(feature = "drv-wifi-s3")]

@@ -56,6 +56,10 @@ export default function WifiApp() {
             <Text style={styles.val}>{ip} - {fetch_status}</Text>
           </View>
           <View style={styles.statusRow}>
+            <Text style={styles.lbl}>Ethernet</Text>
+            <Text style={styles.val}>{eth_state}</Text>
+          </View>
+          <View style={styles.statusRow}>
             <Text style={styles.lbl}>Signal / Saved</Text>
             <Text style={styles.val}>{wifi_rssi} · {wifi_saved}</Text>
           </View>

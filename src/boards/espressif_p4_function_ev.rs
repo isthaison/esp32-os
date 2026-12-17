@@ -1,7 +1,8 @@
 //! Espressif ESP32-P4-Function-EV-Board (7" 1024x600 MIPI-DSI + GT911 + ES8311 + ESP32-C6).
 
 use super::{
-    AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, PanelKind, TouchProfile, UartPins,
+    AudioProfile, Board, C6Profile, ConsoleKind, DisplayProfile, EthernetProfile, PanelKind,
+    TouchProfile, UartPins,
 };
 
 pub const BOARD: Board = Board {
@@ -54,6 +55,12 @@ pub const BOARD: Board = Board {
         d2: 16,
         d3: 17,
         reset: 54,
+    }),
+    ethernet: Some(EthernetProfile {
+        phy_addr: Some(1),
+        phy_reset: Some(51),
+        mdc: 31,
+        mdio: 52,
     }),
     expansion_pins: &[
         super::ExpansionPin { port: "J1", label: "GPIO2", gpio: 2, kind: "GPIO" },

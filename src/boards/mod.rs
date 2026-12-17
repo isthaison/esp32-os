@@ -252,6 +252,20 @@ pub struct C6Profile {
     pub reset: u8,
 }
 
+/// Onboard 10/100 Mbps RMII Ethernet PHY (e.g. IP101GRI on ESP32-P4).
+#[cfg(feature = "chip-esp32p4")]
+#[derive(Clone, Copy)]
+pub struct EthernetProfile {
+    /// Optional fixed MDIO PHY address (`None` = auto-discover `0..=31`).
+    pub phy_addr: Option<u8>,
+    /// Optional active-low PHY hardware reset GPIO (e.g. GPIO51 on P4-Function-EV).
+    pub phy_reset: Option<u8>,
+    /// MDIO clock GPIO (e.g. GPIO31).
+    pub mdc: u8,
+    /// MDIO data GPIO (e.g. GPIO52).
+    pub mdio: u8,
+}
+
 /// User-controllable LED.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -312,6 +326,9 @@ pub struct Board {
     #[cfg(feature = "chip-esp32p4")]
     /// Onboard ESP32-C6 SDIO coprocessor, if the board has one.
     pub c6: Option<C6Profile>,
+    #[cfg(feature = "chip-esp32p4")]
+    /// Onboard RMII Ethernet PHY (IP101GRI), if the board has an RJ45 port.
+    pub ethernet: Option<EthernetProfile>,
     /// Safe user-accessible expansion header / port GPIO pins for `GpioService`.
     pub expansion_pins: &'static [ExpansionPin],
     /// Free-form notes shown by the `board` shell command.

@@ -494,12 +494,18 @@ impl OsService for LocaleService {
                 Some("Alarm -1m")
             }
             "sync" => {
+                #[cfg(feature = "drv-eth-p4")]
+                if crate::drivers::eth_p4::is_online() {
+                    if crate::drivers::eth_p4::request_time_sync() {
+                        return Some("Syncing Internet time (ETH)...");
+                    }
+                }
                 #[cfg(feature = "drv-net-c6")]
                 {
                     return if crate::drivers::net_c6::request_time_sync() {
                         Some("Syncing Internet time...")
                     } else {
-                        Some("Connect Wi-Fi to sync time")
+                        Some("Connect Wi-Fi or Ethernet to sync")
                     };
                 }
                 #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
@@ -511,7 +517,12 @@ impl OsService for LocaleService {
                     };
                 }
                 #[cfg(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")))]
-                Some("No Wi-Fi driver")
+                {
+                    #[cfg(feature = "drv-eth-p4")]
+                    return Some("Plug Ethernet cable to sync");
+                    #[cfg(not(feature = "drv-eth-p4"))]
+                    return Some("No network driver");
+                }
             }
             _ => None,
         }

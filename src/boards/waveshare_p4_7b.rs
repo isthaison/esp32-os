@@ -65,6 +65,7 @@ pub const BOARD: Board = Board {
         d3: 17,
         reset: 54,
     }),
+    ethernet: None,
     expansion_pins: &[
         super::ExpansionPin { port: "Header", label: "GPIO2", gpio: 2, kind: "GPIO" },
         super::ExpansionPin { port: "Header", label: "GPIO3", gpio: 3, kind: "GPIO" },

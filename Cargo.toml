@@ -63,6 +63,12 @@ drv-net-c6 = [
     "dep:embedded-io",
     "dep:rand_core",
 ]
+drv-eth-p4 = [
+    "dep:smoltcp",
+    "dep:embedded-tls",
+    "dep:embedded-io",
+    "dep:rand_core",
+]
 drv-wifi-s3 = [
     "dep:esp-radio",
     "dep:esp-rtos",
@@ -126,6 +132,7 @@ board-p4-function-ev = [
     "drv-audio-es8311",
     "drv-camera-p4",
     "drv-net-c6",
+    "drv-eth-p4",
 ]
 
 board-waveshare-p4-7b = [
@@ -156,6 +163,7 @@ board-waveshare-p4-nano = [
     "drv-audio-es8311",
     "drv-camera-p4",
     "drv-net-c6",
+    "drv-eth-p4",
 ]
 
 board-waveshare-s3-lcd-7 = [

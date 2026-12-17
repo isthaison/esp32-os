@@ -20,8 +20,8 @@ export default function DiagApp() {
           <Text style={styles.val}>{draw_ms} ({fps}) · {theme} {brightness}</Text>
         </View>
         <View style={styles.row}>
-          <Text style={styles.lbl}>Wireless</Text>
-          <Text style={styles.val}>{wifi_ssid} ({ip}) · BLE {ble_state}</Text>
+          <Text style={styles.lbl}>Network</Text>
+          <Text style={styles.val}>{wifi_ssid} · ETH {eth} · BLE {ble_state}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.lbl}>Storage</Text>

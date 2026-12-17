@@ -15,6 +15,7 @@ pub mod gpio;
 pub mod i2c;
 pub mod led;
 pub mod locale;
+pub mod map;
 pub mod net;
 pub mod notify;
 pub mod pkg;
@@ -110,6 +111,7 @@ pub static SERVICES: &[&dyn OsService] = &[
     &i2c::I2cService,
     &led::LedService,
     &locale::LocaleService,
+    &map::MapService,
     &net::NetService,
     &notify::NotifyService,
     &pkg::PkgService,
@@ -181,6 +183,7 @@ pub fn draw_view(
     match kind {
         "cam" => camera::draw_view(canvas, rect, now_ms),
         "photo" => camera::draw_photo_view(canvas, rect),
+        "map" => map::draw_view(canvas, rect, now_ms),
         _ => false,
     }
 }

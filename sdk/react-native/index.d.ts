@@ -220,6 +220,17 @@ export declare const NativeModules: {
   App: {
     open(appId: string): void;
   };
+  Map: {
+    zoomIn(): void;
+    zoomOut(): void;
+    pan(dir: "north" | "south" | "east" | "west"): void;
+    cycleLayer(): void;
+    center(): void;
+    go(placeOrStateKey: string): void;
+    route(destOrStateKey: string): void;
+    clearRoute(): void;
+    refresh(): void;
+  };
 };
 
 export type IconName =
@@ -303,7 +314,7 @@ export declare function Switch(props: {
 
 export declare function NativeView(props: {
   key?: string | number;
-  provider: "cam" | "photo";
+  provider: "cam" | "photo" | "map";
   style?: ViewStyle;
   flex?: number;
 }): any;
@@ -478,6 +489,14 @@ declare global {
   const os_ver: string;
   const dmesg_used: string;
   const dmesg_pct: string;
+  const map_place: string;
+  const map_coords: string;
+  const map_zoom: string;
+  const map_layer: string;
+  const map_route: string;
+  const map_dist: string;
+  const map_eta: string;
+  const map_tile: string;
 
   namespace JSX {
     interface IntrinsicElements {}

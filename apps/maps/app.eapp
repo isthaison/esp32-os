@@ -1,0 +1,96 @@
+STATE|query="danang"
+STATE|dest="saigon"
+ICON|map
+SCR|map|Google Maps|{map_place} · {map_layer} ({map_tile})
+COL|8|1|0
+VIEW|map|1
+ROW|8|0|44|0|10|card|14
+TEXT|{map_coords}|1|accent||1
+TEXT|{map_eta}|1|muted|right|1
+END
+ROW|8|0|44
+BTN|Zoom +|map:zoom_in|primary|1
+BTN|Zoom -|map:zoom_out|secondary|1
+BTN|Layer|map:layer|secondary|1
+BTN|Center|map:center|secondary|1
+BTN|Places|nav:places|primary|1
+BTN|Route|nav:route|primary|1
+END
+ROW|8|0|44
+BTN|West|map:west|secondary|1
+BTN|North|map:north|secondary|1
+BTN|South|map:south|secondary|1
+BTN|East|map:east|secondary|1
+BTN|Tiles|map:refresh|secondary|1
+END
+END
+ENDSCR
+SCR|places|Explore Places|{map_place}
+COL|8|1|0
+INP|Search Place|query|hanoi, saigon, danang, tokyo...
+ROW|8|0|44
+BTN|Go Here|ev1|primary|1
+BTN|Directions|ev2|secondary|1
+BTN|Pin Alert|notify:push:Google Maps:{map_place} ({map_coords})|secondary|1
+END
+ROW|8|0|44
+BTN|Hanoi|ev3|secondary|1
+BTN|Saigon|ev4|secondary|1
+BTN|Da Nang|ev5|secondary|1
+BTN|Hue|ev6|secondary|1
+END
+ROW|8|0|44
+BTN|Hoi An|ev7|secondary|1
+BTN|Nha Trang|ev8|secondary|1
+BTN|Da Lat|ev9|secondary|1
+BTN|Phu Quoc|ev10|secondary|1
+END
+ROW|8|0|44
+BTN|Tokyo|ev11|secondary|1
+BTN|Singapore|ev12|secondary|1
+BTN|San Francisco|ev13|secondary|1
+END
+END
+ENDSCR
+SCR|route|Directions|{map_dist}
+COL|8|1|0
+COL|6|0|88|0|14|card|16
+TEXT|{map_route}|1|muted|center
+TEXT|{map_eta}|1|accent|center|1
+END
+ROW|8|0|44|0|10|card|14
+TEXT|Origin Pin|1|accent||1
+TEXT|{map_place}|1|muted|right|1
+END
+INP|Destination|dest|saigon, danang, hue, tokyo...
+ROW|8|0|44
+BTN|Hanoi|ev14|secondary|1
+BTN|Saigon|ev15|secondary|1
+BTN|Da Nang|ev16|secondary|1
+BTN|Hue|ev17|secondary|1
+END
+ROW|8|0|44
+BTN|Start Route|ev18|primary|1
+BTN|Voice|beep:say:Starting navigation on Google Maps.|secondary|1
+BTN|Clear|map:clear_route|danger|1
+END
+END
+ENDSCR
+ON|ev1|map:go:query;nav:back
+ON|ev2|map:route:query;nav:back
+ON|ev3|map:go:hanoi;nav:back
+ON|ev4|map:go:saigon;nav:back
+ON|ev5|map:go:danang;nav:back
+ON|ev6|map:go:hue;nav:back
+ON|ev7|map:go:hoian;nav:back
+ON|ev8|map:go:nhatrang;nav:back
+ON|ev9|map:go:dalat;nav:back
+ON|ev10|map:go:phuquoc;nav:back
+ON|ev11|map:go:tokyo;nav:back
+ON|ev12|map:go:singapore;nav:back
+ON|ev13|map:go:sf;nav:back
+ON|ev14|map:route:hanoi;nav:back
+ON|ev15|map:route:saigon;nav:back
+ON|ev16|map:route:danang;nav:back
+ON|ev17|map:route:hue;nav:back
+ON|ev18|map:route:dest;nav:back

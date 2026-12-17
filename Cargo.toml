@@ -62,12 +62,14 @@ drv-net-c6 = [
     "dep:embedded-tls",
     "dep:embedded-io",
     "dep:rand_core",
+    "dep:miniz_oxide",
 ]
 drv-eth-p4 = [
     "dep:smoltcp",
     "dep:embedded-tls",
     "dep:embedded-io",
     "dep:rand_core",
+    "dep:miniz_oxide",
 ]
 drv-wifi-s3 = [
     "dep:esp-radio",

@@ -300,6 +300,16 @@
       "color": "0x0699",
       "description": "Board hardware self-test across Audio, LED, GPIO, I2C, Wi-Fi & Storage",
       "entry": "diag/app.eapp"
+    },
+    {
+      "id": "maps",
+      "title": "Google Maps",
+      "version": "1.0.0",
+      "author": "esp32-os",
+      "category": "utility",
+      "color": "0x2D9F",
+      "description": "Interactive vector maps with pan, zoom, 4 layers, landmarks & route ETA",
+      "entry": "maps/app.eapp"
     }
   ]
 }

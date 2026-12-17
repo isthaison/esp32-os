@@ -37,9 +37,9 @@ VALID_OPCODES = {
     "SLD", "INP", "ICON", "SCR", "ENDSCR",
 }
 VALID_STATIC_ACTIONS = {"inc0", "dec0", "reset0", "inc1", "dec1", "toggle0", "toggle1", "home"}
-VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "i2c:", "led:", "locale:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
+VALID_ACTION_PREFIXES = ("toast:", "beep:", "ble:", "cam:", "display:", "fs:", "gpio:", "i2c:", "led:", "locale:", "map:", "net:", "notify:", "pkg:", "power:", "sys:", "nav:")
 VALID_LIST_SOURCES = {"wifi_aps", "ble_devices", "pkg_remote", "pkg_installed", "fs_files", "sd_files", "tasks", "services", "dmesg", "notifs", "gpio_pins", "i2c_devs"}
-VALID_VIEW_PROVIDERS = {"cam", "photo"}
+VALID_VIEW_PROVIDERS = {"cam", "photo", "map"}
 VALID_ICONS = {
     "camera", "volume", "bell", "brightness", "lock", "chip", "play", "stop",
     "info", "trash", "check", "globe", "power", "control", "map", "search",
@@ -1130,6 +1130,17 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"sys:app:{m.group(1)}"
+    m = re.match(r'^NativeModules\.Map\.go\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"map:go:{arg}"
+    m = re.match(r'^NativeModules\.Map\.route\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    if m:
+        arg = m.group(1) if m.group(1) is not None else m.group(2)
+        return f"map:route:{arg}"
+    m = re.match(r'^NativeModules\.Map\.pan\(\s*["\'](north|south|east|west)["\']\s*\)$', s)
+    if m:
+        return f"map:{m.group(1)}"
     m = re.match(r'^NativeModules\.Fs\.loadSd\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"fs:sd_load:{m.group(1)}:{m.group(2)}"
@@ -1223,6 +1234,12 @@ def _compile_js_stmt(
         "NativeModules.Sys.clearRecent()": "sys:clear_recent",
         "NativeModules.Sys.clearDmesg()": "sys:clear_dmesg",
         "NativeModules.Sys.saveDmesg()": "sys:save_dmesg",
+        "NativeModules.Map.zoomIn()": "map:zoom_in",
+        "NativeModules.Map.zoomOut()": "map:zoom_out",
+        "NativeModules.Map.cycleLayer()": "map:layer",
+        "NativeModules.Map.center()": "map:center",
+        "NativeModules.Map.clearRoute()": "map:clear_route",
+        "NativeModules.Map.refresh()": "map:refresh",
     }
     if s in rn_map:
         return rn_map[s]

@@ -334,7 +334,7 @@
         <a class="glass-pill primary" href="#flash">Web Flasher</a>
         <a class="glass-pill" href="#boards">Boards (11)</a>
         <a class="glass-pill" href="#showcase">UI Showcase</a>
-        <a class="glass-pill" href="#apps">Apps (30)</a>
+        <a class="glass-pill" href="#apps">Apps (31)</a>
         <a class="glass-pill" href="https://github.com/isthaison/esp32-os/releases" target="_blank" rel="noreferrer">Releases</a>
         <a class="glass-pill" href="https://github.com/isthaison/esp32-os" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
@@ -353,8 +353,8 @@
       </div>
       <div class="stats-grid">
         <div class="glass-card stat-box"><div class="stat-val">11</div><div class="stat-lbl">Supported ESP32 Boards</div></div>
-        <div class="glass-card stat-box"><div class="stat-val">30</div><div class="stat-lbl">React Native TSX Apps</div></div>
-        <div class="glass-card stat-box"><div class="stat-val">37.6 KiB</div><div class="stat-lbl">Total .eapp Ecosystem</div></div>
+        <div class="glass-card stat-box"><div class="stat-val">31</div><div class="stat-lbl">React Native TSX Apps</div></div>
+        <div class="glass-card stat-box"><div class="stat-val">39.9 KiB</div><div class="stat-lbl">Total .eapp Ecosystem</div></div>
         <div class="glass-card stat-box"><div class="stat-val">20ms</div><div class="stat-lbl">Tactile Slate Frame Draw</div></div>
       </div>
     </section>
@@ -834,16 +834,16 @@
     <section id="apps">
       <div class="sec-head">
         <div>
-          <h2>React Native App Ecosystem (30 Apps)</h2>
+          <h2>React Native App Ecosystem (31 Apps)</h2>
           <p>Authored in TypeScript TSX (<code>@esp32-os/react-native</code>) with Hooks, Flexbox, and compiled into tiny <code>.eapp</code> packages.</p>
         </div>
-        <span class="pill-badge" id="app-count">30 / 30 shown</span>
+        <span class="pill-badge" id="app-count">31 / 31 shown</span>
       </div>
       <div class="app-controls">
-        <input id="app-search" class="app-search" type="search" placeholder="Search 30 apps by name, id, or feature..." oninput="applyAppFilters()" aria-label="Search React Native apps" />
+        <input id="app-search" class="app-search" type="search" placeholder="Search 31 apps by name, id, or feature..." oninput="applyAppFilters()" aria-label="Search React Native apps" />
       </div>
       <div class="filter-bar">
-        <button class="glass-pill active" data-cat="all" onclick="filterApps('all', this)">All (30)</button><button class="glass-pill" data-cat="iot" onclick="filterApps('iot', this)">Iot (3)</button><button class="glass-pill" data-cat="media" onclick="filterApps('media', this)">Media (4)</button><button class="glass-pill" data-cat="productivity" onclick="filterApps('productivity', this)">Productivity (2)</button><button class="glass-pill" data-cat="settings" onclick="filterApps('settings', this)">Settings (7)</button><button class="glass-pill" data-cat="system" onclick="filterApps('system', this)">System (8)</button><button class="glass-pill" data-cat="utility" onclick="filterApps('utility', this)">Utility (6)</button>
+        <button class="glass-pill active" data-cat="all" onclick="filterApps('all', this)">All (31)</button><button class="glass-pill" data-cat="iot" onclick="filterApps('iot', this)">Iot (3)</button><button class="glass-pill" data-cat="media" onclick="filterApps('media', this)">Media (4)</button><button class="glass-pill" data-cat="productivity" onclick="filterApps('productivity', this)">Productivity (2)</button><button class="glass-pill" data-cat="settings" onclick="filterApps('settings', this)">Settings (7)</button><button class="glass-pill" data-cat="system" onclick="filterApps('system', this)">System (8)</button><button class="glass-pill" data-cat="utility" onclick="filterApps('utility', this)">Utility (7)</button>
       </div>
       <div class="apps-grid" id="apps-grid">
         
@@ -1087,6 +1087,14 @@
           <div class="app-id">apps/diag/App.tsx · system</div>
           <p class="app-desc">Board hardware self-test across Audio, LED, GPIO, I2C, Wi-Fi &amp; Storage</p>
         </div>
+        <div class="smoked-card app-card" data-cat="utility">
+          <div class="app-top">
+            <span class="app-title">Google Maps</span>
+            <span class="app-size">2348 B</span>
+          </div>
+          <div class="app-id">apps/maps/App.tsx · utility</div>
+          <p class="app-desc">Interactive vector maps with pan, zoom, 4 layers, landmarks &amp; route ETA</p>
+        </div>
       </div>
     </section>
 
@@ -1094,11 +1102,11 @@
       <div class="sec-head">
         <div>
           <h2>Build, Hot-Reload &amp; Auto-Capture Showcase</h2>
-          <p>Compile all 30 React Native apps, hot-reload over USB serial, or build merged release binaries.</p>
+          <p>Compile all 31 React Native apps, hot-reload over USB serial, or build merged release binaries.</p>
         </div>
       </div>
       <div class="glass-card">
-        <pre class="code"># 1. Type-check, test compiler, build &amp; validate all 30 React Native apps
+        <pre class="code"># 1. Type-check, test compiler, build &amp; validate all 31 React Native apps
 tsc -p apps/tsconfig.json
 python3 tools/esp32_app_sdk.py test &amp;&amp; python3 tools/esp32_app_sdk.py build all &amp;&amp; python3 tools/esp32_app_sdk.py validate all
 

@@ -1421,7 +1421,7 @@ enum LoopCtrl {
 const MAX_LOOP_ITERS: usize = 256;
 const MAX_LOOP_DEPTH: u8 = 4;
 
-fn run_vm_statement(stmt: &str) -> LoopCtrl {
+fn run_vm_statement(stmt: &str, acted: &mut bool) -> LoopCtrl {
     let s = stmt.trim();
     if s.is_empty() {
         return LoopCtrl::Next;
@@ -1435,21 +1435,24 @@ fn run_vm_statement(stmt: &str) -> LoopCtrl {
     if let Some(rest) = s.strip_prefix("if ") {
         if let Some((cond, body)) = rest.split_once(" then ") {
             if app_vm::eval_cond(cond) {
-                return run_vm_statement(body);
+                return run_vm_statement(body, acted);
             }
             return LoopCtrl::Next;
         }
     }
     if s == "nav:back" {
+        *acted = true;
         if !nav_pop() {
             let _ = services::sys::open_rn_app("launcher");
         }
         return LoopCtrl::Next;
     }
     if let Some(target) = s.strip_prefix("nav:") {
+        *acted = true;
         nav_push(target);
         return LoopCtrl::Next;
     }
+    *acted = true;
     match app_vm::exec_stmt(s) {
         VmEffect::Handled => {}
         VmEffect::GoHome => {
@@ -1469,7 +1472,7 @@ fn run_vm_statement(stmt: &str) -> LoopCtrl {
 
 /// Execute a semicolon-separated Mini-VM script block with nested `while <cond>;...;end`,
 /// `break`, and `continue` support (bounded to `MAX_LOOP_ITERS` iterations & `MAX_LOOP_DEPTH` nesting).
-fn run_vm_block(script: &str, depth: u8) -> LoopCtrl {
+fn run_vm_block(script: &str, depth: u8, acted: &mut bool) -> LoopCtrl {
     if depth > MAX_LOOP_DEPTH {
         return LoopCtrl::Next;
     }
@@ -1516,7 +1519,7 @@ fn run_vm_block(script: &str, depth: u8) -> LoopCtrl {
                 if !app_vm::eval_cond(cond) {
                     break;
                 }
-                match run_vm_block(body, depth + 1) {
+                match run_vm_block(body, depth + 1, acted) {
                     LoopCtrl::Next | LoopCtrl::Continue => {}
                     LoopCtrl::Break => break,
                 }
@@ -1530,7 +1533,7 @@ fn run_vm_block(script: &str, depth: u8) -> LoopCtrl {
             continue;
         }
 
-        match run_vm_statement(stmt) {
+        match run_vm_statement(stmt, acted) {
             LoopCtrl::Next => {}
             ctrl => return ctrl,
         }
@@ -1540,10 +1543,11 @@ fn run_vm_block(script: &str, depth: u8) -> LoopCtrl {
 }
 
 fn run_mount_effects(script: &str) {
+    let mut acted = false;
     for line in script.lines() {
         let line = line.trim();
         if let Some(body) = line.strip_prefix("EFFECT|mount|") {
-            let _ = run_vm_block(body, 0);
+            let _ = run_vm_block(body, 0, &mut acted);
         }
     }
     let _ = app_vm::take_dirty_mask();
@@ -1561,7 +1565,8 @@ fn ensure_app_mounted(fallback_title: &str, script: &str) {
     let (unmount_len, mounted) = app_vm::take_lifecycle(&mut prev_unmount);
     if unmount_len > 0 {
         let stmts = core::str::from_utf8(&prev_unmount[..unmount_len]).unwrap_or("");
-        let _ = run_vm_block(stmts, 0);
+        let mut acted = false;
+        let _ = run_vm_block(stmts, 0, &mut acted);
     }
     if mounted {
         run_mount_effects(script);
@@ -1579,12 +1584,13 @@ fn flush_dep_effects(script: &str) {
         if (dirty & watched) == 0 {
             break;
         }
+        let mut acted = false;
         for line in script.lines() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("EFFECT|") {
                 if let Some((deps, body)) = rest.split_once('|') {
                     if app_vm::deps_match_mask(deps, dirty) {
-                        let _ = run_vm_block(body, 0);
+                        let _ = run_vm_block(body, 0, &mut acted);
                     }
                 }
             }
@@ -1618,8 +1624,11 @@ pub fn tick(now_ms: u64) {
                 if let Some((ms_s, body)) = rest.split_once('|') {
                     let interval_ms = ms_s.trim().parse::<u64>().unwrap_or(1000);
                     if app_vm::check_timer(timer_idx, now_ms, interval_ms) {
-                        let _ = run_vm_block(body, 0);
-                        fired = true;
+                        let mut acted = false;
+                        let _ = run_vm_block(body, 0, &mut acted);
+                        if acted {
+                            fired = true;
+                        }
                     }
                 }
                 timer_idx += 1;
@@ -1636,12 +1645,13 @@ pub fn tick(now_ms: u64) {
 }
 
 fn dispatch_event(script: &str, event: &str) {
+    let mut acted = false;
     for line in script.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("ON|") {
             if let Some((name, body)) = rest.split_once('|') {
                 if name == event {
-                    let _ = run_vm_block(body, 0);
+                    let _ = run_vm_block(body, 0, &mut acted);
                     flush_dep_effects(script);
                     mark_dirty();
                     return;
@@ -1649,7 +1659,7 @@ fn dispatch_event(script: &str, event: &str) {
             }
         }
     }
-    let _ = run_vm_statement(event);
+    let _ = run_vm_statement(event, &mut acted);
     flush_dep_effects(script);
     mark_dirty();
 }

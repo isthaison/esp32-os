@@ -281,6 +281,24 @@ static MIRROR_FRAME: Mutex<MirrorFrame> = Mutex::new(MirrorFrame {
     ptr: 0,
 });
 
+const B64_TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Return `(width, height)` for the next `FRAME332` (`fast=true`) or `FRAME565` (`fast=false`) capture.
+pub fn mirror_dimensions(fast: bool) -> Option<(usize, usize)> {
+    let (w, h, ptr) = MIRROR_FRAME.with(|m| (m.width, m.height, m.ptr));
+    if ptr == 0 || w == 0 || h == 0 {
+        return None;
+    }
+    let step = if fast && w >= 640 { 2usize } else { 1usize };
+    Some((w / step, h / step))
+}
+
+#[inline(always)]
+fn push_b64_bytes(out: &mut alloc::string::String, bytes: [u8; 4]) {
+    // SAFETY: `B64_TBL` and `'='` are strictly 7-bit ASCII, preserving UTF-8 invariants.
+    unsafe { out.as_mut_vec().extend_from_slice(&bytes) };
+}
+
 /// Base64-encode native-resolution RGB565 run-length data directly from PSRAM (single-pass).
 pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize, usize) {
     let (w, h, ptr) = MIRROR_FRAME.with(|m| (m.width, m.height, m.ptr));
@@ -294,7 +312,6 @@ pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize
     let pixels = unsafe { core::slice::from_raw_parts(ptr as *const u16, n) };
 
     out.reserve(32_768);
-    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut i = 0usize;
     while i < n {
         let val = pixels[i];
@@ -303,10 +320,15 @@ pub fn encode_frame_rle_base64_rgb565(out: &mut alloc::string::String) -> (usize
             cnt += 1;
         }
         let packed = ((cnt as u32) << 16) | (((val & 0xFF) as u32) << 8) | (val >> 8) as u32;
-        out.push(TBL[((packed >> 18) & 63) as usize] as char);
-        out.push(TBL[((packed >> 12) & 63) as usize] as char);
-        out.push(TBL[((packed >> 6) & 63) as usize] as char);
-        out.push(TBL[(packed & 63) as usize] as char);
+        push_b64_bytes(
+            out,
+            [
+                B64_TBL[((packed >> 18) & 63) as usize],
+                B64_TBL[((packed >> 12) & 63) as usize],
+                B64_TBL[((packed >> 6) & 63) as usize],
+                B64_TBL[(packed & 63) as usize],
+            ],
+        );
         i += cnt as usize;
     }
     (w, h)
@@ -324,7 +346,6 @@ pub fn encode_frame_rle_base64_rgb332_fast(out: &mut alloc::string::String) -> (
     let oh = h / step;
     let pixels = unsafe { core::slice::from_raw_parts(ptr as *const u16, w * h) };
 
-    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut raw = alloc::vec::Vec::with_capacity(8192);
     let mut run_val: u8 = 0;
     let mut run_cnt: u8 = 0;
@@ -359,10 +380,15 @@ pub fn encode_frame_rle_base64_rgb332_fast(out: &mut alloc::string::String) -> (
         let b1 = if i + 1 < raw.len() { raw[i + 1] as u32 } else { 0 };
         let b2 = if i + 2 < raw.len() { raw[i + 2] as u32 } else { 0 };
         let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TBL[((n >> 18) & 63) as usize] as char);
-        out.push(TBL[((n >> 12) & 63) as usize] as char);
-        out.push(if i + 1 < raw.len() { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if i + 2 < raw.len() { TBL[(n & 63) as usize] as char } else { '=' });
+        push_b64_bytes(
+            out,
+            [
+                B64_TBL[((n >> 18) & 63) as usize],
+                B64_TBL[((n >> 12) & 63) as usize],
+                if i + 1 < raw.len() { B64_TBL[((n >> 6) & 63) as usize] } else { b'=' },
+                if i + 2 < raw.len() { B64_TBL[(n & 63) as usize] } else { b'=' },
+            ],
+        );
         i += 3;
     }
     (ow, oh)

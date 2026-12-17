@@ -101,38 +101,8 @@ pub fn handle_command(line: &str) -> String {
             out
         }
         "STATE" | "STATUS" => build_state_json(),
-        "FRAME_FAST" => {
-            #[cfg(feature = "has-display")]
-            {
-                let mut out = String::new();
-                out.push_str("                                ");
-                let (w, h) = crate::gui::encode_frame_rle_base64_rgb332_fast(&mut out);
-                if w == 0 || h == 0 || out.len() <= 32 {
-                    return String::from("{\"ok\":false,\"err\":\"no frame\"}");
-                }
-                let header = alloc::format!("FRAME332 {} {} ", w, h);
-                out.replace_range(..32, &header);
-                out
-            }
-            #[cfg(not(feature = "has-display"))]
-            String::from("{\"ok\":false,\"err\":\"no display\"}")
-        }
-        "FRAME" => {
-            #[cfg(feature = "has-display")]
-            {
-                let mut out = String::new();
-                out.push_str("                                ");
-                let (w, h) = crate::gui::encode_frame_rle_base64_rgb565(&mut out);
-                if w == 0 || h == 0 || out.len() <= 32 {
-                    return String::from("{\"ok\":false,\"err\":\"no frame\"}");
-                }
-                let header = alloc::format!("FRAME565 {} {} ", w, h);
-                out.replace_range(..32, &header);
-                out
-            }
-            #[cfg(not(feature = "has-display"))]
-            String::from("{\"ok\":false,\"err\":\"no display\"}")
-        }
+        "FRAME_FAST" => encode_frame_cmd(true),
+        "FRAME" => encode_frame_cmd(false),
         "SCREEN" => {
             #[cfg(feature = "has-display")]
             {
@@ -239,8 +209,13 @@ pub fn handle_command(line: &str) -> String {
             #[cfg(feature = "drv-audio-es8311")]
             {
                 if let Some(v) = parts.next().and_then(|s| s.parse::<u8>().ok()) {
-                    let ok = crate::drivers::audio::set_volume(v.min(100)).is_ok();
-                    return alloc::format!("{{\"ok\":{},\"volume\":{}}}", ok, v.min(100));
+                    let clamped = v.min(100);
+                    #[cfg(feature = "has-display")]
+                    crate::gui::set_volume_live(clamped);
+                    #[cfg(not(feature = "has-display"))]
+                    let _ = crate::drivers::audio::set_volume(clamped);
+                    crate::kernel::config::set_volume(clamped);
+                    return alloc::format!("{{\"ok\":true,\"volume\":{}}}", clamped);
                 }
                 String::from("{\"ok\":false,\"err\":\"usage: VOL <0-100>\"}")
             }
@@ -303,6 +278,31 @@ pub fn handle_command(line: &str) -> String {
             String::from("{\"ok\":false}")
         }
         _ => String::from("{\"ok\":false,\"err\":\"unknown cmd\"}"),
+    }
+}
+
+fn encode_frame_cmd(fast: bool) -> String {
+    #[cfg(feature = "has-display")]
+    {
+        let Some((ow, oh)) = crate::gui::mirror_dimensions(fast) else {
+            return String::from("{\"ok\":false,\"err\":\"no frame\"}");
+        };
+        let tag = if fast { "FRAME332" } else { "FRAME565" };
+        let mut out = alloc::format!("{} {} {} ", tag, ow, oh);
+        let (w, h) = if fast {
+            crate::gui::encode_frame_rle_base64_rgb332_fast(&mut out)
+        } else {
+            crate::gui::encode_frame_rle_base64_rgb565(&mut out)
+        };
+        if w == 0 || h == 0 {
+            return String::from("{\"ok\":false,\"err\":\"no frame\"}");
+        }
+        out
+    }
+    #[cfg(not(feature = "has-display"))]
+    {
+        let _ = fast;
+        String::from("{\"ok\":false,\"err\":\"no display\"}")
     }
 }
 

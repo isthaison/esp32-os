@@ -1,17 +1,22 @@
 //! Google Maps OS service (`map:*`, `{map_place}`, `{map_coords}`, `{map_zoom}`,
-//! `{map_layer}`, `{map_route}`, `{map_dist}`, `{map_eta}`, `{map_tile}`) and native
-//! live Google Maps tile + vector renderer (`<NativeView provider="map" />`).
+//! `{map_layer}`, `{map_route}`, `{map_dist}`, `{map_eta}`, `{map_tile}`, `{map_search}`)
+//! and native live Google Maps tile + vector renderer (`<NativeView provider="map" />`).
 //!
-//! When Ethernet or Wi-Fi is online, fetches real 256x256 PNG map tiles directly from
-//! Google Maps (`mt1.google.com/vt/lyrs=m|r|h&hl=vi&x=...&y=...&z=...`), decodes them
-//! in PSRAM using `miniz_oxide`, caches up to 6 tiles (LRU), and blits them at exact
-//! Web Mercator pixel offsets. Falls back seamlessly to an instant 60 FPS vector map
-//! when offline or while tiles are streaming in.
+//! - **Online Place Search**: When Ethernet or Wi-Fi is online, `map:go:<query>` and
+//!   `map:route:<query>` query OpenStreetMap Nominatim over HTTPS TLS 1.3 to geocode
+//!   any real-world address, street, POI, or city worldwide. Falls back to quick presets
+//!   when offline.
+//! - **Live Google Maps Tiles**: Fetches real 256x256 PNG tiles from
+//!   `mt1.google.com/vt/lyrs=m|r|h&hl=vi&x=...&y=...&z=...`, decodes in PSRAM via
+//!   `miniz_oxide`, caches up to 6 tiles (LRU), and blits with exact Web Mercator
+//!   alignment over an instant 60 FPS offline vector backdrop.
 
 use core::fmt::Write;
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 use core::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+use alloc::string::String;
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 use alloc::vec::Vec;
 
@@ -20,29 +25,127 @@ use crate::kernel::sync::Mutex;
 
 use super::OsService;
 
+const MAX_PLACE_NAME: usize = 48;
+
 #[derive(Clone, Copy)]
-struct Place {
+struct PresetPlace {
     key: &'static str,
     name: &'static str,
-    /// Latitude in 1e-5 degrees (e.g. 21.02850 -> 2_102_850).
     lat_e5: i32,
-    /// Longitude in 1e-5 degrees (e.g. 105.85420 -> 10_585_420).
     lon_e5: i32,
 }
 
-const PLACES: &[Place] = &[
-    Place { key: "hanoi", name: "Hoan Kiem, Hanoi", lat_e5: 2_102_850, lon_e5: 10_585_420 },
-    Place { key: "saigon", name: "Ben Thanh, HCMC", lat_e5: 1_077_250, lon_e5: 10_669_800 },
-    Place { key: "danang", name: "Dragon Bridge, Da Nang", lat_e5: 1_606_110, lon_e5: 10_822_750 },
-    Place { key: "hue", name: "Imperial City, Hue", lat_e5: 1_646_980, lon_e5: 10_757_840 },
-    Place { key: "hoian", name: "Hoi An Ancient Town", lat_e5: 1_588_010, lon_e5: 10_833_800 },
-    Place { key: "nhatrang", name: "Tran Phu, Nha Trang", lat_e5: 1_223_880, lon_e5: 10_919_670 },
-    Place { key: "phuquoc", name: "Duong Dong, Phu Quoc", lat_e5: 1_021_870, lon_e5: 10_395_850 },
-    Place { key: "dalat", name: "Xuan Huong, Da Lat", lat_e5: 1_194_040, lon_e5: 10_843_830 },
-    Place { key: "tokyo", name: "Shibuya, Tokyo", lat_e5: 3_565_950, lon_e5: 13_970_040 },
-    Place { key: "singapore", name: "Marina Bay, Singapore", lat_e5: 128_340, lon_e5: 10_386_070 },
-    Place { key: "sf", name: "Golden Gate, SF", lat_e5: 3_781_990, lon_e5: -12_247_830 },
+/// Offline fallback presets used when the board has no Ethernet/Wi-Fi link.
+const PRESETS: &[PresetPlace] = &[
+    PresetPlace { key: "hanoi", name: "Hoan Kiem, Hanoi", lat_e5: 2_102_850, lon_e5: 10_585_420 },
+    PresetPlace { key: "saigon", name: "Ben Thanh, HCMC", lat_e5: 1_077_250, lon_e5: 10_669_800 },
+    PresetPlace { key: "danang", name: "Dragon Bridge, Da Nang", lat_e5: 1_606_110, lon_e5: 10_822_750 },
+    PresetPlace { key: "hue", name: "Imperial City, Hue", lat_e5: 1_646_980, lon_e5: 10_757_840 },
+    PresetPlace { key: "hoian", name: "Hoi An Ancient Town", lat_e5: 1_588_010, lon_e5: 10_833_800 },
+    PresetPlace { key: "nhatrang", name: "Tran Phu, Nha Trang", lat_e5: 1_223_880, lon_e5: 10_919_670 },
+    PresetPlace { key: "phuquoc", name: "Duong Dong, Phu Quoc", lat_e5: 1_021_870, lon_e5: 10_395_850 },
+    PresetPlace { key: "dalat", name: "Xuan Huong, Da Lat", lat_e5: 1_194_040, lon_e5: 10_843_830 },
+    PresetPlace { key: "tokyo", name: "Shibuya, Tokyo", lat_e5: 3_565_950, lon_e5: 13_970_040 },
+    PresetPlace { key: "singapore", name: "Marina Bay, Singapore", lat_e5: 128_340, lon_e5: 10_386_070 },
+    PresetPlace { key: "sf", name: "Golden Gate, SF", lat_e5: 3_781_990, lon_e5: -12_247_830 },
 ];
+
+#[derive(Clone, Copy)]
+struct DynPlace {
+    name: [u8; MAX_PLACE_NAME],
+    name_len: u8,
+    lat_e5: i32,
+    lon_e5: i32,
+}
+
+impl DynPlace {
+    const fn from_preset(p: PresetPlace) -> Self {
+        let mut buf = [0u8; MAX_PLACE_NAME];
+        let b = p.name.as_bytes();
+        let len = if b.len() < MAX_PLACE_NAME { b.len() } else { MAX_PLACE_NAME };
+        let mut i = 0;
+        while i < len {
+            buf[i] = b[i];
+            i += 1;
+        }
+        Self {
+            name: buf,
+            name_len: len as u8,
+            lat_e5: p.lat_e5,
+            lon_e5: p.lon_e5,
+        }
+    }
+
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+    fn from_parts(name_s: &str, lat_e5: i32, lon_e5: i32) -> Self {
+        let mut buf = [0u8; MAX_PLACE_NAME];
+        let mut len = 0usize;
+        for &b in name_s.as_bytes() {
+            if len >= MAX_PLACE_NAME {
+                break;
+            }
+            if (0x20..=0x7E).contains(&b) {
+                buf[len] = b;
+                len += 1;
+            } else if b >= 0x80 && len + 1 < MAX_PLACE_NAME {
+                // Keep printable ASCII / fold or skip non-ASCII bytes cleanly for bitmap font
+                // (we copy valid UTF-8 chars via `str::chars` below)
+                break;
+            }
+        }
+        // Clean ASCII-safe copy (bitmap font renders ASCII cleanly)
+        len = 0;
+        for ch in name_s.chars() {
+            if len >= MAX_PLACE_NAME {
+                break;
+            }
+            let mapped = ascii_fold(ch);
+            if (0x20..=0x7E).contains(&mapped) {
+                buf[len] = mapped;
+                len += 1;
+            }
+        }
+        while len > 0 && buf[len - 1] == b' ' {
+            len -= 1;
+        }
+        Self {
+            name: buf,
+            name_len: len as u8,
+            lat_e5,
+            lon_e5,
+        }
+    }
+
+    fn name_str(&self) -> &str {
+        let n = (self.name_len as usize).min(MAX_PLACE_NAME);
+        core::str::from_utf8(&self.name[..n]).unwrap_or("Pinned Place")
+    }
+}
+
+/// Fold common Vietnamese / Latin accented characters to clean ASCII for the 8x16 HUD font.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn ascii_fold(ch: char) -> u8 {
+    if ch.is_ascii() {
+        return ch as u8;
+    }
+    match ch {
+        'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ' | 'ẩ' | 'ẫ' | 'ậ' => b'a',
+        'À' | 'Á' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ằ' | 'Ắ' | 'Ẳ' | 'Ẵ' | 'Ặ' | 'Â' | 'Ầ' | 'Ấ' | 'Ẩ' | 'Ẫ' | 'Ậ' => b'A',
+        'đ' => b'd',
+        'Đ' => b'D',
+        'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => b'e',
+        'È' | 'É' | 'Ẻ' | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ề' | 'Ế' | 'Ể' | 'Ễ' | 'Ệ' => b'E',
+        'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' => b'i',
+        'Ì' | 'Í' | 'Ỉ' | 'Ĩ' | 'Ị' => b'I',
+        'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ' | 'ở' | 'ỡ' | 'ợ' => b'o',
+        'Ò' | 'Ó' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ồ' | 'Ố' | 'Ổ' | 'Ỗ' | 'Ộ' | 'Ơ' | 'Ờ' | 'Ớ' | 'Ở' | 'Ỡ' | 'Ợ' => b'O',
+        'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => b'u',
+        'Ù' | 'Ú' | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ừ' | 'Ứ' | 'Ử' | 'Ữ' | 'Ự' => b'U',
+        'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => b'y',
+        'Ỳ' | 'Ý' | 'Ỷ' | 'Ỹ' | 'Ỵ' => b'Y',
+        _ => b' ',
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MapLayer {
@@ -87,24 +190,26 @@ struct MapState {
     lon_e5: i32,
     zoom: u8,
     layer: MapLayer,
-    place_idx: usize,
-    route_from: Option<usize>,
-    route_to: Option<usize>,
+    active: DynPlace,
+    route_from: Option<DynPlace>,
+    route_to: Option<DynPlace>,
     tile_status: &'static str,
+    search_status: &'static str,
 }
 
 static MAP: Mutex<MapState> = Mutex::new(MapState {
-    lat_e5: PLACES[0].lat_e5,
-    lon_e5: PLACES[0].lon_e5,
+    lat_e5: PRESETS[0].lat_e5,
+    lon_e5: PRESETS[0].lon_e5,
     zoom: 13,
     layer: MapLayer::Standard,
-    place_idx: 0,
-    route_from: Some(0),
-    route_to: Some(2),
+    active: DynPlace::from_preset(PRESETS[0]),
+    route_from: None,
+    route_to: None,
     tile_status: "Offline",
+    search_status: "Ready",
 });
 
-// ── Google Maps 256x256 PNG Tile Cache & Async Fetcher ────────────────────────
+// ── Google Maps 256x256 PNG Tile Cache & Async HTTP Fetchers ──────────────────
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 const MAX_CACHED_TILES: usize = 6;
@@ -122,7 +227,7 @@ struct TileKey {
 struct CachedTile {
     key: TileKey,
     last_used: u32,
-    pixels: Vec<u16>, // 256 * 256 RGB565 (128 KiB in PSRAM)
+    pixels: Vec<u16>,
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -143,6 +248,8 @@ static TILE_STORE: Mutex<TileStore> = Mutex::new(TileStore {
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 static TILE_FETCH_BUSY: AtomicBool = AtomicBool::new(false);
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+static GEO_FETCH_BUSY: AtomicBool = AtomicBool::new(false);
 
 fn mark_ui_dirty() {
     #[cfg(feature = "has-display")]
@@ -153,7 +260,6 @@ fn mark_ui_dirty() {
 
 #[cfg(feature = "has-display")]
 fn sin_rad(x: f64) -> f64 {
-    // Taylor series accurate to <1e-7 on [-pi/2, pi/2]
     let x2 = x * x;
     x * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 / 362880.0))))
 }
@@ -169,7 +275,6 @@ fn ln_f64(mut x: f64) -> f64 {
     if x <= 0.0 {
         return 0.0;
     }
-    // Range-reduce x into [0.707, 1.414] via powers of 2
     const LN2: f64 = 0.693_147_180_559_945_3;
     let mut k = 0i32;
     while x > 1.414_213_56 {
@@ -186,7 +291,6 @@ fn ln_f64(mut x: f64) -> f64 {
     poly + (k as f64) * LN2
 }
 
-/// Convert `(lat_e5, lon_e5)` to global Web Mercator pixel coordinates at `zoom`.
 #[cfg(feature = "has-display")]
 fn lat_lon_to_world_px(lat_e5: i32, lon_e5: i32, zoom: u8) -> (i64, i64) {
     const PI: f64 = 3.141_592_653_589_793;
@@ -223,7 +327,6 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 #[inline]
 fn pack_rgb565(r: u8, g: u8, b: u8, night: bool) -> u16 {
     let (r, g, b) = if night {
-        // Google Maps dark-slate transform (invert luminance + cool slate tint)
         let nr = 255u8.saturating_sub(r).saturating_mul(7) / 10;
         let ng = 255u8.saturating_sub(g).saturating_mul(75) / 100;
         let nb = 255u8.saturating_sub(b).saturating_mul(88) / 100;
@@ -234,7 +337,6 @@ fn pack_rgb565(r: u8, g: u8, b: u8, night: bool) -> u16 {
     (((r as u16) & 0xF8) << 8) | (((g as u16) & 0xFC) << 3) | ((b as u16) >> 3)
 }
 
-/// Decode a standard non-interlaced 256x256 PNG (8-bit indexed/RGB/RGBA/Gray) into RGB565.
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
     const SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -245,7 +347,6 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
     let mut pos = 8usize;
     let mut width = 0u32;
     let mut height = 0u32;
-    let mut bit_depth = 0u8;
     let mut color_type = 0u8;
     let mut palette = [0u16; 256];
     let mut has_plte = false;
@@ -264,7 +365,7 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
         if ctype == b"IHDR" && payload.len() >= 13 {
             width = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
             height = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
-            bit_depth = payload[8];
+            let bit_depth = payload[8];
             color_type = payload[9];
             let interlace = payload[12];
             if width != 256 || height != 256 || bit_depth != 8 || interlace != 0 {
@@ -364,6 +465,8 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
     Some(out)
 }
 
+// ── Shared Network Dispatch & Online Nominatim Geocoder ───────────────────────
+
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn any_net_online() -> bool {
     #[cfg(feature = "drv-eth-p4")]
@@ -381,8 +484,291 @@ fn any_net_online() -> bool {
     false
 }
 
+/// Dispatch an HTTP or HTTPS GET preferring Ethernet (`eth_p4`) over Wi-Fi (`net_c6`/`net_s3`).
+/// Returns `Some(via_eth)` if queued, or `None` if offline/busy.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn dispatch_get(host: &str, port: u16, path: &str, use_tls: bool) -> Option<bool> {
+    #[cfg(feature = "drv-eth-p4")]
+    if crate::drivers::eth_p4::is_online() {
+        let ok = if use_tls {
+            crate::drivers::eth_p4::request_https_get(host, port, path)
+        } else {
+            crate::drivers::eth_p4::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(true);
+        }
+    }
+    #[cfg(feature = "drv-net-c6")]
+    {
+        let ok = if use_tls {
+            crate::drivers::net_c6::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_c6::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(false);
+        }
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        let ok = if use_tls {
+            crate::drivers::net_s3::request_https_get(host, port, path)
+        } else {
+            crate::drivers::net_s3::request_http_get(host, port, path)
+        };
+        if ok {
+            return Some(false);
+        }
+    }
+    None
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn poll_get(via_eth: bool) -> Option<Result<Vec<u8>, &'static str>> {
+    if via_eth {
+        #[cfg(feature = "drv-eth-p4")]
+        {
+            use crate::drivers::eth_p4::{self, HttpStatus};
+            return match eth_p4::http_status() {
+                HttpStatus::Done => Some(Ok(eth_p4::take_http_body())),
+                HttpStatus::Error => Some(Err(eth_p4::http_error())),
+                _ => None,
+            };
+        }
+        #[cfg(not(feature = "drv-eth-p4"))]
+        return Some(Err("no eth"));
+    }
+    #[cfg(feature = "drv-net-c6")]
+    {
+        use crate::drivers::net_c6::{self, HttpStatus};
+        return match net_c6::http_status() {
+            HttpStatus::Done => Some(Ok(net_c6::take_http_body())),
+            HttpStatus::Error => Some(Err(net_c6::http_error())),
+            _ => None,
+        };
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
+    {
+        use crate::drivers::net_s3::{self, HttpStatus};
+        return match net_s3::http_status() {
+            HttpStatus::Done => Some(Ok(net_s3::take_http_body())),
+            HttpStatus::Error => Some(Err(net_s3::http_error())),
+            _ => None,
+        };
+    }
+    #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
+    Some(Err("no net"))
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn url_encode(raw: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(raw.len() * 2);
+    for &b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else if b == b' ' {
+            out.push('+');
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+    out
+}
+
+/// Extract a JSON string value for `"key":"value"` from a Nominatim JSON payload.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn extract_json_str<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let mut pat = String::with_capacity(key.len() + 4);
+    pat.push('"');
+    pat.push_str(key);
+    pat.push_str("\":\"");
+    let start = text.find(pat.as_str())? + pat.len();
+    let rest = &text[start..];
+    let bytes = rest.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i = i.saturating_add(2);
+            continue;
+        }
+        if bytes[i] == b'"' {
+            return Some(&rest[..i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Parse a decimal coordinate string (e.g. `"-122.478301"`) into fixed-point `1e-5` degrees.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn parse_deg_e5(s: &str) -> Option<i32> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let (neg, digits) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let (int_part, frac_part) = match digits.split_once('.') {
+        Some((a, b)) => (a, b),
+        None => (digits, ""),
+    };
+    let deg: i64 = int_part.parse().ok()?;
+    let mut frac: i64 = 0;
+    let mut scale: i64 = 10_000;
+    for b in frac_part.bytes().take(5) {
+        if !b.is_ascii_digit() {
+            break;
+        }
+        frac += ((b - b'0') as i64) * scale;
+        scale /= 10;
+    }
+    let val = deg * 100_000 + frac;
+    Some(if neg { -(val as i32) } else { val as i32 })
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn parse_nominatim_place(body: &[u8], fallback_label: &str) -> Option<DynPlace> {
+    let text = core::str::from_utf8(body).ok()?;
+    let lat_s = extract_json_str(text, "lat")?;
+    let lon_s = extract_json_str(text, "lon")?;
+    let lat_e5 = parse_deg_e5(lat_s)?;
+    let lon_e5 = parse_deg_e5(lon_s)?;
+    let raw_name = extract_json_str(text, "name")
+        .filter(|s| !s.is_empty())
+        .or_else(|| extract_json_str(text, "display_name"))
+        .unwrap_or(fallback_label);
+    // Keep up to the first 2 comma-separated components so the HUD chip stays concise
+    let short_name = match raw_name.find(',') {
+        Some(c1) => match raw_name[c1 + 1..].find(',') {
+            Some(c2) => &raw_name[..c1 + 1 + c2],
+            None => raw_name,
+        },
+        None => raw_name,
+    };
+    let label = if short_name.trim().is_empty() {
+        fallback_label
+    } else {
+        short_name.trim()
+    };
+    Some(DynPlace::from_parts(label, lat_e5, lon_e5))
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
+    if GEO_FETCH_BUSY.swap(true, Ordering::AcqRel) {
+        return "Search already in progress";
+    }
+    let q_owned = String::from(query);
+    let encoded = url_encode(query);
+    let path = alloc::format!("/search?q={}&format=json&limit=1", encoded);
+    MAP.with(|m| m.search_status = "Searching...");
+    mark_ui_dirty();
+
+    let _ = crate::kernel::executor::spawn("map-geo", async move {
+        // Wait briefly if a tile fetch is currently holding the HTTP mailbox
+        for _ in 0..80 {
+            if !TILE_FETCH_BUSY.load(Ordering::Acquire) {
+                break;
+            }
+            crate::kernel::time::sleep_ms(50).await;
+        }
+
+        let Some(via_eth) = dispatch_get("nominatim.openstreetmap.org", 443, &path, true) else {
+            MAP.with(|m| m.search_status = "HTTP busy");
+            GEO_FETCH_BUSY.store(false, Ordering::Release);
+            mark_ui_dirty();
+            return;
+        };
+
+        for _ in 0..360 {
+            crate::kernel::time::sleep_ms(50).await;
+            if let Some(res) = poll_get(via_eth) {
+                match res {
+                    Ok(body) => {
+                        if let Some(place) = parse_nominatim_place(&body, &q_owned) {
+                            apply_resolved_place(place, as_route);
+                            crate::kprintln!(
+                                "map: online search '{}' -> {} ({}, {})",
+                                q_owned,
+                                place.name_str(),
+                                place.lat_e5,
+                                place.lon_e5
+                            );
+                        } else {
+                            MAP.with(|m| m.search_status = "Not found");
+                            crate::kprintln!("map: online search '{}' returned 0 results", q_owned);
+                        }
+                    }
+                    Err(e) => {
+                        MAP.with(|m| m.search_status = "Search err");
+                        crate::kprintln!("map: online search '{}' failed: {}", q_owned, e);
+                    }
+                }
+                GEO_FETCH_BUSY.store(false, Ordering::Release);
+                mark_ui_dirty();
+                return;
+            }
+        }
+        MAP.with(|m| m.search_status = "Timeout");
+        GEO_FETCH_BUSY.store(false, Ordering::Release);
+        mark_ui_dirty();
+    });
+    if as_route {
+        "Searching destination online..."
+    } else {
+        "Searching place online..."
+    }
+}
+
+fn apply_resolved_place(place: DynPlace, as_route: bool) {
+    MAP.with(|m| {
+        if as_route {
+            let from = m.active;
+            m.route_from = Some(from);
+            m.route_to = Some(place);
+            m.lat_e5 = (from.lat_e5 + place.lat_e5) / 2;
+            m.lon_e5 = (from.lon_e5 + place.lon_e5) / 2;
+            let km = distance_km(from.lat_e5, from.lon_e5, place.lat_e5, place.lon_e5);
+            m.zoom = if km > 1500 {
+                5
+            } else if km > 400 {
+                7
+            } else if km > 80 {
+                9
+            } else if km > 15 {
+                11
+            } else {
+                13
+            };
+            m.search_status = "Route ready";
+        } else {
+            m.active = place;
+            m.lat_e5 = place.lat_e5;
+            m.lon_e5 = place.lon_e5;
+            if m.zoom < 12 {
+                m.zoom = 14;
+            }
+            m.search_status = "Found";
+        }
+    });
+    #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+    TILE_STORE.with(|st| st.failed_key = None);
+}
+
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
+    if GEO_FETCH_BUSY.load(Ordering::Acquire) {
+        return;
+    }
     if !any_net_online() {
         MAP.with(|m| m.tile_status = "Offline");
         return;
@@ -412,78 +798,17 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
         key.z
     );
 
-    #[cfg(feature = "drv-eth-p4")]
-    let via_eth = if crate::drivers::eth_p4::is_online() {
-        crate::drivers::eth_p4::request_http_get("mt1.google.com", 80, &path)
-    } else {
-        false
-    };
-    #[cfg(not(feature = "drv-eth-p4"))]
-    let via_eth = false;
-
-    let dispatched = if via_eth {
-        true
-    } else {
-        #[cfg(feature = "drv-net-c6")]
-        {
-            crate::drivers::net_c6::request_http_get("mt1.google.com", 80, &path)
-        }
-        #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-        {
-            crate::drivers::net_s3::request_http_get("mt1.google.com", 80, &path)
-        }
-        #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
-        {
-            false
-        }
-    };
-
-    if !dispatched {
+    let Some(via_eth) = dispatch_get("mt1.google.com", 80, &path, false) else {
         TILE_FETCH_BUSY.store(false, Ordering::Release);
         return;
-    }
+    };
 
     MAP.with(|m| m.tile_status = "Loading...");
     let night = layer == MapLayer::Night;
     let _ = crate::kernel::executor::spawn("map-tile", async move {
         for _ in 0..240 {
             crate::kernel::time::sleep_ms(50).await;
-            let poll_res: Option<Result<Vec<u8>, &'static str>> = if via_eth {
-                #[cfg(feature = "drv-eth-p4")]
-                {
-                    use crate::drivers::eth_p4::{self, HttpStatus};
-                    match eth_p4::http_status() {
-                        HttpStatus::Done => Some(Ok(eth_p4::take_http_body())),
-                        HttpStatus::Error => Some(Err(eth_p4::http_error())),
-                        _ => None,
-                    }
-                }
-                #[cfg(not(feature = "drv-eth-p4"))]
-                Some(Err("no eth"))
-            } else {
-                #[cfg(feature = "drv-net-c6")]
-                {
-                    use crate::drivers::net_c6::{self, HttpStatus};
-                    match net_c6::http_status() {
-                        HttpStatus::Done => Some(Ok(net_c6::take_http_body())),
-                        HttpStatus::Error => Some(Err(net_c6::http_error())),
-                        _ => None,
-                    }
-                }
-                #[cfg(all(not(feature = "drv-net-c6"), feature = "drv-wifi-s3"))]
-                {
-                    use crate::drivers::net_s3::{self, HttpStatus};
-                    match net_s3::http_status() {
-                        HttpStatus::Done => Some(Ok(net_s3::take_http_body())),
-                        HttpStatus::Error => Some(Err(net_s3::http_error())),
-                        _ => None,
-                    }
-                }
-                #[cfg(all(not(feature = "drv-net-c6"), not(feature = "drv-wifi-s3")))]
-                Some(Err("no net"))
-            };
-
-            if let Some(res) = poll_res {
+            if let Some(res) = poll_get(via_eth) {
                 match res {
                     Ok(body) => {
                         if let Some(pixels) = decode_png_256(&body, night) {
@@ -544,9 +869,9 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
     });
 }
 
-// ── Places, Routing & Formatting Helpers ──────────────────────────────────────
+// ── Offline Preset Fallback, Distance & Formatting ────────────────────────────
 
-fn find_place(query: &str) -> Option<usize> {
+fn find_preset(query: &str) -> Option<DynPlace> {
     let q = query.trim();
     if q.is_empty() {
         return None;
@@ -558,36 +883,36 @@ fn find_place(query: &str) -> Option<usize> {
     }
     let q_low = core::str::from_utf8(&ql[..qlen]).unwrap_or("");
 
-    for (i, p) in PLACES.iter().enumerate() {
+    for p in PRESETS {
         if p.key == q_low {
-            return Some(i);
+            return Some(DynPlace::from_preset(*p));
         }
     }
     if q_low.contains("hcm") || q_low.contains("ho chi minh") || q_low.contains("sai gon") {
-        return Some(1);
+        return Some(DynPlace::from_preset(PRESETS[1]));
     }
     if q_low.contains("ha noi") {
-        return Some(0);
+        return Some(DynPlace::from_preset(PRESETS[0]));
     }
     if q_low.contains("da nang") {
-        return Some(2);
+        return Some(DynPlace::from_preset(PRESETS[2]));
     }
     if q_low.contains("hoi an") {
-        return Some(4);
+        return Some(DynPlace::from_preset(PRESETS[4]));
     }
     if q_low.contains("nha trang") {
-        return Some(5);
+        return Some(DynPlace::from_preset(PRESETS[5]));
     }
     if q_low.contains("phu quoc") {
-        return Some(6);
+        return Some(DynPlace::from_preset(PRESETS[6]));
     }
     if q_low.contains("da lat") {
-        return Some(7);
+        return Some(DynPlace::from_preset(PRESETS[7]));
     }
     if q_low.contains("san francisco") || q_low.contains("golden gate") {
-        return Some(10);
+        return Some(DynPlace::from_preset(PRESETS[10]));
     }
-    for (i, p) in PLACES.iter().enumerate() {
+    for p in PRESETS {
         let mut nl = [0u8; 32];
         let nlen = p.name.len().min(nl.len());
         for (j, &b) in p.name.as_bytes()[..nlen].iter().enumerate() {
@@ -595,15 +920,15 @@ fn find_place(query: &str) -> Option<usize> {
         }
         let n_low = core::str::from_utf8(&nl[..nlen]).unwrap_or("");
         if n_low.contains(q_low) || p.key.contains(q_low) {
-            return Some(i);
+            return Some(DynPlace::from_preset(*p));
         }
     }
     None
 }
 
-fn distance_km(a: &Place, b: &Place) -> u32 {
-    let dlat = (a.lat_e5 - b.lat_e5).unsigned_abs() as u64;
-    let dlon = (a.lon_e5 - b.lon_e5).unsigned_abs() as u64;
+fn distance_km(lat1: i32, lon1: i32, lat2: i32, lon2: i32) -> u32 {
+    let dlat = (lat1 - lat2).unsigned_abs() as u64;
+    let dlon = (lon1 - lon2).unsigned_abs() as u64;
     let dy_m = (dlat * 1111) / 1000;
     let dx_m = (dlon * 1044) / 1000;
     let dist_m = isqrt64(dx_m * dx_m + dy_m * dy_m);
@@ -648,14 +973,14 @@ impl OsService for MapService {
     }
 
     fn detail(&self) -> &'static str {
-        "Google Maps tiles, landmarks & routing"
+        "Google Maps tiles, online search & routing"
     }
 
     fn resolve_var(&self, tag: &str, out: &mut dyn Write) -> bool {
         match tag {
             "map_place" => {
-                let idx = MAP.with(|m| m.place_idx);
-                let _ = out.write_str(PLACES[idx].name);
+                let active = MAP.with(|m| m.active);
+                let _ = out.write_str(active.name_str());
                 true
             }
             "map_coords" => {
@@ -680,11 +1005,16 @@ impl OsService for MapService {
                 let _ = out.write_str(st);
                 true
             }
+            "map_search" => {
+                let st = MAP.with(|m| m.search_status);
+                let _ = out.write_str(st);
+                true
+            }
             "map_route" => {
                 let (f, t) = MAP.with(|m| (m.route_from, m.route_to));
                 match (f, t) {
                     (Some(a), Some(b)) => {
-                        let _ = write!(out, "{} -> {}", PLACES[a].name, PLACES[b].name);
+                        let _ = write!(out, "{} -> {}", a.name_str(), b.name_str());
                     }
                     _ => {
                         let _ = out.write_str("No active route");
@@ -696,7 +1026,7 @@ impl OsService for MapService {
                 let (f, t) = MAP.with(|m| (m.route_from, m.route_to));
                 match (f, t) {
                     (Some(a), Some(b)) => {
-                        let km = distance_km(&PLACES[a], &PLACES[b]);
+                        let km = distance_km(a.lat_e5, a.lon_e5, b.lat_e5, b.lon_e5);
                         let _ = write!(out, "{} km", km);
                     }
                     _ => {
@@ -709,7 +1039,7 @@ impl OsService for MapService {
                 let (f, t) = MAP.with(|m| (m.route_from, m.route_to));
                 match (f, t) {
                     (Some(a), Some(b)) => {
-                        let km = distance_km(&PLACES[a], &PLACES[b]);
+                        let km = distance_km(a.lat_e5, a.lon_e5, b.lat_e5, b.lon_e5);
                         let mins = (km * 60) / 55;
                         let h = mins / 60;
                         let m = mins % 60;
@@ -720,7 +1050,7 @@ impl OsService for MapService {
                         }
                     }
                     _ => {
-                        let _ = out.write_str("Select destination");
+                        let _ = out.write_str("Search place or route");
                     }
                 }
                 true
@@ -733,45 +1063,38 @@ impl OsService for MapService {
         if let Some(arg) = cmd.strip_prefix("go:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
             let query = super::resolve_arg(arg, &mut buf);
-            if let Some(idx) = find_place(query) {
-                MAP.with(|m| {
-                    m.place_idx = idx;
-                    m.lat_e5 = PLACES[idx].lat_e5;
-                    m.lon_e5 = PLACES[idx].lon_e5;
-                    if m.zoom < 11 {
-                        m.zoom = 13;
-                    }
-                });
-                mark_ui_dirty();
-                return Some(PLACES[idx].name);
+            if query.is_empty() {
+                return Some("Enter a place or address");
             }
-            return Some("Place not found in index");
+            #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+            if any_net_online() {
+                return Some(spawn_online_search(query, false));
+            }
+            if let Some(place) = find_preset(query) {
+                apply_resolved_place(place, false);
+                mark_ui_dirty();
+                return Some("Offline preset loaded");
+            }
+            MAP.with(|m| m.search_status = "Offline");
+            return Some("Connect Wi-Fi/ETH to search online");
         }
         if let Some(arg) = cmd.strip_prefix("route:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
             let query = super::resolve_arg(arg, &mut buf);
-            if let Some(dest) = find_place(query) {
-                MAP.with(|m| {
-                    let from = m.place_idx;
-                    m.route_from = Some(from);
-                    m.route_to = Some(dest);
-                    m.lat_e5 = (PLACES[from].lat_e5 + PLACES[dest].lat_e5) / 2;
-                    m.lon_e5 = (PLACES[from].lon_e5 + PLACES[dest].lon_e5) / 2;
-                    let km = distance_km(&PLACES[from], &PLACES[dest]);
-                    m.zoom = if km > 1500 {
-                        5
-                    } else if km > 400 {
-                        7
-                    } else if km > 80 {
-                        9
-                    } else {
-                        12
-                    };
-                });
-                mark_ui_dirty();
-                return Some("Route calculated");
+            if query.is_empty() {
+                return Some("Enter destination address");
             }
-            return Some("Destination not found");
+            #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+            if any_net_online() {
+                return Some(spawn_online_search(query, true));
+            }
+            if let Some(place) = find_preset(query) {
+                apply_resolved_place(place, true);
+                mark_ui_dirty();
+                return Some("Route calculated (offline)");
+            }
+            MAP.with(|m| m.search_status = "Offline");
+            return Some("Connect Wi-Fi/ETH to route online");
         }
         match cmd {
             "zoom_in" => {
@@ -806,10 +1129,10 @@ impl OsService for MapService {
             }
             "center" => {
                 MAP.with(|m| {
-                    let p = PLACES[m.place_idx];
+                    let p = m.active;
                     m.lat_e5 = p.lat_e5;
                     m.lon_e5 = p.lon_e5;
-                    m.zoom = 13;
+                    m.zoom = 14;
                 });
                 mark_ui_dirty();
                 Some("Centered on active pin")
@@ -844,7 +1167,6 @@ impl OsService for MapService {
     }
 }
 
-/// Blit a 256x256 RGB565 Google Maps tile clipped strictly to `(ix, iy, iw, ih)`.
 #[cfg(all(
     feature = "has-display",
     any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")
@@ -879,9 +1201,6 @@ fn blit_tile_clipped(
     }
 }
 
-/// Render the interactive Google Maps viewport inside `rect`:
-/// - Blits live cached 256x256 Google Maps PNG tiles (`mt1.google.com`) when online
-/// - Falls back smoothly to an instant procedural vector map when offline or loading
 #[cfg(feature = "has-display")]
 pub fn draw_view(
     canvas: &mut crate::gui::canvas::Canvas,
@@ -895,13 +1214,13 @@ pub fn draw_view(
         return false;
     }
 
-    let (lat_e5, lon_e5, zoom, layer, place_idx, route_from, route_to, tile_status) = MAP.with(|m| {
+    let (lat_e5, lon_e5, zoom, layer, active, route_from, route_to, tile_status) = MAP.with(|m| {
         (
             m.lat_e5,
             m.lon_e5,
             m.zoom,
             m.layer,
-            m.place_idx,
+            m.active,
             m.route_from,
             m.route_to,
             m.tile_status,
@@ -960,7 +1279,6 @@ pub fn draw_view(
             ),
         };
 
-    // Map viewport background (r=16 Tactile Slate).
     canvas.round_rect(rx, ry, rw, rh, 16, bg);
 
     let ix = rx + 6;
@@ -970,7 +1288,7 @@ pub fn draw_view(
     let cx = ix + iw / 2;
     let cy = iy + ih / 2;
 
-    // 1. Instant offline vector backdrop (visible whenever tiles are offline or still loading).
+    // 1. Offline vector backdrop
     let scale_shift = 17u8.saturating_sub(zoom.clamp(3, 17)).min(11);
     let px_per_cell = 44 + ((zoom as i32 - 3) * 3).min(42);
     let ox = -((lon_e5 >> scale_shift) % px_per_cell);
@@ -1039,7 +1357,7 @@ pub fn draw_view(
         row_i -= 1;
     }
 
-    // 2. Live Google Maps 256x256 PNG tiles (Web Mercator aligned).
+    // 2. Live Google Maps 256x256 PNG tiles (Web Mercator aligned)
     let (center_wx, center_wy) = lat_lon_to_world_px(lat_e5, lon_e5, zoom);
     #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
     let mut live_tiles_drawn = 0u8;
@@ -1098,21 +1416,20 @@ pub fn draw_view(
         }
     }
 
-    // Project any Place into exact Web Mercator viewport pixels.
     let project = |p_lat: i32, p_lon: i32| -> (i32, i32) {
         let (wx, wy) = lat_lon_to_world_px(p_lat, p_lon, zoom);
         (cx + (wx - center_wx) as i32, cy + (wy - center_wy) as i32)
     };
 
-    // 3. Active Google-blue route polyline if a route is set.
+    // 3. Active Google-blue route polyline
     let g_blue = rgb(66, 133, 244);
     let g_blue_dark = rgb(26, 86, 200);
     let g_red = rgb(234, 67, 53);
     let white = rgb(255, 255, 255);
 
-    if let (Some(fi), Some(ti)) = (route_from, route_to) {
-        let (x0, y0) = project(PLACES[fi].lat_e5, PLACES[fi].lon_e5);
-        let (x1, y1) = project(PLACES[ti].lat_e5, PLACES[ti].lon_e5);
+    if let (Some(f), Some(t)) = (route_from, route_to) {
+        let (x0, y0) = project(f.lat_e5, f.lon_e5);
+        let (x1, y1) = project(t.lat_e5, t.lon_e5);
         let sx = x0.clamp(ix + 14, ix + iw - 14);
         let sy = y0.clamp(iy + 14, iy + ih - 14);
         let ex = x1.clamp(ix + 14, ix + iw - 14);
@@ -1130,39 +1447,26 @@ pub fn draw_view(
         draw_map_pin(canvas, ex, ey, g_red, white);
     }
 
-    // 4. Landmark pins visible inside viewport.
-    for (i, p) in PLACES.iter().enumerate() {
-        let (px, py) = project(p.lat_e5, p.lon_e5);
-        if px >= ix + 18 && px <= ix + iw - 18 && py >= iy + 36 && py <= iy + ih - 32 {
-            if i == place_idx {
-                draw_map_pin(canvas, px, py, g_red, white);
-            } else {
-                canvas.aa_circle(px << 4, py << 4, 5 << 4, white);
-                canvas.aa_circle(px << 4, py << 4, 3 << 4, g_blue);
-            }
-        }
-    }
-
-    let (apx, apy) = project(PLACES[place_idx].lat_e5, PLACES[place_idx].lon_e5);
-    if apx < ix + 18 || apx > ix + iw - 18 || apy < iy + 36 || apy > iy + ih - 32 {
+    // 4. Active pin (or center crosshair if panned away)
+    let (apx, apy) = project(active.lat_e5, active.lon_e5);
+    if apx >= ix + 18 && apx <= ix + iw - 18 && apy >= iy + 36 && apy <= iy + ih - 32 {
+        draw_map_pin(canvas, apx, apy, g_red, white);
+    } else {
         canvas.hline(cx - 8, cy, 17, g_red);
         canvas.vline(cx, cy - 8, 17, g_red);
     }
 
-    // 5. Floating matte HUD chips.
-    let place = PLACES[place_idx];
-    let chip_w = (iw - 90).min(260).max(120);
+    // 5. Floating matte HUD chips
+    let chip_w = (iw - 90).min(280).max(120);
     canvas.round_rect(ix + 6, iy + 6, chip_w, 28, 10, badge_bg);
     canvas.aa_circle((ix + 20) << 4, (iy + 20) << 4, 5 << 4, g_red);
-    let label = crate::gui::canvas::truncate_px(place.name, chip_w - 34, 1);
+    let label = crate::gui::canvas::truncate_px(active.name_str(), chip_w - 34, 1);
     canvas.text(ix + 30, iy + 13, label, 1, badge_fg);
 
-    // Top-right compass chip
     let comp_x = ix + iw - 34;
     canvas.round_rect(comp_x, iy + 6, 28, 28, 10, badge_bg);
     canvas.text_center(comp_x + 14, iy + 13, "N", 1, g_red);
 
-    // Bottom-left scale bar
     let scale_txt = match zoom {
         3..=5 => "200 km",
         6..=8 => "50 km",
@@ -1177,7 +1481,6 @@ pub fn draw_view(
     canvas.vline(ix + 46, iy + ih - 16, 5, badge_fg);
     canvas.text(ix + 52, iy + ih - 24, scale_txt, 1, muted_fg);
 
-    // Bottom-right Google Maps + live tile status badge
     let status_lbl = if live_tiles_drawn > 0 { "Live" } else { tile_status };
     let mut zbuf = crate::gui::canvas::FmtBuf::<40>::new();
     let _ = write!(zbuf, "Google Maps · {} · Z{}", status_lbl, zoom);

@@ -497,6 +497,7 @@ declare global {
   const map_dist: string;
   const map_eta: string;
   const map_tile: string;
+  const map_search: string;
 
   namespace JSX {
     interface IntrinsicElements {}

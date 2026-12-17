@@ -25,11 +25,15 @@ BTN|Tiles|map:refresh|secondary|1
 END
 END
 ENDSCR
-SCR|places|Explore Places|{map_place}
+SCR|places|Search Places|{map_search} · {map_place}
 COL|8|1|0
-INP|Search Place|query|hanoi, saigon, danang, tokyo...
+ROW|8|0|44|0|10|card|14
+TEXT|Online Search|1|accent||1
+TEXT|{map_search} · {map_coords}|1|muted|right|1
+END
+INP|Address, POI or City|query|Ben Thanh, Bitexco, Ho Guom, Eiffel Tower...
 ROW|8|0|44
-BTN|Go Here|ev1|primary|1
+BTN|Search|ev1|primary|1
 BTN|Directions|ev2|secondary|1
 BTN|Pin Alert|notify:push:Google Maps:{map_place} ({map_coords})|secondary|1
 END
@@ -62,7 +66,7 @@ ROW|8|0|44|0|10|card|14
 TEXT|Origin Pin|1|accent||1
 TEXT|{map_place}|1|muted|right|1
 END
-INP|Destination|dest|saigon, danang, hue, tokyo...
+INP|Destination (Online Search)|dest|Any address, landmark, or city...
 ROW|8|0|44
 BTN|Hanoi|ev14|secondary|1
 BTN|Saigon|ev15|secondary|1

@@ -87,9 +87,13 @@ export default function MapsApp() {
         </View>
       </Screen>
 
-      <Screen name="places" title="Explore Places" subtitle="{map_place}">
+      <Screen name="places" title="Search Places" subtitle="{map_search} · {map_place}">
         <ScrollView style={styles.col}>
-          <TextInput label="Search Place" state="query" placeholder="hanoi, saigon, danang, tokyo..." />
+          <View style={styles.statusRow}>
+            <Text style={styles.lbl}>Online Search</Text>
+            <Text style={styles.val}>{map_search} · {map_coords}</Text>
+          </View>
+          <TextInput label="Address, POI or City" state="query" placeholder="Ben Thanh, Bitexco, Ho Guom, Eiffel Tower..." />
           <View style={styles.actions}>
             <TouchableOpacity
               variant="primary"
@@ -98,7 +102,7 @@ export default function MapsApp() {
                 navigation.goBack();
               }}
             >
-              <Text>Go Here</Text>
+              <Text>Search</Text>
             </TouchableOpacity>
             <TouchableOpacity
               variant="secondary"
@@ -171,7 +175,7 @@ export default function MapsApp() {
             <Text style={styles.lbl}>Origin Pin</Text>
             <Text style={styles.val}>{map_place}</Text>
           </View>
-          <TextInput label="Destination" state="dest" placeholder="saigon, danang, hue, tokyo..." />
+          <TextInput label="Destination (Online Search)" state="dest" placeholder="Any address, landmark, or city..." />
           <View style={styles.actions}>
             {VN_ROW_1.map((p) => (
               <TouchableOpacity

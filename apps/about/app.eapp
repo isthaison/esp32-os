@@ -15,6 +15,10 @@ TEXT|Wi-Fi Network|1|||1
 TEXT|{wifi_ssid} ({wifi})|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
+TEXT|Ethernet|1|||1
+TEXT|{eth_state}|1|muted|right|1
+END
+ROW|8|0|44|0|10|card|14
 TEXT|Kernel Heap|1|||1
 TEXT|{heap}|1|muted|right|1
 END

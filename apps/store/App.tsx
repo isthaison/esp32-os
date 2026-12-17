@@ -73,8 +73,8 @@ export default function StoreApp() {
             <Text style={styles.valWide}>{pkg_repo}</Text>
           </View>
           <View style={styles.banner}>
-            <Text style={styles.title}>Wi-Fi IP</Text>
-            <Text style={styles.valWide}>{wifi}</Text>
+            <Text style={styles.title}>Network IP</Text>
+            <Text style={styles.valWide}>{ip}</Text>
           </View>
           <TextInput label="Server Host / IP" state="host" placeholder="isthaison.github.io" />
           <TextInput label="Port" state="port" placeholder="443" />

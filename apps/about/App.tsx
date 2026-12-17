@@ -14,6 +14,7 @@ const SPECS = [
   { label: "OS Version", value: "{os_ver}" },
   { label: "Model / Board", value: "{board}" },
   { label: "Wi-Fi Network", value: "{wifi_ssid} ({wifi})" },
+  { label: "Ethernet", value: "{eth_state}" },
   { label: "Kernel Heap", value: "{heap}" },
   { label: "Internal Storage", value: "{int_storage}" },
   { label: "External SD Card", value: "{sd_storage}" },

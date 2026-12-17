@@ -37,7 +37,7 @@ RELEASE_BOARDS: list[dict[str, str]] = [
         "bootloader": "partitions/bootloader-p4-v01.bin",
         "flash_size": "16mb",
         "display": "7\" 1024×600 MIPI-DSI",
-        "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, ESP32-C6 Wi-Fi/BLE",
+        "peripherals": "GT911 Touch, ES8311 Audio, SC2336 Camera, RMII Ethernet, ESP32-C6 Wi-Fi/BLE",
     },
     {
         "id": "waveshare-s3-lcd-4-3",

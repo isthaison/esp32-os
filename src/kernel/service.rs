@@ -6,10 +6,11 @@
 
 use super::sync::Mutex;
 
-pub const MAX_SERVICES: usize = 24;
+pub const MAX_SERVICES: usize = 36;
 
 /// Lifecycle state of a kernel or driver service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum ServiceState {
     Stopped,
     Starting,
@@ -69,6 +70,8 @@ impl ServiceTable {
                 state,
                 detail,
             });
+        } else {
+            crate::kprintln!("svc: table full (max {}), dropping '{}'", MAX_SERVICES, name);
         }
     }
 }

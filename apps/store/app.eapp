@@ -35,8 +35,8 @@ TEXT|Active Repo|1|||1
 TEXT|{pkg_repo}|1|muted|right|1
 END
 ROW|8|0|44|0|10|card|14
-TEXT|Wi-Fi IP|1|||1
-TEXT|{wifi}|1|muted|right|1
+TEXT|Network IP|1|||1
+TEXT|{ip}|1|muted|right|1
 END
 INP|Server Host / IP|host|isthaison.github.io
 INP|Port|port|443

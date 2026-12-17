@@ -171,7 +171,7 @@ fn main() -> ! {
         "esppkg",
         "pkg",
         kernel::service::ServiceState::Running,
-        "/apps 16 pkgs",
+        "/apps 48 slots",
     );
 
     // Bring up board-specific peripherals (display, touch, audio, wireless...)

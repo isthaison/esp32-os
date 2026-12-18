@@ -316,8 +316,40 @@ fn state_key_from_token(tok: &str) -> &str {
     }
 }
 
-fn write_ternary_branch(chosen: &str, out: &mut FmtBuf<96>) {
+fn find_closing_brace(s: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    let mut depth = 0usize;
+    for (i, &b) in s.as_bytes().iter().enumerate() {
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'{' => depth += 1,
+            b'}' => {
+                if depth == 0 {
+                    return Some(i);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn write_ternary_branch(chosen: &str, out: &mut FmtBuf<96>, depth: u8) {
     let trimmed = chosen.trim();
+    if depth < 6 {
+        if let Some((cond, t_br, f_br)) = app_vm::split_top_level_ternary(trimmed) {
+            let sub = if app_vm::eval_cond(cond) { t_br } else { f_br };
+            write_ternary_branch(sub, out, depth + 1);
+            return;
+        }
+    }
     if (trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2)
         || (trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2)
     {
@@ -330,6 +362,10 @@ fn write_ternary_branch(chosen: &str, out: &mut FmtBuf<96>) {
     if is_ident && (app_vm::resolve_var(trimmed, out) || services::resolve_var(trimmed, out)) {
         return;
     }
+    if app_vm::is_numeric_expr(trimmed) {
+        let _ = write!(out, "{}", app_vm::eval_expr(trimmed));
+        return;
+    }
     let _ = out.write_str(chosen);
 }
 
@@ -340,15 +376,13 @@ pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
         if let Some(pos) = rest.find('{') {
             let _ = out.write_str(&rest[..pos]);
             let after = &rest[pos + 1..];
-            if let Some(end) = after.find('}') {
+            if let Some(end) = find_closing_brace(after) {
                 let tag = &after[..end];
-                if let Some((cond, branches)) = tag.split_once('?') {
-                    if let Some((t_val, f_val)) = branches.split_once(':') {
-                        let chosen = if app_vm::eval_cond(cond) { t_val } else { f_val };
-                        write_ternary_branch(chosen, out);
-                        rest = &after[end + 1..];
-                        continue;
-                    }
+                if let Some((cond, t_val, f_val)) = app_vm::split_top_level_ternary(tag) {
+                    let chosen = if app_vm::eval_cond(cond) { t_val } else { f_val };
+                    write_ternary_branch(chosen, out, 0);
+                    rest = &after[end + 1..];
+                    continue;
                 }
                 if !app_vm::resolve_var(tag, out) && !services::resolve_var(tag, out) {
                     let _ = write!(out, "{{{}}}", tag);
@@ -885,6 +919,9 @@ fn draw_scrollbar(
 
 /// Scroll the active `.eapp` (or a scrollable `<List>` / `<RecentList>` / `<AppGrid>`) vertically by `delta_y` pixels.
 pub fn scroll_by(start_x: i32, start_y: i32, delta_y: i32, width: i32, height: i32) -> bool {
+    if has_focused_input() {
+        return false;
+    }
     with_active_script(|fallback_title, script| {
         let vp = viewport_bounds(width, height);
         let mut tree = build_tree(script, fallback_title, height);
@@ -1002,6 +1039,9 @@ pub fn try_drag_view(
     width: i32,
     height: i32,
 ) -> bool {
+    if has_focused_input() {
+        return false;
+    }
     with_active_script(|fallback_title, script| {
         ensure_app_mounted(fallback_title, script);
 
@@ -1031,6 +1071,9 @@ pub fn try_drag_view(
 
 /// Smoothly drag any `<Slider>` inside the active `.eapp`. Returns `(hit, changed)`.
 pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, height: i32) -> (bool, bool) {
+    if has_focused_input() {
+        return (false, false);
+    }
     with_active_script(|fallback_title, script| {
         ensure_app_mounted(fallback_title, script);
 
@@ -1112,6 +1155,8 @@ fn draw_script(
 
     let mut header_idx: Option<usize> = None;
     let (tx, ty) = frame.trans_offset;
+    let kb_open = has_focused_input();
+    let bg_press = if kb_open { None } else { frame.press_pos };
 
     for i in 0..tree.layout.count {
         if matches!(tree.kinds[i], NodeKind::Header { .. }) {
@@ -1128,7 +1173,7 @@ fn draw_script(
             NodeKind::Spacer | NodeKind::Header { .. } => {}
             NodeKind::Container { bg, radius, action } => {
                 if let Some(mut col) = parse_color_token(bg) {
-                    let pressed = !action.is_empty() && components::is_pressed(frame.press_pos, rect, 2);
+                    let pressed = !action.is_empty() && components::is_pressed(bg_press, rect, 2);
                     if pressed {
                         col = if bg == "card" || bg == "surface" {
                             theme::surface_hi()
@@ -1176,7 +1221,7 @@ fn draw_script(
                     r1.3,
                     l1,
                     theme::accent(),
-                    components::is_pressed(frame.press_pos, r1, 2),
+                    components::is_pressed(bg_press, r1, 2),
                 );
                 canvas.text(
                     r1.0 + 14,
@@ -1193,7 +1238,7 @@ fn draw_script(
                     r2.3,
                     l2,
                     theme::BLUE,
-                    components::is_pressed(frame.press_pos, r2, 2),
+                    components::is_pressed(bg_press, r2, 2),
                 );
                 canvas.text(
                     r2.0 + 14,
@@ -1225,32 +1270,32 @@ fn draw_script(
                 let _ = services::draw_view(provider, canvas, rect, frame.now_ms);
             }
             NodeKind::AppGrid => {
-                draw_app_grid(canvas, rect, frame.press_pos);
+                draw_app_grid(canvas, rect, bg_press);
             }
             NodeKind::Dock { apps } => {
-                draw_ios_dock(canvas, rect, apps, frame.press_pos);
+                draw_ios_dock(canvas, rect, apps, bg_press);
             }
             NodeKind::RecentList => {
-                draw_recent_list(canvas, rect, frame.press_pos);
+                draw_recent_list(canvas, rect, bg_press);
             }
             NodeKind::List { source, .. } => {
-                draw_dynamic_list(canvas, rect, source, frame.press_pos);
+                draw_dynamic_list(canvas, rect, source, bg_press);
             }
             NodeKind::Button { label, style, .. } => {
                 let mut fmt = FmtBuf::<96>::new();
                 format_template(label, &mut fmt);
-                let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                let pressed = components::is_pressed(bg_press, rect, 4);
                 components::button(canvas, rect, fmt.as_str(), style, pressed);
             }
             NodeKind::Chip { label, active, .. } => {
                 let mut fmt = FmtBuf::<96>::new();
                 format_template(label, &mut fmt);
-                let pressed = components::is_pressed(frame.press_pos, rect, 4);
+                let pressed = components::is_pressed(bg_press, rect, 4);
                 components::chip(canvas, rect, fmt.as_str(), active, pressed);
             }
             NodeKind::Toggle { label, state_key, .. } => {
                 let on = app_vm::get_var(state_key).unwrap_or(0) != 0;
-                let pressed = components::is_pressed(frame.press_pos, rect, 2);
+                let pressed = components::is_pressed(bg_press, rect, 2);
                 draw_smoked_surface(canvas, x, y, w, h, 14, pressed);
                 draw_template_left(canvas, x + 14, y + (h - 8) / 2, w - 84, label, theme::text());
                 let sw_rect = (x + w - 62, y + (h - 26) / 2, 48, 26);
@@ -1333,7 +1378,7 @@ fn draw_script(
                 draw_template_left(canvas, x + 2, y, w - val_w - 12, label, theme::text_dim());
                 canvas.text_right(x + w - 2, y, val_s.as_str(), 1, theme::text());
                 let track_rect = slider_track_rect((x, y, w, h));
-                let active = components::is_pressed(frame.press_pos, track_rect, 6);
+                let active = components::is_pressed(bg_press, track_rect, 6);
                 components::slider(canvas, track_rect, val, min_val, max_val, theme::accent(), active);
             }
             NodeKind::TextInput {
@@ -1376,7 +1421,7 @@ fn draw_script(
                 let pill_h = if compact { 22 } else { 30 };
                 let pill_y = y + (h - pill_h) / 2;
                 let pill_rect = (x, pill_y, pill_w, pill_h);
-                let back_pressed = components::is_pressed(frame.press_pos, pill_rect, 4);
+                let back_pressed = components::is_pressed(bg_press, pill_rect, 4);
                 let pill_tint = if back_pressed {
                     theme::surface_hi()
                 } else {
@@ -1423,7 +1468,7 @@ fn draw_script(
     }
 
     // Tactile Slate on-screen touch QWERTY keyboard overlay (1-instruction 50% dim scrim)
-    if has_focused_input() {
+    if kb_open {
         let (kb_top, kb_bottom) = kb_bounds(height);
         let panel_top = kb_top - 34;
         canvas.fill_rect_alpha(0, 0, width, panel_top, theme::rgb(0, 0, 0), 128);

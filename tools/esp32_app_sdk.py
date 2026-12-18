@@ -1568,12 +1568,51 @@ def _strip_ts_comments(src: str) -> str:
     return "".join(out)
 
 
-def _expand_template_literal(s: str) -> str:
+def _format_jsx_ternary(cond: str, t_br: str, f_br: str, refs: set[str] | None) -> str:
+    """Compile a JSX inline ternary `{cond ? t : f}` for Mini-Fabric, keeping quotes on colons/nested `?`."""
+    cond_n = _normalize_expr(cond, refs).replace('"', "'")
+
+    def fmt_branch(expr: str) -> str:
+        u = _unwrap_parens(expr)
+        nested = _split_top_level_ternary(u)
+        if nested:
+            return _format_jsx_ternary(nested[0], nested[1], nested[2], refs)
+        s = _strip_quotes(u)
+        if s != u and (":" in s or "?" in s):
+            q = "'" if '"' in s else '"'
+            return f"{q}{s}{q}"
+        return s
+
+    return f"{cond_n}?{fmt_branch(t_br)}:{fmt_branch(f_br)}"
+
+
+def _expand_template_literal(s: str, refs: set[str] | None = None) -> str:
     """Convert JS template literal `` `Hello ${name}` `` into ESP32-OS template `Hello {name}`."""
     s = s.strip()
     if len(s) >= 2 and s[0] == "`" and s[-1] == "`":
         inner = s[1:-1]
-        return re.sub(r"\$\{([^}]+)\}", lambda m: "{" + m.group(1).strip() + "}", inner)
+        out: list[str] = []
+        i = 0
+        n = len(inner)
+        while i < n:
+            idx = inner.find("${", i)
+            if idx < 0:
+                out.append(inner[i:])
+                break
+            out.append(inner[i:idx])
+            blk = _extract_balanced_block(inner, idx + 1, "{", "}")
+            if not blk:
+                out.append(inner[idx:])
+                break
+            expr, end = blk
+            expr_s = expr.strip()
+            tern = _split_top_level_ternary(expr_s)
+            if tern:
+                out.append("{" + _format_jsx_ternary(tern[0], tern[1], tern[2], refs) + "}")
+            else:
+                out.append("{" + expr_s + "}")
+            i = end
+        return "".join(out)
     return s
 
 
@@ -1858,7 +1897,7 @@ def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
                 inner, after = blk
                 s = inner.strip()
                 if s.startswith("`") and s.endswith("`"):
-                    out.append(_expand_template_literal(s))
+                    out.append(_expand_template_literal(s, refs))
                     i = after
                     continue
                 tern = _split_top_level_ternary(s)
@@ -1877,7 +1916,7 @@ def _expand_jsx_conditionals(jsx: str, refs: set[str]) -> str:
                         else:
                             out.append(f'<If cond="{cond_n}">{t_exp}<Else />{f_exp}</If>')
                     else:
-                        out.append(f"{{{cond_n}?{_strip_quotes(t_u)}:{_strip_quotes(f_u)}}}")
+                        out.append(f"{{{_format_jsx_ternary(cond, t_br, f_br, refs)}}}")
                     i = after
                     continue
                 and_res = _split_top_level_jsx_and(s)
@@ -4309,7 +4348,39 @@ const styles = StyleSheet.create({
             print(f"ARG/IF TEST FAILED: missing '{exp}' in:\n{arg_if_out}", file=sys.stderr)
             return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected)
+    # 17. Ternary branches with colons, nested ternaries, and template-literal ternaries
+    tern_tsx = '''
+    import { useState, SafeAreaView, View, Text } from "@esp32-os/react-native";
+    export default function TernTest() {
+      const [armed, setArmed] = useState(1);
+      const [mode, setMode] = useState(0);
+      return (
+        <SafeAreaView title="Tern">
+          <View>
+            <Text>{armed ? "Time: 07:00" : "Off"}</Text>
+            <Text>{mode === 1 ? "Low" : mode === 2 ? "Med: 50%" : "High"}</Text>
+            <Text>{`Next: ${armed === 1 ? "07:00" : "Off"}`}</Text>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    tern_out = compile_tsx_to_eapp(tern_tsx)
+    tern_expected = [
+        'TEXT|{armed?"Time: 07:00":Off}|1',
+        'TEXT|{mode==1?Low:mode==2?"Med: 50%":High}|1',
+        'TEXT|Next: {armed==1?"07:00":Off}|1',
+    ]
+    for exp in tern_expected:
+        if exp not in tern_out:
+            print(f"TERNARY TEST FAILED: missing '{exp}' in:\n{tern_out}", file=sys.stderr)
+            return 1
+    tern_val_errs = validate_eapp_text("tern_test", tern_out)
+    if tern_val_errs:
+        print("TERNARY VALIDATOR FAILED:", tern_val_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + 1
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

@@ -764,7 +764,7 @@ fn split_top_level_op<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
 }
 
 /// Split a top-level `cond ? then_expr : else_expr` ternary outside `(...)` and quotes.
-fn split_top_level_ternary(s: &str) -> Option<(&str, &str, &str)> {
+pub(crate) fn split_top_level_ternary(s: &str) -> Option<(&str, &str, &str)> {
     let b = s.as_bytes();
     let mut pdepth = 0i32;
     let mut quote: Option<u8> = None;
@@ -919,8 +919,6 @@ fn eval_str_operand<'a>(tok: &'a str, buf: &'a mut [u8; MAX_STR_LEN]) -> Option<
     None
 }
 
-/// Evaluate a boolean condition against per-app VM state (supports `||`, `&&`, `!`,
-/// `==`, `!=`, `>=`, `<=`, `>`, `<`, string equality, and numeric/string truthiness).
 fn eval_eq(l: &str, r: &str) -> bool {
     let mut lb = [0u8; MAX_STR_LEN];
     let mut rb = [0u8; MAX_STR_LEN];
@@ -930,6 +928,25 @@ fn eval_eq(l: &str, r: &str) -> bool {
         return ls.unwrap_or("") == rs.unwrap_or("");
     }
     eval_expr(l) == eval_expr(r)
+}
+
+/// Return `true` when `expr` contains arithmetic/unary ops and every identifier is a known state var, memo, or boolean literal.
+pub(crate) fn is_numeric_expr(expr: &str) -> bool {
+    let s = expr.trim();
+    if s.is_empty() || !s.bytes().any(|b| matches!(b, b'+' | b'-' | b'*' | b'/' | b'%' | b'!')) {
+        return false;
+    }
+    VM.with(|vm| {
+        s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|tok| !tok.is_empty())
+            .all(|tok| {
+                tok == "true"
+                    || tok == "false"
+                    || tok.bytes().all(|b| b.is_ascii_digit())
+                    || vm.get(tok).is_some()
+                    || vm.memos.iter().any(|m| m.used && m.key_str() == tok)
+            })
+    })
 }
 
 /// Evaluate a boolean condition against per-app VM state (supports `||`, `&&`, `!`,

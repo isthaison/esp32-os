@@ -168,17 +168,25 @@ fn update_config(f: impl FnOnce(&mut OsConfig)) {
     });
 }
 
+fn floor_char_boundary(s: &str, max_bytes: usize) -> usize {
+    let mut len = s.len().min(max_bytes);
+    while len > 0 && !s.is_char_boundary(len) {
+        len -= 1;
+    }
+    len
+}
+
 pub fn set_wifi_credentials(ssid: &str, pass: &str) {
     update_config(|c| {
         c.wifi_enabled = 1;
         c.wifi_auto = 1;
         c.wifi_ssid = [0; 32];
-        let slen = ssid.len().min(32);
+        let slen = floor_char_boundary(ssid, 32);
         c.wifi_ssid[..slen].copy_from_slice(&ssid.as_bytes()[..slen]);
         c.wifi_ssid_len = slen as u8;
 
         c.wifi_pass = [0; 64];
-        let plen = pass.len().min(64);
+        let plen = floor_char_boundary(pass, 64);
         c.wifi_pass[..plen].copy_from_slice(&pass.as_bytes()[..plen]);
         c.wifi_pass_len = plen as u8;
     });

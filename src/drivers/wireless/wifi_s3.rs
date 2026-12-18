@@ -291,9 +291,12 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                                     },
                                 };
                                 let mut connected_ssid = [0; 32];
-                                let ssid_bytes = info.ssid.as_str().as_bytes();
-                                let ssid_len = ssid_bytes.len().min(connected_ssid.len());
-                                connected_ssid[..ssid_len].copy_from_slice(&ssid_bytes[..ssid_len]);
+                                let ssid_str = info.ssid.as_str();
+                                let mut ssid_len = ssid_str.len().min(connected_ssid.len());
+                                while ssid_len > 0 && !ssid_str.is_char_boundary(ssid_len) {
+                                    ssid_len -= 1;
+                                }
+                                connected_ssid[..ssid_len].copy_from_slice(&ssid_str.as_bytes()[..ssid_len]);
                                 Some(ConnectionInfo {
                                     ssid: connected_ssid,
                                     ssid_len: ssid_len as u8,
@@ -352,22 +355,53 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                 s.aps = [ApEntry::empty(); MAX_APS];
                 s.ap_count = 0;
             });
-            let scan_cfg = ScanConfig::default().with_max(MAX_APS);
+            let scan_cfg = ScanConfig::default().with_max(MAX_APS * 2);
             match controller.scan_async(&scan_cfg).await {
                 Ok(found) => {
                     STATE.with(|s| {
                         let mut count = 0usize;
-                        for ap in found.into_iter().take(MAX_APS) {
+                        for ap in found.into_iter() {
+                            let ssid_str = ap.ssid.as_str();
+                            if ssid_str.is_empty() {
+                                continue;
+                            }
                             let mut entry = ApEntry::empty();
-                            let bytes = ap.ssid.as_str().as_bytes();
-                            let len = bytes.len().min(32);
-                            entry.ssid[..len].copy_from_slice(&bytes[..len]);
+                            let mut len = ssid_str.len().min(32);
+                            while len > 0 && !ssid_str.is_char_boundary(len) {
+                                len -= 1;
+                            }
+                            entry.ssid[..len].copy_from_slice(&ssid_str.as_bytes()[..len]);
                             entry.ssid_len = len as u8;
                             entry.bssid = ap.bssid;
                             entry.channel = ap.channel;
                             entry.rssi = ap.signal_strength;
-                            s.aps[count] = entry;
-                            count += 1;
+
+                            // Deduplicate mesh/repeater BSSIDs sharing the same SSID, keeping strongest RSSI.
+                            if let Some(dup) = s.aps[..count]
+                                .iter()
+                                .position(|e| e.ssid_len == entry.ssid_len && e.ssid[..len] == entry.ssid[..len])
+                            {
+                                if entry.rssi <= s.aps[dup].rssi {
+                                    continue;
+                                }
+                                for i in dup..count - 1 {
+                                    s.aps[i] = s.aps[i + 1];
+                                }
+                                count -= 1;
+                            }
+
+                            let pos = s.aps[..count]
+                                .iter()
+                                .position(|e| e.rssi < entry.rssi)
+                                .unwrap_or(count);
+                            if pos < MAX_APS {
+                                let new_count = (count + 1).min(MAX_APS);
+                                for i in (pos + 1..new_count).rev() {
+                                    s.aps[i] = s.aps[i - 1];
+                                }
+                                s.aps[pos] = entry;
+                                count = new_count;
+                            }
                         }
                         s.ap_count = count;
                         s.scanning = false;

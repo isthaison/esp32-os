@@ -1328,7 +1328,7 @@ async fn read_connected_device_name(
         return false;
     }
     let updated = STATE.with(|state| {
-        if let Some(device) = state.devices[..state.device_count]
+        let updated = if let Some(device) = state.devices[..state.device_count]
             .iter_mut()
             .find(|device| device.addr == addr)
         {
@@ -1339,7 +1339,11 @@ async fn read_connected_device_name(
             true
         } else {
             false
+        };
+        if updated {
+            rank_devices(&mut state.devices[..state.device_count]);
         }
+        updated
     });
     if updated {
         #[cfg(feature = "has-display")]
@@ -1789,6 +1793,9 @@ async fn ble_task(mut connector: BleConnector<'static>) {
                 let mut devs = [BleDeviceEntry::empty(); MAX_BLE_DEVICES];
                 let mut count = 0usize;
                 for tick in 0..300 {
+                    if tick % 10 == 0 && !STATE.with(|s| s.enabled) {
+                        break;
+                    }
                     while let len @ 1.. = connector.next(&mut buf).unwrap_or(0) {
                         process_ble_packet(&buf[..len], &mut keyboard);
                         if len >= 4 && buf[0] == HCI_PKT_EVT && buf[1] == EVT_LE_META {
@@ -1804,11 +1811,18 @@ async fn ble_task(mut connector: BleConnector<'static>) {
                         }
                     }
                     if tick % 50 == 49 {
-                        devs[..count].sort_unstable_by(|a, b| b.rssi.cmp(&a.rssi));
-                        STATE.with(|s| {
+                        rank_devices(&mut devs[..count]);
+                        let still_enabled = STATE.with(|s| {
+                            if !s.enabled {
+                                return false;
+                            }
                             s.devices = devs;
                             s.device_count = count;
+                            true
                         });
+                        if !still_enabled {
+                            break;
+                        }
                         #[cfg(feature = "has-display")]
                         crate::gui::mark_dirty();
                     }
@@ -1822,15 +1836,21 @@ async fn ble_task(mut connector: BleConnector<'static>) {
                 )
                 .await;
 
-                devs[..count].sort_unstable_by(|a, b| b.rssi.cmp(&a.rssi));
+                rank_devices(&mut devs[..count]);
 
                 STATE.with(|s| {
-                    s.devices = devs;
-                    s.device_count = count;
+                    if s.enabled {
+                        s.devices = devs;
+                        s.device_count = count;
+                    } else {
+                        s.device_count = 0;
+                    }
+                    s.scanning = false;
                 });
+            } else {
+                STATE.with(|s| s.scanning = false);
             }
 
-            STATE.with(|s| s.scanning = false);
             #[cfg(feature = "has-display")]
             crate::gui::mark_dirty();
         }
@@ -1909,6 +1929,10 @@ fn parse_ext_adv_report(
     }
 }
 
+fn rank_devices(devs: &mut [BleDeviceEntry]) {
+    devs.sort_unstable_by(|a, b| (b.has_real_name, b.rssi).cmp(&(a.has_real_name, a.rssi)));
+}
+
 fn upsert_device(
     addr: [u8; 6],
     addr_type: u8,
@@ -1937,8 +1961,8 @@ fn upsert_device(
             existing.has_real_name = has_real_name;
             existing.has_complete_name = has_complete_name;
         }
-    } else if *count < MAX_BLE_DEVICES {
-        devs[*count] = BleDeviceEntry {
+    } else {
+        let entry = BleDeviceEntry {
             addr,
             addr_type,
             rssi,
@@ -1948,23 +1972,15 @@ fn upsert_device(
             has_complete_name,
             manufacturer_id,
         };
-        *count += 1;
-    } else if has_real_name {
-        if let Some(slot) = devs[..*count]
+        if *count < MAX_BLE_DEVICES {
+            devs[*count] = entry;
+            *count += 1;
+        } else if let Some(slot) = devs[..*count]
             .iter_mut()
-            .filter(|d| !d.has_real_name)
-            .min_by_key(|d| d.rssi)
+            .min_by_key(|d| (d.has_real_name, d.rssi))
+            .filter(|weakest| (has_real_name, rssi) > (weakest.has_real_name, weakest.rssi))
         {
-            *slot = BleDeviceEntry {
-                addr,
-                addr_type,
-                rssi,
-                name: name_buf,
-                name_len,
-                has_real_name,
-                has_complete_name,
-                manufacturer_id,
-            };
+            *slot = entry;
         }
     }
 }
@@ -1995,9 +2011,7 @@ fn same_ble_device(device: &BleDeviceEntry, addr: [u8; 6], addr_type: u8) -> boo
 fn copy_name(s: &[u8]) -> ([u8; 24], u8) {
     let mut out = [0u8; 24];
     let mut n = 0usize;
-    let Ok(text) = core::str::from_utf8(s) else {
-        return (out, 0);
-    };
+    let text = crate::services::utf8_prefix(s);
     for ch in text.chars() {
         if ch.is_control() {
             continue;

@@ -292,12 +292,15 @@ impl AppVmState {
         if kb.is_empty() || kb.len() > MAX_KEY_LEN {
             return;
         }
-        let tb = text.as_bytes();
-        let tn = tb.len().min(MAX_STR_LEN);
+        let mut tn = text.len().min(MAX_STR_LEN);
+        while tn > 0 && !text.is_char_boundary(tn) {
+            tn -= 1;
+        }
+        let tb = &text.as_bytes()[..tn];
         for (idx, s) in self.strs.iter_mut().enumerate() {
             if s.used && s.key_str() == key {
-                if s.val_len != tn || &s.val[..tn] != &tb[..tn] {
-                    s.val[..tn].copy_from_slice(&tb[..tn]);
+                if s.val_len != tn || &s.val[..tn] != tb {
+                    s.val[..tn].copy_from_slice(tb);
                     s.val_len = tn;
                     self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 }
@@ -309,7 +312,7 @@ impl AppVmState {
                 s.used = true;
                 s.key[..kb.len()].copy_from_slice(kb);
                 s.key_len = kb.len();
-                s.val[..tn].copy_from_slice(&tb[..tn]);
+                s.val[..tn].copy_from_slice(tb);
                 s.val_len = tn;
                 self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 return;
@@ -349,7 +352,13 @@ impl AppVmState {
         for (idx, s) in self.strs.iter_mut().enumerate() {
             if s.used && s.key_str() == key {
                 if s.val_len > 0 {
-                    s.val_len -= 1;
+                    // Step past any UTF-8 continuation bytes so backspace pops one full code point.
+                    while s.val_len > 0 && (s.val[s.val_len - 1] & 0xC0) == 0x80 {
+                        s.val_len -= 1;
+                    }
+                    if s.val_len > 0 {
+                        s.val_len -= 1;
+                    }
                     self.mark_dirty_bit(1u32 << (MAX_STATE_VARS + idx));
                 }
                 return;
@@ -674,32 +683,93 @@ pub fn eval_expr(expr: &str) -> i32 {
     eval_expr_depth(expr, 0)
 }
 
-fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
-    if depth > 8 {
-        return 0;
-    }
-    let mut e = expr.trim();
-    if e.is_empty() {
-        return 0;
-    }
-    // Strip matching outer parentheses: `(a+b)` -> `a+b`
-    if e.starts_with('(') && e.ends_with(')') && e.len() >= 2 {
+/// Strip balanced outer parentheses (e.g. `((a + b))` -> `a + b`), preserving `(a) || (b)`.
+fn strip_outer_parens(mut s: &str) -> &str {
+    loop {
+        let t = s.trim();
+        if !(t.starts_with('(') && t.ends_with(')') && t.len() >= 2) {
+            return t;
+        }
+        let b = t.as_bytes();
         let mut pdepth = 0i32;
+        let mut quote: Option<u8> = None;
         let mut wraps_all = true;
-        for (i, b) in e.bytes().enumerate() {
-            if b == b'(' {
+        for (i, &c) in b.iter().enumerate() {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            if c == b'"' || c == b'\'' {
+                quote = Some(c);
+            } else if c == b'(' {
                 pdepth += 1;
-            } else if b == b')' {
+            } else if c == b')' {
                 pdepth -= 1;
-                if pdepth == 0 && i + 1 < e.len() {
+                if pdepth == 0 && i + 1 < b.len() {
                     wraps_all = false;
                     break;
                 }
             }
         }
         if wraps_all && pdepth == 0 {
-            e = e[1..e.len() - 1].trim();
+            s = &t[1..t.len() - 1];
+        } else {
+            return t;
         }
+    }
+}
+
+/// Find the first top-level occurrence of `op` outside `(...)` parentheses and string quotes.
+fn split_top_level_op<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
+    let b = s.as_bytes();
+    let ob = op.as_bytes();
+    if ob.is_empty() || b.len() < ob.len() {
+        return None;
+    }
+    let mut pdepth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = 0usize;
+    while i + ob.len() <= b.len() {
+        let c = b[i];
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'"' || c == b'\'' {
+            quote = Some(c);
+            i += 1;
+            continue;
+        }
+        if c == b'(' {
+            pdepth += 1;
+            i += 1;
+            continue;
+        }
+        if c == b')' {
+            pdepth -= 1;
+            i += 1;
+            continue;
+        }
+        if pdepth == 0 && &b[i..i + ob.len()] == ob {
+            return Some((&s[..i], &s[i + ob.len()..]));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
+    if depth > 8 {
+        return 0;
+    }
+    let e = strip_outer_parens(expr);
+    if e.is_empty() {
+        return 0;
     }
     // Pass 1: lowest-precedence `+` / `-` scanned right-to-left for left-associativity
     let bytes = e.as_bytes();
@@ -746,8 +816,8 @@ fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
             let rhs = eval_expr_depth(&e[i + 1..], depth + 1);
             return match b {
                 b'*' => lhs.saturating_mul(rhs),
-                b'/' => if rhs == 0 { 0 } else { lhs / rhs },
-                _ => if rhs == 0 { 0 } else { lhs % rhs },
+                b'/' => if rhs == 0 { 0 } else { lhs.saturating_div(rhs) },
+                _ => if rhs == 0 || (lhs == i32::MIN && rhs == -1) { 0 } else { lhs % rhs },
             };
         }
     }
@@ -798,50 +868,43 @@ fn eval_str_operand<'a>(tok: &'a str, buf: &'a mut [u8; MAX_STR_LEN]) -> Option<
 
 /// Evaluate a boolean condition against per-app VM state (supports `||`, `&&`, `!`,
 /// `==`, `!=`, `>=`, `<=`, `>`, `<`, string equality, and numeric/string truthiness).
-pub fn eval_cond(cond: &str) -> bool {
-    let mut c = cond.trim();
-    if c.starts_with('(') && c.ends_with(')') && c.len() >= 2 {
-        let inner = &c[1..c.len() - 1];
-        if !inner.contains('(') && !inner.contains(')') {
-            c = inner.trim();
-        }
+fn eval_eq(l: &str, r: &str) -> bool {
+    let mut lb = [0u8; MAX_STR_LEN];
+    let mut rb = [0u8; MAX_STR_LEN];
+    let ls = eval_str_operand(l, &mut lb);
+    let rs = eval_str_operand(r, &mut rb);
+    if ls.is_some() || rs.is_some() {
+        return ls.unwrap_or("") == rs.unwrap_or("");
     }
-    if let Some((l, r)) = c.split_once("||") {
+    eval_expr(l) == eval_expr(r)
+}
+
+/// Evaluate a boolean condition against per-app VM state (supports `||`, `&&`, `!`,
+/// `==`, `!=`, `>=`, `<=`, `>`, `<`, string equality, parenthesized groups, and truthiness).
+pub fn eval_cond(cond: &str) -> bool {
+    let c = strip_outer_parens(cond);
+    if let Some((l, r)) = split_top_level_op(c, "||") {
         return eval_cond(l) || eval_cond(r);
     }
-    if let Some((l, r)) = c.split_once("&&") {
+    if let Some((l, r)) = split_top_level_op(c, "&&") {
         return eval_cond(l) && eval_cond(r);
     }
-    if let Some((l, r)) = c.split_once("==") {
-        let mut lb = [0u8; MAX_STR_LEN];
-        let mut rb = [0u8; MAX_STR_LEN];
-        let ls = eval_str_operand(l, &mut lb);
-        let rs = eval_str_operand(r, &mut rb);
-        if ls.is_some() || rs.is_some() {
-            return ls.unwrap_or("") == rs.unwrap_or("");
-        }
-        return eval_expr(l) == eval_expr(r);
+    if let Some((l, r)) = split_top_level_op(c, "==") {
+        return eval_eq(l, r);
     }
-    if let Some((l, r)) = c.split_once("!=") {
-        let mut lb = [0u8; MAX_STR_LEN];
-        let mut rb = [0u8; MAX_STR_LEN];
-        let ls = eval_str_operand(l, &mut lb);
-        let rs = eval_str_operand(r, &mut rb);
-        if ls.is_some() || rs.is_some() {
-            return ls.unwrap_or("") != rs.unwrap_or("");
-        }
-        return eval_expr(l) != eval_expr(r);
+    if let Some((l, r)) = split_top_level_op(c, "!=") {
+        return !eval_eq(l, r);
     }
-    if let Some((l, r)) = c.split_once(">=") {
+    if let Some((l, r)) = split_top_level_op(c, ">=") {
         return eval_expr(l) >= eval_expr(r);
     }
-    if let Some((l, r)) = c.split_once("<=") {
+    if let Some((l, r)) = split_top_level_op(c, "<=") {
         return eval_expr(l) <= eval_expr(r);
     }
-    if let Some((l, r)) = c.split_once('>') {
+    if let Some((l, r)) = split_top_level_op(c, ">") {
         return eval_expr(l) > eval_expr(r);
     }
-    if let Some((l, r)) = c.split_once('<') {
+    if let Some((l, r)) = split_top_level_op(c, "<") {
         return eval_expr(l) < eval_expr(r);
     }
     if let Some(inner) = c.strip_prefix('!') {

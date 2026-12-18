@@ -101,7 +101,10 @@ pub enum PlainTcpStep {
 
 pub enum ParsedHttp {
     Ok(Vec<u8>),
+    /// Redirect that switches non-GET methods (e.g. `301`/`302`/`303`) to `GET`.
     Redirect(RedirectTarget),
+    /// Redirect (`307`/`308`) that preserves the original HTTP method and body.
+    RedirectPreserve(RedirectTarget),
     Err(&'static str),
 }
 
@@ -163,6 +166,17 @@ impl HttpMailbox {
     }
 
     pub fn finish_response(&mut self, req: &HttpRequest, raw: &[u8]) {
+        let queue_redirect = |this: &mut Self, target: RedirectTarget, preserve_body: bool| {
+            if req.redirects >= MAX_REDIRECTS {
+                this.fail("Too many redirects");
+                return;
+            }
+            let mut next = HttpRequest::from((target, req.redirects + 1));
+            if preserve_body {
+                next.post_body = req.post_body.clone();
+            }
+            this.pending = Some(next);
+        };
         match parse_response(raw, &req.host, req.port, req.use_tls) {
             ParsedHttp::Ok(body) => {
                 self.body = body;
@@ -170,13 +184,8 @@ impl HttpMailbox {
                 #[cfg(feature = "has-display")]
                 crate::gui::mark_dirty();
             }
-            ParsedHttp::Redirect(target) => {
-                if req.redirects >= MAX_REDIRECTS {
-                    self.fail("Too many redirects");
-                } else {
-                    self.pending = Some(HttpRequest::from((target, req.redirects + 1)));
-                }
-            }
+            ParsedHttp::Redirect(target) => queue_redirect(self, target, false),
+            ParsedHttp::RedirectPreserve(target) => queue_redirect(self, target, true),
             ParsedHttp::Err(err) => self.fail(err),
         }
     }
@@ -247,15 +256,30 @@ pub fn poll_dhcp_events(
 ) -> Option<DhcpOutcome> {
     let ev = match sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).poll()? {
         dhcpv4::Event::Configured(cfg) => {
-            let mut dns_list = [IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8)); 2];
+            // Keep 8.8.8.8 as automatic secondary failover when DHCP gives fewer than 2 DNS servers.
+            let fallback_dns = IpAddress::Ipv4(Ipv4Address::new(8, 8, 8, 8));
+            let mut dns_list = [fallback_dns; 2];
             let mut dns_cnt = 0usize;
             for s in cfg.dns_servers.iter() {
+                if s.is_unspecified() {
+                    continue;
+                }
+                let ip = IpAddress::Ipv4(*s);
+                if dns_list[..dns_cnt].contains(&ip) {
+                    continue;
+                }
                 if dns_cnt < dns_list.len() {
-                    dns_list[dns_cnt] = IpAddress::Ipv4(*s);
+                    dns_list[dns_cnt] = ip;
                     dns_cnt += 1;
                 }
             }
-            Some((cfg.address, cfg.router, dns_list, dns_cnt.max(1)))
+            if dns_cnt == 0 {
+                dns_cnt = 1;
+            } else if dns_cnt == 1 && dns_list[0] != fallback_dns {
+                dns_list[1] = fallback_dns;
+                dns_cnt = 2;
+            }
+            Some((cfg.address, cfg.router, dns_list, dns_cnt))
         }
         dhcpv4::Event::Deconfigured => None,
     };
@@ -353,11 +377,12 @@ pub fn step_client<'b, D: Device>(
             query,
             deadline_ms,
         } => {
+            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
             if now_ms > deadline_ms {
+                dns_sock.cancel_query(query);
                 mailbox.with(|m| m.fail("DNS timeout"));
                 return ClientPhase::Idle;
             }
-            let dns_sock = sockets.get_mut::<dns::Socket>(dns_handle);
             match dns_sock.get_query_result(query) {
                 Ok(addrs) => {
                     if let Some(&ip) = addrs.first() {
@@ -450,10 +475,14 @@ pub fn parse_response(
     }
 
     match status_code {
-        Some(301 | 302 | 303 | 307 | 308) => {
+        Some(code @ (301 | 302 | 303 | 307 | 308)) => {
             if let Some(loc) = location {
                 if let Some(target) = parse_location(loc, cur_host, cur_port, cur_tls) {
-                    return ParsedHttp::Redirect(target);
+                    return if matches!(code, 307 | 308) {
+                        ParsedHttp::RedirectPreserve(target)
+                    } else {
+                        ParsedHttp::Redirect(target)
+                    };
                 }
             }
             ParsedHttp::Err("Invalid HTTP redirect")
@@ -462,6 +491,7 @@ pub fn parse_response(
         Some(401) => ParsedHttp::Err("HTTP 401 Unauthorized"),
         Some(403) => ParsedHttp::Err("HTTP 403 Forbidden"),
         Some(404) => ParsedHttp::Err("HTTP 404 Not Found"),
+        Some(429) => ParsedHttp::Err("HTTP 429 Rate Limited"),
         Some(400..=499) => ParsedHttp::Err("HTTP 4xx Client Error"),
         Some(500) => ParsedHttp::Err("HTTP 500 Server Error"),
         Some(502) => ParsedHttp::Err("HTTP 502 Bad Gateway"),

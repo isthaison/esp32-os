@@ -250,10 +250,10 @@ fn drain_adv_reports(devices: &mut Vec<BleDevice>) -> Result<bool, &'static str>
                 };
                 if evt.len() >= 14 && evt[0] == EVT_LE_META && evt[2] == SUBEVT_LE_ADV_REPORT {
                     let prev_len = devices.len();
-                    let named_before = devices.iter().filter(|d| !d.name.is_empty()).count();
+                    let name_bytes_before: usize = devices.iter().map(|d| d.name.len()).sum();
                     parse_adv_report(&evt[3..], devices);
                     if devices.len() != prev_len
-                        || devices.iter().filter(|d| !d.name.is_empty()).count() != named_before
+                        || devices.iter().map(|d| d.name.len()).sum::<usize>() != name_bytes_before
                     {
                         changed = true;
                     }
@@ -272,7 +272,10 @@ fn store_devices(devices: &[BleDevice]) {
         s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
         for device in devices.iter().take(MAX_BLE_DEVICES) {
             let name = device.name.as_bytes();
-            let name_len = name.len().min(32);
+            let mut name_len = name.len().min(32);
+            while name_len > 0 && !device.name.is_char_boundary(name_len) {
+                name_len -= 1;
+            }
             let mut entry = BleDeviceInfo::empty();
             entry.addr = device.addr;
             entry.rssi = device.rssi;
@@ -356,7 +359,7 @@ fn parse_adv_report(data: &[u8], devices: &mut Vec<BleDevice>) {
 
         if let Some(existing) = devices.iter_mut().find(|d| d.addr == addr) {
             existing.rssi = rssi;
-            if existing.name.is_empty() && !name.is_empty() {
+            if !name.is_empty() && name.len() > existing.name.len() {
                 existing.name = name;
             }
         } else if devices.len() < MAX_BLE_DEVICES {
@@ -366,23 +369,39 @@ fn parse_adv_report(data: &[u8], devices: &mut Vec<BleDevice>) {
     }
 }
 
+fn decode_adv_name_slice(raw: &[u8]) -> Option<String> {
+    let valid = match core::str::from_utf8(raw) {
+        Ok(s) => s,
+        Err(e) if e.error_len().is_none() && e.valid_up_to() > 0 => {
+            core::str::from_utf8(&raw[..e.valid_up_to()]).ok()?
+        }
+        Err(_) => return None,
+    };
+    let clean: String = valid.chars().filter(|c| !c.is_control()).collect();
+    if clean.is_empty() { None } else { Some(clean) }
+}
+
 fn extract_adv_name(adv: &[u8]) -> String {
     let mut pos = 0usize;
+    let mut shortened: Option<String> = None;
     while pos + 2 <= adv.len() {
         let len = adv[pos] as usize;
         if len == 0 || pos + 1 + len > adv.len() {
             break;
         }
         let ad_type = adv[pos + 1];
-        // 0x08 = Shortened Local Name, 0x09 = Complete Local Name
-        if (ad_type == 0x08 || ad_type == 0x09) && len > 1 {
-            if let Ok(s) = core::str::from_utf8(&adv[pos + 2..pos + 1 + len]) {
-                return String::from(s);
+        let payload = &adv[pos + 2..pos + 1 + len];
+        // Prefer Complete Local Name (0x09) over Shortened Local Name (0x08).
+        if ad_type == 0x09 && !payload.is_empty() {
+            if let Some(s) = decode_adv_name_slice(payload) {
+                return s;
             }
+        } else if ad_type == 0x08 && !payload.is_empty() && shortened.is_none() {
+            shortened = decode_adv_name_slice(payload);
         }
         pos += 1 + len;
     }
-    String::new()
+    shortened.unwrap_or_default()
 }
 
 fn mark_ui_dirty() {

@@ -593,7 +593,8 @@ pub fn echo(duration_ms: u32) -> Result<MicStats, &'static str> {
 
     let mut play_pos = 0usize;
     stream_tx_mono(pos, 20, || {
-        let s = mono[play_pos];
+        // Clamp mic playback gently for NS4150B speaker + single-USB power budget.
+        let s = mono[play_pos].clamp(-10_000, 10_000);
         play_pos += 1;
         s
     })?;

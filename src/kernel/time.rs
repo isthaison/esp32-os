@@ -234,7 +234,10 @@ pub fn set_utc_datetime(year: u16, month: u8, day: u8, hour: u8, minute: u8, sec
 }
 
 /// Set the real-time UTC clock time (`HH:MM:SS` GMT), preserving current calendar date.
-#[cfg_attr(not(any(feature = "drv-net-c6", feature = "drv-wifi-s3")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")),
+    allow(dead_code)
+)]
 pub fn set_utc_hms(hour: u8, minute: u8, second: u8) {
     let (y, m, d) = if let Some(dt) = utc_datetime() {
         (dt.year, dt.month, dt.day)

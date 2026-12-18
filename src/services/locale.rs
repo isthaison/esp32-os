@@ -143,7 +143,7 @@ pub fn poll_alarm() -> bool {
             trigger_alarm_now();
             return true;
         }
-    } else if LAST_ALARM_FIRED_MIN.load(Ordering::Relaxed) == cur_min {
+    } else if LAST_ALARM_FIRED_MIN.load(Ordering::Relaxed) != u32::MAX {
         LAST_ALARM_FIRED_MIN.store(u32::MAX, Ordering::Relaxed);
     }
     false

@@ -177,7 +177,7 @@ impl HttpMailbox {
             }
             this.pending = Some(next);
         };
-        match parse_response(raw, &req.host, req.port, req.use_tls) {
+        match parse_response(raw, &req.host, req.port, req.use_tls, &req.path) {
             ParsedHttp::Ok(body) => {
                 self.body = body;
                 self.status = HttpStatus::Done;
@@ -430,54 +430,30 @@ pub fn step_client<'b, D: Device>(
 }
 
 /// Parse a raw HTTP/1.x response, sync the wall-clock RTC from any `Date:` header,
-/// validate the status code, detect `3xx` redirects, and decode chunked bodies.
+/// validate the status code, detect `3xx` redirects (relative to `cur_path`), and decode chunked bodies.
 pub fn parse_response(
     raw: &[u8],
     cur_host: &str,
     cur_port: u16,
     cur_tls: bool,
+    cur_path: &str,
 ) -> ParsedHttp {
     if raw.is_empty() {
         return ParsedHttp::Err("Empty HTTP response");
     }
-    let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
-        // Fallback for headerless HTTP/0.9 responses.
-        return ParsedHttp::Ok(raw.to_vec());
+    let (hdr_bytes, body_raw) = match split_final_response(raw) {
+        HeaderSplit::Final { hdr_bytes, body } => (hdr_bytes, body),
+        HeaderSplit::IncompleteHttp => return ParsedHttp::Err("Incomplete HTTP response"),
+        HeaderSplit::Headerless => return ParsedHttp::Ok(raw.to_vec()),
     };
-    let hdr_bytes = &raw[..pos];
-    let body_raw = &raw[pos + 4..];
 
     sync_clock_from_http_headers(hdr_bytes);
+    let hdr = inspect_headers(hdr_bytes);
 
-    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
-        return ParsedHttp::Ok(body_raw.to_vec());
-    };
-
-    let mut lines = hdr.lines();
-    let status_line = lines.next().unwrap_or("").trim();
-    let status_code = parse_status_code(status_line);
-
-    let mut location: Option<&str> = None;
-    let mut is_chunked = false;
-
-    for line in lines {
-        if let Some((name, val)) = line.split_once(':') {
-            let name = name.trim();
-            let val = val.trim();
-            if name.eq_ignore_ascii_case("location") {
-                location = Some(val);
-            } else if name.eq_ignore_ascii_case("transfer-encoding")
-                && contains_ascii_ci(val, "chunked")
-            {
-                is_chunked = true;
-            }
-        }
-    }
-
-    match status_code {
+    match hdr.status_code {
         Some(code @ (301 | 302 | 303 | 307 | 308)) => {
-            if let Some(loc) = location {
-                if let Some(target) = parse_location(loc, cur_host, cur_port, cur_tls) {
+            if let Some(loc) = hdr.location {
+                if let Some(target) = parse_location(loc, cur_host, cur_port, cur_tls, cur_path) {
                     return if matches!(code, 307 | 308) {
                         ParsedHttp::RedirectPreserve(target)
                     } else {
@@ -497,30 +473,145 @@ pub fn parse_response(
         Some(502) => ParsedHttp::Err("HTTP 502 Bad Gateway"),
         Some(503) => ParsedHttp::Err("HTTP 503 Unavailable"),
         Some(500..=599) => ParsedHttp::Err("HTTP 5xx Server Error"),
+        Some(204 | 304) => ParsedHttp::Ok(Vec::new()),
+        _ if hdr.is_chunked => {
+            if raw.len() < MAX_HTTP_RX && !chunked_complete(body_raw) {
+                return ParsedHttp::Err("Truncated chunked HTTP body");
+            }
+            ParsedHttp::Ok(decode_chunked(body_raw))
+        }
         _ => {
-            let body = if is_chunked {
-                decode_chunked(body_raw)
+            if let Some(cl) = hdr.content_length {
+                if raw.len() < MAX_HTTP_RX && body_raw.len() < cl {
+                    return ParsedHttp::Err("Truncated HTTP body");
+                }
+                let take = cl.min(body_raw.len());
+                ParsedHttp::Ok(body_raw[..take].to_vec())
             } else {
-                body_raw.to_vec()
-            };
-            ParsedHttp::Ok(body)
+                ParsedHttp::Ok(body_raw.to_vec())
+            }
         }
     }
 }
 
-fn parse_status_code(status_line: &str) -> Option<u16> {
-    // Expected: "HTTP/1.1 200 OK" or "HTTP/1.0 301 Moved Permanently"
-    let mut parts = status_line.split_whitespace();
-    let proto = parts.next()?;
-    if !proto.starts_with("HTTP/") {
-        return None;
-    }
-    parts.next()?.parse::<u16>().ok()
+enum HeaderSplit<'a> {
+    Final { hdr_bytes: &'a [u8], body: &'a [u8] },
+    IncompleteHttp,
+    Headerless,
 }
 
-fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
-    let hb = haystack.as_bytes();
-    let nb = needle.as_bytes();
+struct HttpHeaders<'a> {
+    status_code: Option<u16>,
+    location: Option<&'a str>,
+    is_chunked: bool,
+    content_length: Option<usize>,
+}
+
+fn trim_ascii_bytes(mut b: &[u8]) -> &[u8] {
+    while let Some(&first) = b.first() {
+        if first.is_ascii_whitespace() {
+            b = &b[1..];
+        } else {
+            break;
+        }
+    }
+    while let Some(&last) = b.last() {
+        if last.is_ascii_whitespace() {
+            b = &b[..b.len() - 1];
+        } else {
+            break;
+        }
+    }
+    b
+}
+
+fn parse_status_code_bytes(status_line: &[u8]) -> Option<u16> {
+    // Expected: "HTTP/1.1 200 OK" or "HTTP/1.0 301 Moved Permanently"
+    let line = trim_ascii_bytes(status_line);
+    let sp = line.iter().position(|&b| b.is_ascii_whitespace())?;
+    let proto = &line[..sp];
+    if !proto.starts_with(b"HTTP/") {
+        return None;
+    }
+    let after_proto = trim_ascii_bytes(&line[sp + 1..]);
+    let code_end = after_proto
+        .iter()
+        .position(|&b| b.is_ascii_whitespace())
+        .unwrap_or(after_proto.len());
+    let code_str = core::str::from_utf8(&after_proto[..code_end]).ok()?;
+    code_str.parse::<u16>().ok()
+}
+
+/// Skip any leading `1xx` interim responses (e.g. `100 Continue`, `103 Early Hints`)
+/// and return the final HTTP header block + body slice.
+fn split_final_response(raw: &[u8]) -> HeaderSplit<'_> {
+    let mut offset = 0usize;
+    while offset < raw.len() {
+        let slice = &raw[offset..];
+        let Some(rel_pos) = slice.windows(4).position(|w| w == b"\r\n\r\n") else {
+            return if offset > 0 || trim_ascii_bytes(slice).starts_with(b"HTTP/") {
+                HeaderSplit::IncompleteHttp
+            } else {
+                HeaderSplit::Headerless
+            };
+        };
+        let hdr_bytes = &slice[..rel_pos];
+        let status_line = hdr_bytes.split(|&b| b == b'\n').next().unwrap_or(b"");
+        if matches!(parse_status_code_bytes(status_line), Some(100..=199)) {
+            offset += rel_pos + 4;
+            continue;
+        }
+        return HeaderSplit::Final {
+            hdr_bytes,
+            body: &slice[rel_pos + 4..],
+        };
+    }
+    HeaderSplit::IncompleteHttp
+}
+
+/// Inspect HTTP response headers byte-wise so non-UTF-8 values in unrelated headers
+/// never bypass status checks, redirects, Content-Length, or chunked decoding.
+fn inspect_headers(hdr_bytes: &[u8]) -> HttpHeaders<'_> {
+    let mut lines = hdr_bytes.split(|&b| b == b'\n');
+    let status_line = lines.next().unwrap_or(b"");
+    let status_code = parse_status_code_bytes(status_line);
+    let mut location: Option<&str> = None;
+    let mut is_chunked = false;
+    let mut content_length: Option<usize> = None;
+
+    for raw_line in lines {
+        let line = trim_ascii_bytes(raw_line);
+        let Some(colon) = line.iter().position(|&b| b == b':') else {
+            continue;
+        };
+        let name = trim_ascii_bytes(&line[..colon]);
+        let val = trim_ascii_bytes(&line[colon + 1..]);
+        if name.eq_ignore_ascii_case(b"location") {
+            if let Ok(s) = core::str::from_utf8(val) {
+                location = Some(s);
+            }
+        } else if name.eq_ignore_ascii_case(b"transfer-encoding")
+            && contains_ascii_ci(val, b"chunked")
+        {
+            is_chunked = true;
+        } else if name.eq_ignore_ascii_case(b"content-length") {
+            if let Ok(s) = core::str::from_utf8(val) {
+                if let Ok(n) = s.parse::<usize>() {
+                    content_length = Some(n);
+                }
+            }
+        }
+    }
+
+    HttpHeaders {
+        status_code,
+        location,
+        is_chunked,
+        content_length,
+    }
+}
+
+fn contains_ascii_ci(hb: &[u8], nb: &[u8]) -> bool {
     if nb.is_empty() || nb.len() > hb.len() {
         return false;
     }
@@ -555,11 +646,58 @@ pub fn parse_url(raw: &str, default_tls: bool) -> Option<RedirectTarget> {
     parse_authority_and_path(rest, use_tls)
 }
 
+fn resolve_relative_path(cur_path: &str, rel: &str) -> String {
+    let cur_base = cur_path.split_once('?').map_or(cur_path, |(p, _)| p);
+    if rel.starts_with('?') {
+        let mut out = String::from(if cur_base.is_empty() { "/" } else { cur_base });
+        out.push_str(rel);
+        return out;
+    }
+    let cur_dir = match cur_base.rfind('/') {
+        Some(idx) => &cur_base[..=idx],
+        None => "/",
+    };
+    let (rel_path, rel_query) = match rel.find('?') {
+        Some(qi) => (&rel[..qi], Some(&rel[qi..])),
+        None => (rel, None),
+    };
+    let mut segs: Vec<&str> = Vec::new();
+    for seg in cur_dir.split('/') {
+        if !seg.is_empty() && seg != "." {
+            segs.push(seg);
+        }
+    }
+    for seg in rel_path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                let _ = segs.pop();
+            }
+            s => segs.push(s),
+        }
+    }
+    let mut out = String::from("/");
+    for (i, seg) in segs.iter().enumerate() {
+        if i > 0 {
+            out.push('/');
+        }
+        out.push_str(seg);
+    }
+    if rel_path.ends_with('/') && !segs.is_empty() {
+        out.push('/');
+    }
+    if let Some(q) = rel_query {
+        out.push_str(q);
+    }
+    out
+}
+
 fn parse_location(
     loc: &str,
     cur_host: &str,
     cur_port: u16,
     cur_tls: bool,
+    cur_path: &str,
 ) -> Option<RedirectTarget> {
     let loc = loc.trim();
     let loc = loc.split_once('#').map_or(loc, |(u, _)| u);
@@ -580,12 +718,10 @@ fn parse_location(
             use_tls: cur_tls,
         })
     } else {
-        let mut path = String::from("/");
-        path.push_str(loc);
         Some(RedirectTarget {
             host: String::from(cur_host),
             port: cur_port,
-            path,
+            path: resolve_relative_path(cur_path, loc),
             use_tls: cur_tls,
         })
     }
@@ -671,39 +807,16 @@ fn chunked_complete(data: &[u8]) -> bool {
 
 /// Return `true` when headers + complete HTTP message framing (204/304, Content-Length, or chunked EOF) have arrived.
 pub fn response_complete(raw: &[u8]) -> bool {
-    let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+    let HeaderSplit::Final { hdr_bytes, body } = split_final_response(raw) else {
         return false;
     };
-    let Ok(hdr) = core::str::from_utf8(&raw[..pos]) else {
-        return false;
-    };
-    let body = &raw[pos + 4..];
-    let mut lines = hdr.lines();
-    if let Some(code) = parse_status_code(lines.next().unwrap_or("").trim()) {
-        if matches!(code, 100..=199 | 204 | 304) {
-            return true;
-        }
+    let hdr = inspect_headers(hdr_bytes);
+    if matches!(hdr.status_code, Some(204 | 304)) {
+        return true;
     }
-    let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
-    for line in lines {
-        if let Some((name, val)) = line.split_once(':') {
-            let name = name.trim();
-            let val = val.trim();
-            if name.eq_ignore_ascii_case("transfer-encoding")
-                && contains_ascii_ci(val, "chunked")
-            {
-                is_chunked = true;
-            } else if name.eq_ignore_ascii_case("content-length") {
-                if let Ok(n) = val.parse::<usize>() {
-                    content_length = Some(n);
-                }
-            }
-        }
-    }
-    if is_chunked {
+    if hdr.is_chunked {
         chunked_complete(body)
-    } else if let Some(cl) = content_length {
+    } else if let Some(cl) = hdr.content_length {
         body.len() >= cl
     } else {
         false
@@ -738,16 +851,11 @@ pub fn decode_chunked(data: &[u8]) -> Vec<u8> {
 
 /// Parse RFC 7231 `Date: Day, DD Mon YYYY HH:MM:SS GMT` header and sync full UTC date & time.
 pub fn sync_clock_from_http_headers(hdr_bytes: &[u8]) {
-    let Ok(hdr) = core::str::from_utf8(hdr_bytes) else {
-        return;
-    };
-    for line in hdr.lines() {
-        let trimmed = line.trim();
-        let rest = if let Some(r) = trimmed.strip_prefix("Date:") {
-            r
-        } else if let Some(r) = trimmed.strip_prefix("date:") {
-            r
-        } else {
+    for raw_line in hdr_bytes.split(|&b| b == b'\n') {
+        let Ok(trimmed) = core::str::from_utf8(trim_ascii_bytes(raw_line)) else {
+            continue;
+        };
+        let Some(rest) = strip_prefix_ascii_ci(trimmed, "date:") else {
             continue;
         };
         let mut day: Option<u8> = None;
@@ -1120,7 +1228,7 @@ pub fn run_https_request<'b, D: Device>(
                 }
             }
             Err(_) => {
-                if !rx_buf.is_empty() {
+                if matches!(split_final_response(&rx_buf), HeaderSplit::Final { .. }) {
                     break;
                 }
                 return Err("TLS read failed");

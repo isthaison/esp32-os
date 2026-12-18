@@ -38,8 +38,7 @@ pub fn trigger_alarm_now() {
     let mut custom = [0u8; 40];
     let custom_txt = crate::kernel::storage::read("alarm.txt", &mut custom)
         .ok()
-        .and_then(|n| core::str::from_utf8(&custom[..n]).ok())
-        .map(str::trim)
+        .map(|n| super::utf8_prefix(&custom[..n]).trim())
         .filter(|s| !s.is_empty());
     let _ = msg.write_str(custom_txt.unwrap_or("Chao buoi sang! Thuc day thoi!"));
     super::notify::push("Alarm", msg.as_str());

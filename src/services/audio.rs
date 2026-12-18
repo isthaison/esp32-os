@@ -83,12 +83,10 @@ pub fn speak_alarm_voice() {
 
         let mut custom = [0u8; 128];
         if let Ok(n) = storage::read("alarm.txt", &mut custom) {
-            if let Ok(text) = core::str::from_utf8(&custom[..n]) {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    let _ = crate::drivers::audio::speak_text(trimmed);
-                    return;
-                }
+            let trimmed = super::utf8_prefix(&custom[..n]).trim();
+            if !trimmed.is_empty() {
+                let _ = crate::drivers::audio::speak_text(trimmed);
+                return;
             }
         }
 
@@ -161,8 +159,7 @@ impl OsService for AudioService {
                     let mut buf = [0u8; 64];
                     let has_custom = storage::read("alarm.txt", &mut buf)
                         .ok()
-                        .and_then(|n| core::str::from_utf8(&buf[..n]).ok())
-                        .map(|s| !s.trim().is_empty())
+                        .map(|n| !super::utf8_prefix(&buf[..n]).trim().is_empty())
                         .unwrap_or(false);
                     if has_custom {
                         let _ = out.write_str("Custom: /home/alarm.txt");
@@ -205,7 +202,7 @@ impl OsService for AudioService {
         if let Some(key) = cmd.strip_prefix("say_state:") {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
             let len = app_vm::read_str(key.trim(), &mut buf).unwrap_or(0);
-            let text = core::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+            let text = super::utf8_prefix(&buf[..len]).trim();
             if text.is_empty() {
                 return Some("Enter a message first");
             }

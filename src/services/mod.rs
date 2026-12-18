@@ -48,6 +48,14 @@ impl<const N: usize> StackBuf<N> {
     }
 }
 
+/// Return the longest valid UTF-8 prefix of `raw` (safe when bounded reads slice mid-codepoint).
+pub(crate) fn utf8_prefix(raw: &[u8]) -> &str {
+    match core::str::from_utf8(raw) {
+        Ok(s) => s,
+        Err(e) => core::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or(""),
+    }
+}
+
 /// Copy as much of `s` as fits in `dst` without splitting a UTF-8 code point.
 pub(crate) fn copy_utf8_prefix(s: &str, dst: &mut [u8]) -> usize {
     let mut end = s.len().min(dst.len());
@@ -72,7 +80,7 @@ pub fn resolve_arg<'a>(
 ) -> &'a str {
     let key_or_lit = arg.trim();
     match app_vm::read_str(key_or_lit, buf) {
-        Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
+        Some(n) => utf8_prefix(&buf[..n]).trim(),
         None => key_or_lit,
     }
 }

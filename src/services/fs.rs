@@ -113,9 +113,7 @@ impl OsService for FsService {
                 } else {
                     let mut vbuf = [0u8; app_vm::MAX_STR_LEN];
                     if let Some(n) = app_vm::read_str(payload.trim(), &mut vbuf) {
-                        if let Ok(s) = core::str::from_utf8(&vbuf[..n]) {
-                            expanded.push_str(s);
-                        }
+                        expanded.push_str(super::utf8_prefix(&vbuf[..n]));
                     } else {
                         expanded.push_str(payload);
                     }
@@ -151,7 +149,7 @@ impl OsService for FsService {
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 return match crate::drivers::sdcard::read_file(file, &mut buf) {
                     Ok(n) => {
-                        let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
+                        let txt = super::utf8_prefix(&buf[..n]);
                         app_vm::set_str(key, txt);
                         Some("Loaded from SD card")
                     }
@@ -289,7 +287,7 @@ impl OsService for FsService {
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 return match storage::read(file, &mut buf) {
                     Ok(n) => {
-                        let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
+                        let txt = super::utf8_prefix(&buf[..n]);
                         app_vm::set_str(key, txt);
                         Some("Loaded from Flash")
                     }

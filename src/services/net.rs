@@ -240,10 +240,7 @@ fn normalize_snippet_char(ch: char) -> Option<char> {
 }
 
 fn sanitize_snippet(raw: &[u8], out: &mut [u8; app_vm::MAX_STR_LEN]) -> usize {
-    let valid = match core::str::from_utf8(raw) {
-        Ok(s) => s,
-        Err(e) => core::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or(""),
-    };
+    let valid = super::utf8_prefix(raw);
     let mut len = 0usize;
     let mut prev_ws = false;
     let mut tmp = [0u8; 4];

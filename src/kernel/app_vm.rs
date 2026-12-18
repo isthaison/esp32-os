@@ -763,13 +763,60 @@ fn split_top_level_op<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
     None
 }
 
+/// Split a top-level `cond ? then_expr : else_expr` ternary outside `(...)` and quotes.
+fn split_top_level_ternary(s: &str) -> Option<(&str, &str, &str)> {
+    let b = s.as_bytes();
+    let mut pdepth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut q_pos: Option<usize> = None;
+    let mut nested_q = 0usize;
+    for (i, &c) in b.iter().enumerate() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            b'"' | b'\'' => quote = Some(c),
+            b'(' => pdepth += 1,
+            b')' => pdepth = (pdepth - 1).max(0),
+            b'?' if pdepth == 0 => {
+                if q_pos.is_none() {
+                    q_pos = Some(i);
+                } else {
+                    nested_q += 1;
+                }
+            }
+            b':' if pdepth == 0 && q_pos.is_some() => {
+                if nested_q > 0 {
+                    nested_q -= 1;
+                } else {
+                    let qp = q_pos?;
+                    return Some((&s[..qp], &s[qp + 1..i], &s[i + 1..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
-    if depth > 8 {
+    if depth > 12 {
         return 0;
     }
     let e = strip_outer_parens(expr);
     if e.is_empty() {
         return 0;
+    }
+    // Lowest precedence: inline ternary `cond ? then_expr : else_expr`
+    if let Some((cond, t_br, f_br)) = split_top_level_ternary(e) {
+        return if eval_cond(cond) {
+            eval_expr_depth(t_br, depth + 1)
+        } else {
+            eval_expr_depth(f_br, depth + 1)
+        };
     }
     // Pass 1: lowest-precedence `+` / `-` scanned right-to-left for left-associativity
     let bytes = e.as_bytes();
@@ -823,6 +870,12 @@ fn eval_expr_depth(expr: &str, depth: u8) -> i32 {
     }
     if let Some(inner) = e.strip_prefix('!') {
         return if eval_expr_depth(inner, depth + 1) == 0 { 1 } else { 0 };
+    }
+    if let Some(inner) = e.strip_prefix('-') {
+        return eval_expr_depth(inner, depth + 1).saturating_neg();
+    }
+    if let Some(inner) = e.strip_prefix('+') {
+        return eval_expr_depth(inner, depth + 1);
     }
     eval_atom_depth(e, depth)
 }

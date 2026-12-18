@@ -316,6 +316,23 @@ fn state_key_from_token(tok: &str) -> &str {
     }
 }
 
+fn write_ternary_branch(chosen: &str, out: &mut FmtBuf<96>) {
+    let trimmed = chosen.trim();
+    if (trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2)
+        || (trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2)
+    {
+        let _ = out.write_str(&trimmed[1..trimmed.len() - 1]);
+        return;
+    }
+    let is_ident = !trimmed.is_empty()
+        && (trimmed.as_bytes()[0].is_ascii_alphabetic() || trimmed.as_bytes()[0] == b'_')
+        && trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if is_ident && (app_vm::resolve_var(trimmed, out) || services::resolve_var(trimmed, out)) {
+        return;
+    }
+    let _ = out.write_str(chosen);
+}
+
 /// Format `{key}` templates and `{cond?then:else}` ternaries by querying per-app `app_vm` state first, then OS `services`.
 pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
     let mut rest = raw;
@@ -328,7 +345,7 @@ pub fn format_template(raw: &str, out: &mut FmtBuf<96>) {
                 if let Some((cond, branches)) = tag.split_once('?') {
                     if let Some((t_val, f_val)) = branches.split_once(':') {
                         let chosen = if app_vm::eval_cond(cond) { t_val } else { f_val };
-                        let _ = out.write_str(chosen);
+                        write_ternary_branch(chosen, out);
                         rest = &after[end + 1..];
                         continue;
                     }

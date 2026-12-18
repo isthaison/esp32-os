@@ -77,16 +77,27 @@ fn nav_push(name: &str) {
     if len == 0 {
         return;
     }
-    NAV_STACK.with(|n| {
+    let pushed = NAV_STACK.with(|n| {
+        if n.depth > 0 {
+            let top_len = (n.lens[n.depth - 1] as usize).min(MAX_SCR_NAME);
+            if &n.names[n.depth - 1][..top_len] == &b[..len] {
+                return false;
+            }
+        }
         if n.depth < MAX_NAV_DEPTH {
             let idx = n.depth;
             n.names[idx][..len].copy_from_slice(&b[..len]);
             n.lens[idx] = len as u8;
             n.depth += 1;
+            true
+        } else {
+            false
         }
     });
-    clear_scroll_and_focus();
-    super::super::trigger_transition(super::super::anim::TransitionKind::NavPush);
+    if pushed {
+        clear_scroll_and_focus();
+        super::super::trigger_transition(super::super::anim::TransitionKind::NavPush);
+    }
 }
 
 fn nav_pop() -> bool {
@@ -2797,7 +2808,8 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
             #[cfg(any(feature = "chip-esp32p4", feature = "drv-ble-s3"))]
             if idx < count {
                 let d = &devs[idx];
-                let mut sel = FmtBuf::<48>::new();
+                // 32-byte max BLE name + 20-byte " (AA:BB:CC:DD:EE:FF)" needs >= 52 bytes so MAC isn't truncated.
+                let mut sel = FmtBuf::<64>::new();
                 let nlen = (d.name_len as usize).min(d.name.len());
                 let nm = core::str::from_utf8(&d.name[..nlen]).unwrap_or("").trim();
                 let a = d.addr;

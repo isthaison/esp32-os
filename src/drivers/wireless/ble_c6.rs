@@ -236,7 +236,20 @@ pub fn read_bd_addr() -> Result<[u8; 6], &'static str> {
     Ok(addr)
 }
 
-fn drain_adv_reports(devices: &mut Vec<BleDevice>) -> Result<bool, &'static str> {
+struct ScanEntry {
+    dev: BleDevice,
+    complete_name: bool,
+}
+
+fn rank_scan_entries(entries: &mut [ScanEntry]) {
+    entries.sort_by(|a, b| {
+        (!b.dev.name.is_empty())
+            .cmp(&(!a.dev.name.is_empty()))
+            .then_with(|| b.dev.rssi.cmp(&a.dev.rssi))
+    });
+}
+
+fn drain_adv_reports(entries: &mut Vec<ScanEntry>) -> Result<bool, &'static str> {
     let mut changed = false;
     loop {
         match c6_link::pop_hci_rx()? {
@@ -249,12 +262,7 @@ fn drain_adv_reports(devices: &mut Vec<BleDevice>) -> Result<bool, &'static str>
                     &[]
                 };
                 if evt.len() >= 14 && evt[0] == EVT_LE_META && evt[2] == SUBEVT_LE_ADV_REPORT {
-                    let prev_len = devices.len();
-                    let name_bytes_before: usize = devices.iter().map(|d| d.name.len()).sum();
-                    parse_adv_report(&evt[3..], devices);
-                    if devices.len() != prev_len
-                        || devices.iter().map(|d| d.name.len()).sum::<usize>() != name_bytes_before
-                    {
+                    if parse_adv_report(&evt[3..], entries) {
                         changed = true;
                     }
                 }
@@ -266,11 +274,12 @@ fn drain_adv_reports(devices: &mut Vec<BleDevice>) -> Result<bool, &'static str>
     Ok(changed)
 }
 
-fn store_devices(devices: &[BleDevice]) {
+fn store_devices(entries: &[ScanEntry]) {
     STATE.with(|s| {
         s.device_count = 0;
         s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
-        for device in devices.iter().take(MAX_BLE_DEVICES) {
+        for item in entries.iter().take(MAX_BLE_DEVICES) {
+            let device = &item.dev;
             let name = device.name.as_bytes();
             let mut name_len = name.len().min(32);
             while name_len > 0 && !device.name.is_char_boundary(name_len) {
@@ -311,14 +320,15 @@ pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
     let ms = duration_ms.clamp(200, 5000);
     let scan_result = (|| {
         scan_start()?;
-        let mut devices: Vec<BleDevice> = Vec::new();
+        let mut entries: Vec<ScanEntry> = Vec::new();
         let delay = Delay::new();
         let steps = (ms / 10).max(1);
         for _ in 0..steps {
-            let _ = drain_adv_reports(&mut devices)?;
+            let _ = drain_adv_reports(&mut entries)?;
             delay.delay_millis(10);
         }
-        Ok(devices)
+        rank_scan_entries(&mut entries);
+        Ok(entries)
     })();
     let stop_result = if c6_link::is_ready() {
         hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000)
@@ -326,18 +336,19 @@ pub fn scan(duration_ms: u32) -> Result<Vec<BleDevice>, &'static str> {
         Ok(Vec::new())
     };
     STATE.with(|s| s.scanning = false);
-    if let Ok(devices) = &scan_result {
-        store_devices(devices);
+    if let Ok(entries) = &scan_result {
+        store_devices(entries);
     }
-    let devices = scan_result?;
+    let entries = scan_result?;
     stop_result?;
-    Ok(devices)
+    Ok(entries.into_iter().map(|e| e.dev).collect())
 }
 
-fn parse_adv_report(data: &[u8], devices: &mut Vec<BleDevice>) {
+fn parse_adv_report(data: &[u8], entries: &mut Vec<ScanEntry>) -> bool {
     if data.len() < 12 {
-        return;
+        return false;
     }
+    let mut changed = false;
     // Layout: [num_reports, (evt_type, addr_type, addr[6], data_len, adv_data..., rssi) * num_reports]
     let num_reports = data[0] as usize;
     let mut off = 1usize;
@@ -355,18 +366,45 @@ fn parse_adv_report(data: &[u8], devices: &mut Vec<BleDevice>) {
         }
         let adv = &data[off + 9..off + 9 + adv_len];
         let rssi = data[off + 9 + adv_len] as i8;
-        let name = extract_adv_name(adv);
+        let (name, is_complete) = extract_adv_name(adv);
 
-        if let Some(existing) = devices.iter_mut().find(|d| d.addr == addr) {
-            existing.rssi = rssi;
-            if !name.is_empty() && name.len() > existing.name.len() {
-                existing.name = name;
+        if let Some(existing) = entries.iter_mut().find(|d| d.dev.addr == addr) {
+            if existing.dev.rssi.abs_diff(rssi) >= 2 {
+                changed = true;
             }
-        } else if devices.len() < MAX_BLE_DEVICES {
-            devices.push(BleDevice { addr, rssi, name });
+            existing.dev.rssi = rssi;
+            let should_upgrade = !name.is_empty()
+                && ((is_complete
+                    && (!existing.complete_name || name.len() > existing.dev.name.len()))
+                    || (!existing.complete_name && name.len() > existing.dev.name.len()));
+            if should_upgrade {
+                existing.dev.name = name;
+                existing.complete_name = is_complete;
+                changed = true;
+            }
+        } else if entries.len() < MAX_BLE_DEVICES {
+            entries.push(ScanEntry {
+                dev: BleDevice { addr, rssi, name },
+                complete_name: is_complete,
+            });
+            changed = true;
+        } else if let Some((evict_idx, weakest)) = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.dev.name.is_empty() == !name.is_empty() || (!name.is_empty() && e.dev.name.is_empty()))
+            .min_by_key(|(_, e)| (!e.dev.name.is_empty(), e.dev.rssi))
+        {
+            if (!name.is_empty() && weakest.dev.name.is_empty()) || rssi > weakest.dev.rssi {
+                entries[evict_idx] = ScanEntry {
+                    dev: BleDevice { addr, rssi, name },
+                    complete_name: is_complete,
+                };
+                changed = true;
+            }
         }
         off += 10 + adv_len;
     }
+    changed
 }
 
 fn decode_adv_name_slice(raw: &[u8]) -> Option<String> {
@@ -381,7 +419,8 @@ fn decode_adv_name_slice(raw: &[u8]) -> Option<String> {
     if clean.is_empty() { None } else { Some(clean) }
 }
 
-fn extract_adv_name(adv: &[u8]) -> String {
+/// Extract `(device_name, is_complete_0x09)` from BLE advertising / scan-response AD structures.
+fn extract_adv_name(adv: &[u8]) -> (String, bool) {
     let mut pos = 0usize;
     let mut shortened: Option<String> = None;
     while pos + 2 <= adv.len() {
@@ -394,14 +433,14 @@ fn extract_adv_name(adv: &[u8]) -> String {
         // Prefer Complete Local Name (0x09) over Shortened Local Name (0x08).
         if ad_type == 0x09 && !payload.is_empty() {
             if let Some(s) = decode_adv_name_slice(payload) {
-                return s;
+                return (s, true);
             }
         } else if ad_type == 0x08 && !payload.is_empty() && shortened.is_none() {
             shortened = decode_adv_name_slice(payload);
         }
         pos += 1 + len;
     }
-    shortened.unwrap_or_default()
+    (shortened.unwrap_or_default(), false)
 }
 
 fn mark_ui_dirty() {
@@ -436,15 +475,16 @@ pub fn request_scan(duration_ms: u32) -> Result<(), &'static str> {
             return;
         }
 
-        let mut devices: Vec<BleDevice> = Vec::new();
+        let mut entries: Vec<ScanEntry> = Vec::new();
         let steps = (ms / 20).max(1);
         for _ in 0..steps {
             if !STATE.with(|s| s.enabled && s.scanning) || !c6_link::is_ready() {
                 break;
             }
-            match drain_adv_reports(&mut devices) {
+            match drain_adv_reports(&mut entries) {
                 Ok(true) => {
-                    store_devices(&devices);
+                    rank_scan_entries(&mut entries);
+                    store_devices(&entries);
                     mark_ui_dirty();
                 }
                 Ok(false) => {}
@@ -456,7 +496,8 @@ pub fn request_scan(duration_ms: u32) -> Result<(), &'static str> {
         if c6_link::is_ready() {
             let _ = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000);
         }
-        store_devices(&devices);
+        rank_scan_entries(&mut entries);
+        store_devices(&entries);
         STATE.with(|s| s.scanning = false);
         mark_ui_dirty();
     });

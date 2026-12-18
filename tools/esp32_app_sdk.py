@@ -47,6 +47,12 @@ VALID_ICONS = {
     "calc", "note",
 }
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
+_STR_OR_ID = r'(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))'
+
+
+def _arg_val(m: re.Match[str], q_grp: int, id_grp: int | None = None) -> str:
+    id_grp = q_grp + 1 if id_grp is None else id_grp
+    return m.group(q_grp) if m.group(q_grp) is not None else m.group(id_grp)
 
 
 def _is_valid_action(act: str, defined_events: set[str]) -> bool:
@@ -1037,21 +1043,21 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Audio\.speak\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"beep:say:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Audio\.speakState\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Audio\.speakState\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"beep:say_state:{m.group(1)}"
+        return f"beep:say_state:{_arg_val(m, 1)}"
     m = re.match(r'^NativeModules\.Audio\.playWav\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"beep:wav:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Audio\.playWavState\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Audio\.playWavState\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"beep:wav_state:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Sys\.killTask\(\s*["\']([a-zA-Z0-9_]+)["\']\s*\)$', s)
+        return f"beep:wav_state:{_arg_val(m, 1)}"
+    m = re.match(rf'^NativeModules\.Sys\.killTask\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"sys:kill:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Ble\.connect\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"sys:kill:{_arg_val(m, 1)}"
+    m = re.match(rf'^NativeModules\.Ble\.connect\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"ble:connect:{m.group(1)}"
+        return f"ble:connect:{_arg_val(m, 1)}"
     m = re.match(r'^NativeModules\.Display\.setAccent\(\s*["\'](teal|blue|violet|green|amber)["\']\s*\)$', s)
     if m:
         return f"display:accent:{m.group(1)}"
@@ -1085,10 +1091,9 @@ def _compile_js_stmt(
     if m:
         body_arg = m.group(2) if m.group(2) is not None else m.group(3)
         return f"notify:push:{m.group(1)}:{body_arg}"
-    m = re.match(r'^Notifications\.dismiss\(\s*(?:["\']([^"\']+)["\']|(\d+))\s*\)$', s)
+    m = re.match(rf'^Notifications\.dismiss\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        arg = m.group(1) if m.group(1) is not None else m.group(2)
-        return f"notify:dismiss:{arg}"
+        return f"notify:dismiss:{_arg_val(m, 1)}"
     m = re.match(r'^NativeModules\.Power\.setAutoLock\(\s*(\d+)\s*\)$', s)
     if m:
         return f"power:autolock:{m.group(1)}"
@@ -1096,9 +1101,9 @@ def _compile_js_stmt(
     if m:
         pin_arg = m.group(1) if m.group(1) is not None else m.group(2)
         return f"power:pin:{pin_arg}"
-    m = re.match(r'^NativeModules\.Net\.connect\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Net\.connect\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"net:connect:{m.group(1)}:{m.group(2)}"
+        return f"net:connect:{_arg_val(m, 1)}:{_arg_val(m, 3)}"
     # fetch(url).then(text => setResp(text)) or fetch(url).then(setResp)
     m = re.match(
         r'^fetch\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)\.then\(\s*(?:\(?\s*[a-zA-Z0-9_]+\s*\)?\s*=>\s*([a-zA-Z0-9_]+)\([^)]*\)|([a-zA-Z0-9_]+))\s*\)$',
@@ -1141,21 +1146,21 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Map\.pan\(\s*["\'](north|south|east|west)["\']\s*\)$', s)
     if m:
         return f"map:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Fs\.loadSd\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Fs\.loadSd\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"fs:sd_load:{m.group(1)}:{m.group(2)}"
-    m = re.match(r'^NativeModules\.Fs\.importSd\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"fs:sd_load:{_arg_val(m, 1)}:{_arg_val(m, 3)}"
+    m = re.match(rf'^NativeModules\.Fs\.importSd\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"fs:sd_import:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Fs\.installSd\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"fs:sd_import:{_arg_val(m, 1)}"
+    m = re.match(rf'^NativeModules\.Fs\.installSd\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"fs:sd_install:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Fs\.(save|append|load)\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"fs:sd_install:{_arg_val(m, 1)}"
+    m = re.match(rf'^NativeModules\.Fs\.(save|append|load)\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"fs:{m.group(1)}:{m.group(2)}:{m.group(3)}"
-    m = re.match(r'^NativeModules\.Fs\.remove\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"fs:{m.group(1)}:{_arg_val(m, 2)}:{_arg_val(m, 4)}"
+    m = re.match(rf'^NativeModules\.Fs\.remove\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"fs:rm:{m.group(1)}"
+        return f"fs:rm:{_arg_val(m, 1)}"
     rn_map = {
         "NativeModules.Camera.capture()": "cam:capture",
         "NativeModules.Camera.clear()": "cam:clear",
@@ -1368,6 +1373,21 @@ def _compile_js_stmt(
                 cond_s, body_s = branches[0]
                 subs = compile_sub_block(body_s)
                 if subs:
+                    cond_vars = set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", cond_s))
+                    mutated_early = False
+                    for prev_sub in subs[:-1]:
+                        for am in re.finditer(r"\bset\s+([a-zA-Z_][a-zA-Z0-9_]*)=", prev_sub):
+                            if am.group(1) in cond_vars:
+                                mutated_early = True
+                                break
+                        if mutated_early:
+                            break
+                    if mutated_early:
+                        br_var = f"_b{depth}"
+                        return ";".join(
+                            [f"set {br_var}=0", f"if {cond_s} then set {br_var}=1"]
+                            + [f"if {br_var}==1 then {sub}" for sub in subs]
+                        )
                     return ";".join(f"if {cond_s} then {sub}" for sub in subs)
             else:
                 br_var = f"_b{depth}"
@@ -1395,12 +1415,12 @@ def _compile_js_stmt(
         return f"nav:{m.group(1)}"
     if s == "navigation.goBack()":
         return "nav:back"
-    m = re.match(r'^NativeModules\.Pkg\.setRepo\(\s*["\']([^"\']+)["\']\s*,\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Pkg\.setRepo\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"pkg:repo:{m.group(1)}:{m.group(2)}"
-    m = re.match(r'^NativeModules\.Pkg\.(install|remove|open)\(\s*["\']([^"\']+)["\']\s*\)$', s)
+        return f"pkg:repo:{_arg_val(m, 1)}:{_arg_val(m, 3)}"
+    m = re.match(rf'^NativeModules\.Pkg\.(install|remove|open)\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
-        return f"pkg:{m.group(1)}:{m.group(2)}"
+        return f"pkg:{m.group(1)}:{_arg_val(m, 2)}"
     m = re.match(r'^Native\.([a-zA-Z0-9_]+)\.call\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"{m.group(1)}:{m.group(2)}"
@@ -4243,7 +4263,53 @@ const styles = StyleSheet.create({
         print("DESIGN VALIDATOR TEST FAILED:", design_checks, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks)
+    # 16. State-key argument forwarding & mutating single-branch if-block snapshot
+    arg_if_tsx = '''
+    import { useState, SafeAreaView, View, TouchableOpacity, Text, NativeModules, Notifications } from "@esp32-os/react-native";
+    export default function ArgIfTest() {
+      const [armed, setArmed] = useState(1);
+      const [count, setCount] = useState(0);
+      const [pkgId, setPkgId] = useState("calc");
+      const [host, setHost] = useState("repo.local");
+      const [port, setPort] = useState("8088");
+      const [sdFile, setSdFile] = useState("note.txt");
+      const [addr, setAddr] = useState("AA:BB:CC:DD:EE:FF");
+      const [alertId, setAlertId] = useState("Alert");
+      function trigger() {
+        if (armed === 1) {
+          setArmed(0);
+          setCount(count + 1);
+        }
+      }
+      return (
+        <SafeAreaView title="T">
+          <View>
+            <TouchableOpacity onPress={trigger}><Text>Go</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Pkg.install(pkgId)}><Text>Inst</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Pkg.setRepo(host, port)}><Text>Repo</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Fs.installSd(sdFile)}><Text>Sd</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Ble.connect(addr)}><Text>Ble</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => Notifications.dismiss(alertId)}><Text>Dis</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    arg_if_out = compile_tsx_to_eapp(arg_if_tsx)
+    arg_if_expected = [
+        "set _b0=0;if armed==1 then set _b0=1;if _b0==1 then set armed=0;if _b0==1 then set count=count+1",
+        "|pkg:install:pkgId|",
+        "|pkg:repo:host:port|",
+        "|fs:sd_install:sdFile|",
+        "|ble:connect:addr|",
+        "|notify:dismiss:alertId|",
+    ]
+    for exp in arg_if_expected:
+        if exp not in arg_if_out:
+            print(f"ARG/IF TEST FAILED: missing '{exp}' in:\n{arg_if_out}", file=sys.stderr)
+            return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected)
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

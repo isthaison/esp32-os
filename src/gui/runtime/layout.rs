@@ -127,24 +127,34 @@ impl LayoutTree {
             FlexDir::Row => (inner_w - total_gap).max(0),
         };
 
+        #[inline]
+        fn child_flex_weight(dir: FlexDir, c: LayoutNode) -> i32 {
+            if c.flex > 0 {
+                c.flex
+            } else if c.fixed_main <= 0 && dir == FlexDir::Row {
+                // Default equal-share flex=1 inside a Row when no explicit width is set.
+                1
+            } else {
+                0
+            }
+        }
+
         let mut fixed_sum = 0i32;
         let mut flex_sum = 0i32;
         for i in 0..n {
             let ci = node.children[i] as usize;
             let c = self.nodes[ci];
-            if c.flex > 0 {
-                flex_sum += c.flex;
+            let weight = child_flex_weight(node.dir, c);
+            if weight > 0 {
+                flex_sum += weight;
             } else if c.fixed_main > 0 {
                 fixed_sum += c.fixed_main;
-            } else {
-                // Default equal-share flex=1 inside a Row when no explicit width is set.
-                if node.dir == FlexDir::Row {
-                    flex_sum += 1;
-                }
             }
         }
 
         let remaining = (main_avail - fixed_sum).max(0);
+        let mut flex_done = 0i32;
+        let mut prev_acc = 0i32;
         let mut cursor = match node.dir {
             FlexDir::Column => inner_y,
             FlexDir::Row => inner_x,
@@ -153,14 +163,16 @@ impl LayoutTree {
         for i in 0..n {
             let ci = node.children[i] as usize;
             let c = self.nodes[ci];
-            let main_sz = if c.flex > 0 && flex_sum > 0 {
-                (remaining * c.flex) / flex_sum
-            } else if c.fixed_main > 0 {
-                c.fixed_main
-            } else if node.dir == FlexDir::Row && flex_sum > 0 {
-                remaining / flex_sum
+            let weight = child_flex_weight(node.dir, c);
+            let main_sz = if weight > 0 && flex_sum > 0 {
+                // Cumulative fixed-point split allocates exact `remaining` pixels with zero right/bottom remainder gap.
+                flex_done += weight;
+                let next_acc = ((flex_done as u32).saturating_mul(remaining as u32) / (flex_sum as u32)) as i32;
+                let sz = next_acc - prev_acc;
+                prev_acc = next_acc;
+                sz
             } else {
-                0
+                c.fixed_main.max(0)
             };
 
             let child_rect = match node.dir {

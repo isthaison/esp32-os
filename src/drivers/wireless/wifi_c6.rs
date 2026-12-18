@@ -35,6 +35,7 @@ const RPC_EVT_STA_DISCONNECTED: u32 = 776;
 const RPC_RESP_ID_OFFSET: u32 = 256;
 
 static RPC_UID: AtomicU32 = AtomicU32::new(1);
+static NEED_INITIAL_RSSI: AtomicBool = AtomicBool::new(false);
 // Non-interrupt-disabling exclusion lock for SDIO RPC transactions.
 // NEVER wrap blocking SDIO I/O in `Mutex::with` (which disables all interrupts
 // via `critical_section::with` and starves the MIPI-DSI VDMA block-done ISR!).
@@ -393,8 +394,11 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                     rssi: None,
                 });
             });
+            NEED_INITIAL_RSSI.store(true, Ordering::Release);
+            mark_ui_dirty();
         }
         RPC_EVT_STA_DISCONNECTED => {
+            NEED_INITIAL_RSSI.store(false, Ordering::Release);
             STATE.with(|s| {
                 s.connect_status = if s.connect_status == ConnectStatus::Connecting {
                     ConnectStatus::Failed
@@ -403,12 +407,44 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                 };
                 s.connection_info = None;
             });
+            mark_ui_dirty();
         }
         RPC_EVT_STA_SCAN_DONE => {
             STATE.with(|s| s.scanning = false);
+            mark_ui_dirty();
         }
         RPC_EVT_WIFI_NO_ARGS | _ => {}
     }
+}
+
+/// Decode the top-level `(msg_type, msg_id, payload)` fields of an ESP-Hosted-MCU `Rpc` protobuf message.
+fn decode_rpc_frame(proto: &[u8]) -> (u32, u32, Vec<u8>) {
+    let mut pos = 0usize;
+    let mut msg_type = 0u32;
+    let mut msg_id = 0u32;
+    let mut body = Vec::new();
+    while pos < proto.len() {
+        let Some(tag) = pb_read_varint(proto, &mut pos) else {
+            break;
+        };
+        let field = (tag >> 3) as u32;
+        let wire = (tag & 7) as u32;
+        match (field, wire) {
+            (1, 0) => msg_type = pb_read_varint(proto, &mut pos).unwrap_or(0) as u32,
+            (2, 0) => msg_id = pb_read_varint(proto, &mut pos).unwrap_or(0) as u32,
+            (_, 2) => {
+                if let Some(b) = pb_read_bytes(proto, &mut pos) {
+                    body = b.to_vec();
+                }
+            }
+            _ => {
+                if pb_skip(proto, &mut pos, wire).is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    (msg_type, msg_id, body)
 }
 
 fn rpc_call_locked(
@@ -439,37 +475,7 @@ fn rpc_call_locked(
             let Some(resp_proto) = unwrap_serial_tlv(&rx.payload) else {
                 continue;
             };
-
-            let mut pos = 0usize;
-            let mut resp_msg_id = 0u32;
-            let mut resp_type = 0u32;
-            let mut resp_body = Vec::new();
-            while pos < resp_proto.len() {
-                let Some(tag) = pb_read_varint(resp_proto, &mut pos) else {
-                    break;
-                };
-                let field = (tag >> 3) as u32;
-                let wire = (tag & 7) as u32;
-                match (field, wire) {
-                    (1, 0) => resp_type = pb_read_varint(resp_proto, &mut pos).unwrap_or(0) as u32,
-                    (2, 0) => {
-                        resp_msg_id = pb_read_varint(resp_proto, &mut pos).unwrap_or(0) as u32
-                    }
-                    (3, 0) => {
-                        let _ = pb_read_varint(resp_proto, &mut pos);
-                    }
-                    (_, 2) => {
-                        if let Some(b) = pb_read_bytes(resp_proto, &mut pos) {
-                            resp_body = b.to_vec();
-                        }
-                    }
-                    _ => {
-                        if pb_skip(resp_proto, &mut pos, wire).is_none() {
-                            break;
-                        }
-                    }
-                }
-            }
+            let (resp_type, resp_msg_id, resp_body) = decode_rpc_frame(resp_proto);
             if resp_type == MSG_TYPE_EVENT {
                 handle_rpc_event(resp_msg_id, &resp_body);
                 continue;
@@ -669,8 +675,7 @@ pub fn set_max_tx_power(quarter_dbm: u32) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Drain any pending asynchronous ESP-Hosted Wi-Fi events (connected/disconnected/scan done).
-pub fn poll_events() {
+fn drain_serial_events() {
     if !c6_link::is_ready() {
         return;
     }
@@ -687,48 +692,27 @@ pub fn poll_events() {
         let Some(proto) = unwrap_serial_tlv(&rx.payload) else {
             continue;
         };
-        let mut pos = 0usize;
-        let mut msg_type = 0u32;
-        let mut msg_id = 0u32;
-        let mut body = Vec::new();
-        while pos < proto.len() {
-            let Some(tag) = pb_read_varint(proto, &mut pos) else {
-                break;
-            };
-            let field = (tag >> 3) as u32;
-            let wire = (tag & 7) as u32;
-            match (field, wire) {
-                (1, 0) => msg_type = pb_read_varint(proto, &mut pos).unwrap_or(0) as u32,
-                (2, 0) => msg_id = pb_read_varint(proto, &mut pos).unwrap_or(0) as u32,
-                (_, 2) => {
-                    if let Some(b) = pb_read_bytes(proto, &mut pos) {
-                        body = b.to_vec();
-                    }
-                }
-                _ => {
-                    if pb_skip(proto, &mut pos, wire).is_none() {
-                        break;
-                    }
-                }
-            }
-        }
+        let (msg_type, msg_id, body) = decode_rpc_frame(proto);
         if msg_type == MSG_TYPE_EVENT {
             handle_rpc_event(msg_id, &body);
         }
     }
 }
 
-/// Query currently associated AP info (`esp_wifi_sta_get_ap_info`) and refresh state.
-pub fn refresh_connection_info() -> Option<ConnectionInfo> {
-    if !is_ready() {
-        return None;
+/// Drain any pending asynchronous ESP-Hosted Wi-Fi events and fetch initial AP RSSI after connect.
+pub fn poll_events() {
+    drain_serial_events();
+    if NEED_INITIAL_RSSI.swap(false, Ordering::AcqRel) && is_ready() {
+        let _ = refresh_ap_info_rpc();
     }
-    poll_events();
+}
+
+fn refresh_ap_info_rpc() -> Option<ConnectionInfo> {
     let Ok((_id, body)) = rpc_call(RPC_REQ_WIFI_STA_GET_AP_INFO, None, 1000) else {
         return connection_info();
     };
     let mut pos = 0usize;
-    let mut resp_code: i32 = -1;
+    let mut resp_code: Option<i32> = None;
     let mut ap: Option<ApRecord> = None;
     while pos < body.len() {
         let Some(tag) = pb_read_varint(&body, &mut pos) else {
@@ -737,7 +721,7 @@ pub fn refresh_connection_info() -> Option<ConnectionInfo> {
         let field = (tag >> 3) as u32;
         let wire = (tag & 7) as u32;
         match (field, wire) {
-            (1, 0) => resp_code = pb_read_varint(&body, &mut pos).unwrap_or(1) as u32 as i32,
+            (1, 0) => resp_code = Some(pb_read_varint(&body, &mut pos).unwrap_or(1) as u32 as i32),
             (2, 2) => {
                 if let Some(rec) = pb_read_bytes(&body, &mut pos) {
                     ap = Some(parse_ap_record(rec));
@@ -750,7 +734,7 @@ pub fn refresh_connection_info() -> Option<ConnectionInfo> {
             }
         }
     }
-    if resp_code == 0 {
+    if resp_code == Some(0) {
         if let Some(rec) = ap {
             let mut ssid = [0u8; 32];
             let len = rec.ssid.as_bytes().len().min(32);
@@ -768,10 +752,28 @@ pub fn refresh_connection_info() -> Option<ConnectionInfo> {
                 s.target_ssid = ssid;
                 s.target_ssid_len = len;
             });
+            mark_ui_dirty();
             return Some(info);
         }
+    } else if matches!(resp_code, Some(c) if c != 0) {
+        // C6 explicitly reported STA not connected (e.g. ESP_ERR_WIFI_NOT_CONNECT); clear stale state.
+        STATE.with(|s| {
+            s.connect_status = ConnectStatus::Idle;
+            s.connection_info = None;
+        });
+        mark_ui_dirty();
+        return None;
     }
     connection_info()
+}
+
+/// Query currently associated AP info (`esp_wifi_sta_get_ap_info`) and refresh state.
+pub fn refresh_connection_info() -> Option<ConnectionInfo> {
+    if !is_ready() {
+        return None;
+    }
+    drain_serial_events();
+    refresh_ap_info_rpc()
 }
 
 pub fn is_ready() -> bool {
@@ -779,6 +781,7 @@ pub fn is_ready() -> bool {
 }
 
 pub fn on_c6_restart() {
+    NEED_INITIAL_RSSI.store(false, Ordering::Release);
     SCAN_TASK_RUNNING.store(false, Ordering::Release);
     STATE.with(|s| {
         s.ready = false;
@@ -1026,6 +1029,7 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
 
 /// Disconnect from the current Wi-Fi AP.
 pub fn disconnect() -> Result<(), &'static str> {
+    NEED_INITIAL_RSSI.store(false, Ordering::Release);
     STATE.with(|s| s.connect_status = ConnectStatus::Disconnecting);
     if let Err(reason) = rpc_call(RPC_REQ_WIFI_DISCONNECT, None, 1500) {
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);

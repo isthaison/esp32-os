@@ -18,6 +18,10 @@ pub struct PowerStatus {
     pub power_save: bool,
 }
 
+static PRE_SAVE_BRIGHTNESS: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(
+    if cfg!(feature = "chip-esp32p4") { 50 } else { 90 },
+);
+
 impl PowerStatus {
     const fn default_usb() -> Self {
         Self {
@@ -124,7 +128,18 @@ pub fn toggle_power_save() -> bool {
     });
     #[cfg(feature = "has-display")]
     {
-        crate::gui::set_brightness(if next { 30 } else { 90 });
+        if next {
+            let cur = crate::gui::brightness().clamp(10, 100);
+            if cur > 30 {
+                PRE_SAVE_BRIGHTNESS.store(cur, core::sync::atomic::Ordering::Relaxed);
+            }
+            crate::gui::set_brightness(30);
+        } else {
+            let restore = PRE_SAVE_BRIGHTNESS
+                .load(core::sync::atomic::Ordering::Relaxed)
+                .clamp(10, 100);
+            crate::gui::set_brightness(restore);
+        }
     }
     next
 }

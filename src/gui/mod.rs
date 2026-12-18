@@ -1126,11 +1126,14 @@ impl GestureTracker {
 }
 
 async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize) {
+    const TOUCH_ERR_HOLD: u8 = 3;
     let mut gesture = GestureTracker::new();
     let mut prev_sample: Option<(u16, u16)> = None;
+    let mut err_streak: u8 = 0;
     loop {
         let sample = match touch.poll() {
             Ok(pt) => {
+                err_streak = 0;
                 let coords = pt.map(|p| (p.x, p.y));
                 STATE.with(|state| {
                     state.touch_down = coords.is_some();
@@ -1149,7 +1152,13 @@ async fn touch_task(mut touch: Box<dyn TouchDevice>, width: usize, height: usize
                 if errs == 1 || errs % 100 == 0 {
                     kprintln!("touch: poll error #{}: {}", errs, error);
                 }
-                None
+                err_streak = err_streak.saturating_add(1);
+                // Hold active touch across brief I2C bus contention so drags do not break.
+                if prev_sample.is_some() && err_streak <= TOUCH_ERR_HOLD {
+                    prev_sample
+                } else {
+                    None
+                }
             }
         };
 

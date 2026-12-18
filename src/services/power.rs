@@ -161,7 +161,7 @@ impl OsService for PowerService {
                 let on = crate::drivers::power::toggle_power_save();
                 #[cfg(feature = "has-display")]
                 crate::gui::mark_dirty();
-                Some(if on { "Low Power ON (30%)" } else { "Low Power OFF (90%)" })
+                Some(if on { "Low Power ON (30%)" } else { "Low Power OFF" })
             }
             "sample" => {
                 let _ = crate::drivers::power::sample();

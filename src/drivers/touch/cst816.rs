@@ -20,6 +20,7 @@ pub struct Cst816Touch {
     landscape: bool,
     panel_w: u16,
     panel_h: u16,
+    was_down: bool,
 }
 
 impl Cst816Touch {
@@ -42,19 +43,25 @@ impl Cst816Touch {
             landscape: panel_w > panel_h,
             panel_w,
             panel_h,
+            was_down: false,
         })
     }
 
     pub fn poll(&mut self) -> Result<Option<TouchPoint>, &'static str> {
         let mut buf = [0u8; 5];
-        // CST816S enters sleep between touches and NACKs I2C when idle; treat NACK as no-touch.
+        // CST816S sleeps between touches and NACKs when idle; surface active-drag NACKs as Err.
         if i2c_bus::write_read(self.address, &[REG_FINGER_NUM], &mut buf).is_err() {
+            if self.was_down {
+                return Err("CST816 I2C read failed");
+            }
             return Ok(None);
         }
         let fingers = buf[0] & 0x0F;
         if fingers == 0 {
+            self.was_down = false;
             return Ok(None);
         }
+        self.was_down = true;
         let raw_x = (((buf[1] & 0x0F) as u16) << 8) | (buf[2] as u16);
         let raw_y = (((buf[3] & 0x0F) as u16) << 8) | (buf[4] as u16);
 

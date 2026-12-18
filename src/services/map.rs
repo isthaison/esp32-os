@@ -77,21 +77,28 @@ impl DynPlace {
     }
 
     #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-    fn from_parts(name_s: &str, lat_e5: i32, lon_e5: i32) -> Self {
-        let mut buf = [0u8; MAX_PLACE_NAME];
-        let mut len = 0usize;
-        for ch in name_s.chars() {
-            if len >= MAX_PLACE_NAME {
-                break;
+    fn from_parts(name_s: &str, lat_e5: i32, lon_e5: i32, fallback: &str) -> Self {
+        fn fold_into(src: &str, buf: &mut [u8; MAX_PLACE_NAME]) -> usize {
+            let mut len = 0usize;
+            for ch in src.chars() {
+                if len >= MAX_PLACE_NAME {
+                    break;
+                }
+                let mapped = ascii_fold(ch);
+                if (0x20..=0x7E).contains(&mapped) {
+                    buf[len] = mapped;
+                    len += 1;
+                }
             }
-            let mapped = ascii_fold(ch);
-            if (0x20..=0x7E).contains(&mapped) {
-                buf[len] = mapped;
-                len += 1;
+            while len > 0 && buf[len - 1] == b' ' {
+                len -= 1;
             }
+            len
         }
-        while len > 0 && buf[len - 1] == b' ' {
-            len -= 1;
+        let mut buf = [0u8; MAX_PLACE_NAME];
+        let mut len = fold_into(name_s, &mut buf);
+        if len == 0 && !fallback.is_empty() {
+            len = fold_into(fallback, &mut buf);
         }
         Self {
             name: buf,
@@ -472,28 +479,93 @@ fn url_encode(raw: &str) -> String {
     out
 }
 
-/// Extract a JSON string value for `"key":"value"` from a Nominatim JSON payload.
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn extract_json_str<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let mut pat = String::with_capacity(key.len() + 4);
-    pat.push('"');
-    pat.push_str(key);
-    pat.push_str("\":\"");
-    let start = text.find(pat.as_str())? + pat.len();
-    let rest = &text[start..];
-    let bytes = rest.as_bytes();
-    let mut i = 0;
+fn scan_json_quoted(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
     while i < bytes.len() {
         if bytes[i] == b'\\' {
             i = i.saturating_add(2);
             continue;
         }
         if bytes[i] == b'"' {
-            return Some(&rest[..i]);
+            return Some(i);
         }
         i += 1;
     }
     None
+}
+
+/// Extract a JSON string value for `"key": "value"` (whitespace-tolerant) and unescape `\uXXXX` / `\"`.
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn extract_json_str(text: &str, key: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let ks = i + 1;
+        let ke = scan_json_quoted(bytes, ks)?;
+        i = ke + 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b':' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b'"' {
+                let vs = i + 1;
+                let ve = scan_json_quoted(bytes, vs)?;
+                i = ve + 1;
+                if &text[ks..ke] == key {
+                    return Some(decode_json_escapes(&text[vs..ve]));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn decode_json_escapes(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('n') | Some('r') | Some('t') => out.push(' '),
+            Some('u') => {
+                let mut hex = 0u32;
+                let mut ok = true;
+                for _ in 0..4 {
+                    match chars.next().and_then(|c| c.to_digit(16)) {
+                        Some(d) => hex = (hex << 4) | d,
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    if let Some(uc) = char::from_u32(hex) {
+                        out.push(uc);
+                    }
+                }
+            }
+            Some(other) => out.push(other),
+            None => break,
+        }
+    }
+    out
 }
 
 /// Parse a decimal coordinate string (e.g. `"-122.478301"`) into fixed-point `1e-5` degrees.
@@ -533,26 +605,26 @@ fn parse_nominatim_place(body: &[u8], fallback_label: &str) -> Option<DynPlace> 
     let text = core::str::from_utf8(body).ok()?;
     let lat_s = extract_json_str(text, "lat")?;
     let lon_s = extract_json_str(text, "lon")?;
-    let lat_e5 = parse_deg_e5(lat_s)?;
-    let lon_e5 = parse_deg_e5(lon_s)?;
+    let lat_e5 = parse_deg_e5(&lat_s)?;
+    let lon_e5 = parse_deg_e5(&lon_s)?;
     let raw_name = extract_json_str(text, "name")
         .filter(|s| !s.is_empty())
         .or_else(|| extract_json_str(text, "display_name"))
-        .unwrap_or(fallback_label);
+        .unwrap_or_else(|| String::from(fallback_label));
     // Keep up to the first 2 comma-separated components so the HUD chip stays concise
     let short_name = match raw_name.find(',') {
         Some(c1) => match raw_name[c1 + 1..].find(',') {
             Some(c2) => &raw_name[..c1 + 1 + c2],
-            None => raw_name,
+            None => raw_name.as_str(),
         },
-        None => raw_name,
+        None => raw_name.as_str(),
     };
     let label = if short_name.trim().is_empty() {
         fallback_label
     } else {
         short_name.trim()
     };
-    Some(DynPlace::from_parts(label, lat_e5, lon_e5))
+    Some(DynPlace::from_parts(label, lat_e5, lon_e5, fallback_label))
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -562,7 +634,7 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
     }
     let q_owned = String::from(query);
     let encoded = url_encode(query);
-    let path = alloc::format!("/search?q={}&format=json&limit=1", encoded);
+    let path = alloc::format!("/search?q={}&format=json&limit=1&accept-language=en", encoded);
     MAP.with(|m| m.search_status = "Searching...");
     mark_ui_dirty();
 

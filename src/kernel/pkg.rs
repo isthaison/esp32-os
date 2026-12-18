@@ -422,17 +422,30 @@ fn load_repo_from_flash() {
     }
 }
 
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+use core::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+static PKG_HTTP_BUSY: AtomicBool = AtomicBool::new(false);
+
+fn copy_utf8_prefix(s: &str, dst: &mut [u8]) -> usize {
+    let mut end = s.len().min(dst.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    dst[..end].copy_from_slice(&s.as_bytes()[..end]);
+    end
+}
+
 fn set_repo_inner(host: &str, port: u16, base: &str) {
+    let host = host.trim();
+    let base = base.trim();
     PKG.with(|st| {
-        let hlen = host.len().min(48);
         st.repo.host = [0; 48];
-        st.repo.host[..hlen].copy_from_slice(&host.as_bytes()[..hlen]);
-        st.repo.host_len = hlen;
+        st.repo.host_len = copy_utf8_prefix(host, &mut st.repo.host);
         st.repo.port = port;
-        let blen = base.len().min(32);
         st.repo.base = [0; 32];
-        st.repo.base[..blen].copy_from_slice(&base.as_bytes()[..blen]);
-        st.repo.base_len = blen;
+        st.repo.base_len = copy_utf8_prefix(base, &mut st.repo.base);
     });
 }
 
@@ -860,13 +873,9 @@ fn parse_index_json(body: &[u8]) -> usize {
                         let il = id.len().min(MAX_ID_LEN);
                         item.id[..il].copy_from_slice(&id.as_bytes()[..il]);
                         item.id_len = il as u8;
-                        let tl = title.len().min(MAX_TITLE_LEN);
-                        item.title[..tl].copy_from_slice(&title.as_bytes()[..tl]);
-                        item.title_len = tl as u8;
+                        item.title_len = copy_utf8_prefix(title, &mut item.title) as u8;
                         if let Some(desc) = json_str_field(obj, "description") {
-                            let dl = desc.len().min(MAX_DESC_LEN);
-                            item.desc[..dl].copy_from_slice(&desc.as_bytes()[..dl]);
-                            item.desc_len = dl as u8;
+                            item.desc_len = copy_utf8_prefix(desc, &mut item.desc) as u8;
                         }
                         let el = entry.len().min(MAX_ENTRY_LEN);
                         item.entry[..el].copy_from_slice(&entry.as_bytes()[..el]);
@@ -903,12 +912,46 @@ fn spawn_http_get(
     path: &str,
     on_done: impl FnOnce(alloc::vec::Vec<u8>) + Send + 'static,
 ) -> Result<(), &'static str> {
-    let Some(transport) = crate::services::net::dispatch_http_get(host, port, path, port == 443) else {
-        PKG.with(|st| st.sync_msg = "Network offline or HTTP busy");
-        return Err("network offline or HTTP busy");
-    };
+    if !crate::services::net::any_online() {
+        PKG.with(|st| st.sync_msg = "Network offline");
+        return Err("network offline");
+    }
+    if PKG_HTTP_BUSY.swap(true, Ordering::AcqRel) {
+        return Err("Package transfer in progress");
+    }
     PKG.with(|st| st.sync_msg = busy_msg);
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+
+    let host_owned = String::from(host);
+    let path_owned = String::from(path);
+    let use_tls = port == 443;
     let _ = crate::kernel::executor::spawn(task_name, async move {
+        // Wait briefly if another subsystem (clock sync, Maps, Weather) holds the shared HTTP mailbox.
+        let mut transport = None;
+        for _ in 0..80 {
+            if !crate::services::net::any_online() {
+                break;
+            }
+            if let Some(t) = crate::services::net::dispatch_http_get(&host_owned, port, &path_owned, use_tls) {
+                transport = Some(t);
+                break;
+            }
+            time::sleep_ms(50).await;
+        }
+        let Some(transport) = transport else {
+            let msg = if crate::services::net::any_online() {
+                "HTTP client busy"
+            } else {
+                "Network offline"
+            };
+            PKG.with(|st| st.sync_msg = msg);
+            PKG_HTTP_BUSY.store(false, Ordering::Release);
+            #[cfg(feature = "has-display")]
+            crate::gui::mark_dirty();
+            return;
+        };
+
         // Exceed 6s DNS + 14s TLS total deadline so real HTTP/TLS errors aren't masked.
         for _ in 0..440 {
             time::sleep_ms(50).await;
@@ -921,12 +964,14 @@ fn spawn_http_get(
                         crate::kprintln!("pkg: {} failed: {}", task_name, label);
                     }
                 }
+                PKG_HTTP_BUSY.store(false, Ordering::Release);
                 #[cfg(feature = "has-display")]
                 crate::gui::mark_dirty();
                 return;
             }
         }
         PKG.with(|st| st.sync_msg = timeout_msg);
+        PKG_HTTP_BUSY.store(false, Ordering::Release);
         #[cfg(feature = "has-display")]
         crate::gui::mark_dirty();
         crate::kprintln!("pkg: {} timed out", task_name);
@@ -1076,14 +1121,12 @@ pub fn push_begin(id: &str, title: &str, color: u16) -> Result<(), &'static str>
     if id.is_empty() || id.len() > MAX_ID_LEN {
         return Err("invalid app id (1..24 bytes)");
     }
-    let title_b = if title.is_empty() { id.as_bytes() } else { title.as_bytes() };
-    let tlen = title_b.len().min(MAX_TITLE_LEN);
+    let title_s = if title.is_empty() { id } else { title };
     PUSH_STAGE.with(|st| {
         st.active = true;
         st.id[..id.len()].copy_from_slice(id.as_bytes());
         st.id_len = id.len();
-        st.title[..tlen].copy_from_slice(&title_b[..tlen]);
-        st.title_len = tlen;
+        st.title_len = copy_utf8_prefix(title_s, &mut st.title);
         st.color = color;
         st.code.clear();
     });

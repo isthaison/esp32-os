@@ -380,7 +380,7 @@ fn short_name_checksum(short_name: &[u8]) -> u8 {
 
 fn floor_char_boundary(bytes: &[u8], limit: usize) -> usize {
     let mut i = limit.min(bytes.len());
-    while i > 0 && (bytes[i] & 0xC0) == 0x80 {
+    while i > 0 && i < bytes.len() && (bytes[i] & 0xC0) == 0x80 {
         i -= 1;
     }
     i
@@ -504,7 +504,7 @@ fn parse_fat_root(
         for p in 0..4 {
             let off = 446 + p * 16;
             let ptype = sec[off + 4];
-            if matches!(ptype, 0x0B | 0x0C | 0x06 | 0x0E) {
+            if matches!(ptype, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E) {
                 part_lba = u32::from_le_bytes([
                     sec[off + 8],
                     sec[off + 9],

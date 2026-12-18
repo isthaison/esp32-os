@@ -316,7 +316,15 @@ pub fn read_file<W: Write>(path: &str, out: &mut W) -> Result<(), &'static str> 
 }
 
 fn write_text_or_binary<W: Write>(out: &mut W, data: &[u8]) {
-    if let Ok(text) = core::str::from_utf8(data) {
+    let text_opt = match core::str::from_utf8(data) {
+        Ok(t) => Some(t),
+        // Preserve valid UTF-8 prefix when a bounded 4 KiB read splits a trailing codepoint.
+        Err(e) if e.error_len().is_none() && e.valid_up_to() > 0 => {
+            core::str::from_utf8(&data[..e.valid_up_to()]).ok()
+        }
+        Err(_) => None,
+    };
+    if let Some(text) = text_opt {
         let _ = write!(out, "{}", text);
         if !text.ends_with('\n') {
             let _ = writeln!(out);

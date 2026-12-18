@@ -1041,10 +1041,19 @@ impl<const N: usize> fmt::Write for FmtBuf<N> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let bytes = text.as_bytes();
         let room = N.saturating_sub(self.len);
-        let take = bytes.len().min(room);
+        let mut take = bytes.len().min(room);
+        // Snap down to a UTF-8 codepoint boundary so as_str() never fails
+        // whole-buffer UTF-8 validation on multi-byte glyphs (e.g. `·`, `°`, Vietnamese).
+        while take > 0 && !text.is_char_boundary(take) {
+            take -= 1;
+        }
         self.buf[self.len..self.len + take].copy_from_slice(&bytes[..take]);
         self.len += take;
-        Ok(())
+        if take < bytes.len() {
+            Err(fmt::Error)
+        } else {
+            Ok(())
+        }
     }
 }
 

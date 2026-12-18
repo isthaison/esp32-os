@@ -317,6 +317,24 @@ fn parse_mac_bytes(raw: &[u8]) -> Option<[u8; 6]> {
     if idx == 6 { Some(mac) } else { None }
 }
 
+/// Copy a valid UTF-8 prefix of `src` into a 32-byte 802.11 SSID buffer without splitting code points.
+fn copy_utf8_ssid(src: &str) -> ([u8; 32], u8) {
+    let mut buf = [0u8; 32];
+    let mut len = src.len().min(buf.len());
+    while len > 0 && !src.is_char_boundary(len) {
+        len -= 1;
+    }
+    buf[..len].copy_from_slice(&src.as_bytes()[..len]);
+    (buf, len as u8)
+}
+
+fn utf8_prefix_len(raw: &[u8]) -> usize {
+    match core::str::from_utf8(raw) {
+        Ok(s) => s.len(),
+        Err(e) => e.valid_up_to(),
+    }
+}
+
 fn handle_rpc_event(evt_id: u32, body: &[u8]) {
     match evt_id {
         RPC_EVT_STA_CONNECTED => {
@@ -346,7 +364,7 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                                 (1, 2) => {
                                     if let Some(b) = pb_read_bytes(sub, &mut sp) {
                                         let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-                                        let n = end.min(32);
+                                        let n = utf8_prefix_len(&b[..end.min(32)]);
                                         ssid[..n].copy_from_slice(&b[..n]);
                                         ssid_len = n as u8;
                                     }
@@ -354,7 +372,7 @@ fn handle_rpc_event(evt_id: u32, body: &[u8]) {
                                 (2, 0) => {
                                     let len = pb_read_varint(sub, &mut sp).unwrap_or(0) as u8;
                                     if len > 0 && len <= 32 {
-                                        ssid_len = len;
+                                        ssid_len = utf8_prefix_len(&ssid[..(len as usize)]) as u8;
                                     }
                                 }
                                 (3, 2) => {
@@ -736,12 +754,11 @@ fn refresh_ap_info_rpc() -> Option<ConnectionInfo> {
     }
     if resp_code == Some(0) {
         if let Some(rec) = ap {
-            let mut ssid = [0u8; 32];
-            let len = rec.ssid.as_bytes().len().min(32);
-            ssid[..len].copy_from_slice(&rec.ssid.as_bytes()[..len]);
+            let (ssid, len_u8) = copy_utf8_ssid(&rec.ssid);
+            let len = len_u8 as usize;
             let info = ConnectionInfo {
                 ssid,
-                ssid_len: len as u8,
+                ssid_len: len_u8,
                 bssid: rec.bssid,
                 channel: rec.channel,
                 rssi: Some(rec.rssi),
@@ -856,7 +873,7 @@ fn start_nonblocking_scan() -> Result<(), &'static str> {
 
 fn fetch_and_store_ap_records(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
     let mut rec_req = Vec::new();
-    pb_write_u32(&mut rec_req, 1, max_aps.clamp(1, 20));
+    pb_write_u32(&mut rec_req, 1, max_aps.saturating_mul(2).clamp(1, 20));
     let records = rpc_call(
         RPC_REQ_WIFI_SCAN_GET_AP_RECORDS,
         Some((RPC_REQ_WIFI_SCAN_GET_AP_RECORDS, &rec_req)),
@@ -881,22 +898,54 @@ fn fetch_and_store_ap_records(max_aps: u32) -> Result<Vec<ApRecord>, &'static st
             break;
         }
     }
+    aps.sort_by(|a, b| b.rssi.cmp(&a.rssi));
     STATE.with(|s| {
-        s.ap_count = 0;
+        let mut count = 0usize;
         s.aps = [ApEntry::empty(); MAX_APS];
-        for ap in aps.iter().take(MAX_APS) {
-            let bytes = ap.ssid.as_bytes();
-            let len = bytes.len().min(32);
-            let mut entry = ApEntry::empty();
-            entry.ssid[..len].copy_from_slice(&bytes[..len]);
-            entry.ssid_len = len as u8;
-            entry.bssid = ap.bssid;
-            entry.channel = ap.channel;
-            entry.rssi = ap.rssi;
-            s.aps[s.ap_count] = entry;
-            s.ap_count += 1;
+        for ap in &aps {
+            if ap.ssid.is_empty() {
+                continue;
+            }
+            let (ssid, len_u8) = copy_utf8_ssid(&ap.ssid);
+            let len = len_u8 as usize;
+            if len == 0 {
+                continue;
+            }
+            // Deduplicate mesh/repeater BSSIDs sharing the same SSID, keeping strongest RSSI.
+            if let Some(dup) = s.aps[..count]
+                .iter()
+                .position(|e| e.ssid_len == len_u8 && e.ssid[..len] == ssid[..len])
+            {
+                if ap.rssi <= s.aps[dup].rssi {
+                    continue;
+                }
+                for i in dup..count - 1 {
+                    s.aps[i] = s.aps[i + 1];
+                }
+                count -= 1;
+            }
+            let pos = s.aps[..count]
+                .iter()
+                .position(|e| e.rssi < ap.rssi)
+                .unwrap_or(count);
+            if pos < MAX_APS {
+                let new_count = (count + 1).min(MAX_APS);
+                for i in (pos + 1..new_count).rev() {
+                    s.aps[i] = s.aps[i - 1];
+                }
+                s.aps[pos] = ApEntry {
+                    ssid,
+                    ssid_len: len_u8,
+                    bssid: ap.bssid,
+                    channel: ap.channel,
+                    rssi: ap.rssi,
+                };
+                count = new_count;
+            }
         }
+        s.ap_count = count;
     });
+    aps.truncate(max_aps as usize);
     Ok(aps)
 }
 
@@ -939,7 +988,8 @@ fn parse_ap_record(rec: &[u8]) -> ApRecord {
             (2, 2) => {
                 if let Some(s) = pb_read_bytes(rec, &mut pos) {
                     let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
-                    if let Ok(text) = core::str::from_utf8(&s[..end]) {
+                    let valid = utf8_prefix_len(&s[..end]);
+                    if let Ok(text) = core::str::from_utf8(&s[..valid]) {
                         ssid = String::from(text);
                     }
                 }

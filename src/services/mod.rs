@@ -48,15 +48,19 @@ impl<const N: usize> StackBuf<N> {
     }
 }
 
+/// Copy as much of `s` as fits in `dst` without splitting a UTF-8 code point.
+pub(crate) fn copy_utf8_prefix(s: &str, dst: &mut [u8]) -> usize {
+    let mut end = s.len().min(dst.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    dst[..end].copy_from_slice(&s.as_bytes()[..end]);
+    end
+}
+
 impl<const N: usize> Write for StackBuf<N> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let mut end = s.len().min(N.saturating_sub(self.len));
-        while end > 0 && !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        let b = &s.as_bytes()[..end];
-        self.buf[self.len..self.len + b.len()].copy_from_slice(b);
-        self.len += b.len();
+        self.len += copy_utf8_prefix(s, &mut self.buf[self.len..]);
         Ok(())
     }
 }
@@ -70,6 +74,17 @@ pub fn resolve_arg<'a>(
     match app_vm::read_str(key_or_lit, buf) {
         Some(n) => core::str::from_utf8(&buf[..n]).unwrap_or("").trim(),
         None => key_or_lit,
+    }
+}
+
+/// Resolve an argument into `out`: expands `{var}` service templates when present,
+/// otherwise resolves an `app_vm` state key or literal string.
+pub fn resolve_or_expand(arg: &str, out: &mut dyn Write) {
+    if arg.contains('{') {
+        expand_vars(arg, out);
+    } else {
+        let mut buf = [0u8; app_vm::MAX_STR_LEN];
+        let _ = out.write_str(resolve_arg(arg, &mut buf));
     }
 }
 

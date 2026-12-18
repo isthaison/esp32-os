@@ -86,15 +86,8 @@ pub fn push(title: &str, body: &str) {
     let mut item = Notification::empty();
     item.used = true;
     item.read = false;
-    let tb = title.trim().as_bytes();
-    let tl = tb.len().min(item.title.len());
-    item.title[..tl].copy_from_slice(&tb[..tl]);
-    item.title_len = tl;
-
-    let bb = body.trim().as_bytes();
-    let bl = bb.len().min(item.body.len());
-    item.body[..bl].copy_from_slice(&bb[..bl]);
-    item.body_len = bl;
+    item.title_len = super::copy_utf8_prefix(title.trim(), &mut item.title);
+    item.body_len = super::copy_utf8_prefix(body.trim(), &mut item.body);
 
     item.time_len = format_now_hhmm(&mut item.time_str);
 
@@ -185,8 +178,14 @@ pub fn dismiss(query: &str) -> bool {
     if q.is_empty() {
         return false;
     }
-    if let Ok(idx) = q.strip_prefix('#').unwrap_or(q).split_whitespace().next().unwrap_or("").parse::<usize>() {
-        return remove_at(idx);
+    if let Some(after_hash) = q.strip_prefix('#') {
+        if let Ok(idx) = after_hash.split_whitespace().next().unwrap_or("").parse::<usize>() {
+            return remove_at(idx);
+        }
+    } else if q.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(idx) = q.parse::<usize>() {
+            return remove_at(idx);
+        }
     }
     let idx_opt = STORE.with(|st| {
         for (idx, it) in st.items[..st.count].iter().enumerate() {
@@ -289,10 +288,12 @@ impl OsService for NotifyService {
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if let Some(rest) = cmd.strip_prefix("push:") {
-            let (title, raw_body) = rest.split_once(':').unwrap_or(("Notice", rest));
-            let mut bbuf = [0u8; app_vm::MAX_STR_LEN];
-            let body = super::resolve_arg(raw_body, &mut bbuf);
-            push(title, body);
+            let (raw_title, raw_body) = rest.split_once(':').unwrap_or(("Notice", rest));
+            let mut tbuf = super::StackBuf::<32>::new();
+            let mut bbuf = super::StackBuf::<64>::new();
+            super::resolve_or_expand(raw_title, &mut tbuf);
+            super::resolve_or_expand(raw_body, &mut bbuf);
+            push(tbuf.as_str(), bbuf.as_str());
             return if is_dnd() { None } else { Some("Notification sent") };
         }
         if let Some(arg) = cmd.strip_prefix("dismiss:") {

@@ -82,7 +82,7 @@ pub fn speak_alarm_voice() {
         let _ = crate::drivers::audio::play_tone(784, 160);
 
         let mut custom = [0u8; 128];
-        if let Ok(n) = storage::read("alarm.txt", &mut custom) {
+        if let Ok((n, _)) = storage::read_prefix("alarm.txt", &mut custom) {
             let trimmed = super::utf8_prefix(&custom[..n]).trim();
             if !trimmed.is_empty() {
                 let _ = crate::drivers::audio::speak_text(trimmed);
@@ -157,9 +157,9 @@ impl OsService for AudioService {
                     let _ = out.write_str("SD: /sd/alarm.wav");
                 } else {
                     let mut buf = [0u8; 64];
-                    let has_custom = storage::read("alarm.txt", &mut buf)
+                    let has_custom = storage::read_prefix("alarm.txt", &mut buf)
                         .ok()
-                        .map(|n| !super::utf8_prefix(&buf[..n]).trim().is_empty())
+                        .map(|(n, _)| !super::utf8_prefix(&buf[..n]).trim().is_empty())
                         .unwrap_or(false);
                     if has_custom {
                         let _ = out.write_str("Custom: /home/alarm.txt");

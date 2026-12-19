@@ -36,9 +36,9 @@ pub fn trigger_alarm_now() {
     let mut msg = super::StackBuf::<64>::new();
     let _ = write!(msg, "{:02}:{:02} - ", cfg.alarm_hour % 24, cfg.alarm_min % 60);
     let mut custom = [0u8; 40];
-    let custom_txt = crate::kernel::storage::read("alarm.txt", &mut custom)
+    let custom_txt = crate::kernel::storage::read_prefix("alarm.txt", &mut custom)
         .ok()
-        .map(|n| super::utf8_prefix(&custom[..n]).trim())
+        .map(|(n, _)| super::utf8_prefix(&custom[..n]).trim())
         .filter(|s| !s.is_empty());
     let _ = msg.write_str(custom_txt.unwrap_or("Chao buoi sang! Thuc day thoi!"));
     super::notify::push("Alarm", msg.as_str());

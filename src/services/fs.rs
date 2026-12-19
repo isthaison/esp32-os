@@ -8,6 +8,29 @@ use super::OsService;
 
 pub struct FsService;
 
+fn preview_to_str_state(key: &str, raw: &[u8]) {
+    let valid = super::utf8_prefix(raw);
+    let mut out = super::StackBuf::<{ app_vm::MAX_STR_LEN }>::new();
+    let mut prev_space = true;
+    let mut tmp = [0u8; 4];
+    for ch in valid.chars() {
+        let mapped = if ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ' {
+            if prev_space {
+                continue;
+            }
+            prev_space = true;
+            ' '
+        } else if (ch as u32) < 0x20 || ch == '\u{7f}' {
+            continue;
+        } else {
+            prev_space = false;
+            ch
+        };
+        let _ = out.write_str(mapped.encode_utf8(&mut tmp));
+    }
+    app_vm::set_str(key, out.as_str().trim_end());
+}
+
 impl OsService for FsService {
     fn name(&self) -> &'static str {
         "fs"
@@ -146,12 +169,16 @@ impl OsService for FsService {
                 if file.is_empty() {
                     return Some("Select an SD file first");
                 }
+                let sd_size = crate::drivers::sdcard::file_size(file).unwrap_or(0) as usize;
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 return match crate::drivers::sdcard::read_file(file, &mut buf) {
                     Ok(n) => {
-                        let txt = super::utf8_prefix(&buf[..n]);
-                        app_vm::set_str(key, txt);
-                        Some("Loaded from SD card")
+                        preview_to_str_state(key, &buf[..n]);
+                        Some(if sd_size > app_vm::MAX_STR_LEN {
+                            "Loaded SD preview"
+                        } else {
+                            "Loaded from SD card"
+                        })
                     }
                     Err(e) => {
                         app_vm::set_str(key, "");
@@ -285,11 +312,14 @@ impl OsService for FsService {
                     return Some("Select a file first");
                 }
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
-                return match storage::read(file, &mut buf) {
-                    Ok(n) => {
-                        let txt = super::utf8_prefix(&buf[..n]);
-                        app_vm::set_str(key, txt);
-                        Some("Loaded from Flash")
+                return match storage::read_prefix(file, &mut buf) {
+                    Ok((n, total)) => {
+                        preview_to_str_state(key, &buf[..n]);
+                        Some(if total > app_vm::MAX_STR_LEN {
+                            "Loaded Flash preview"
+                        } else {
+                            "Loaded from Flash"
+                        })
                     }
                     Err(e) => {
                         app_vm::set_str(key, "");

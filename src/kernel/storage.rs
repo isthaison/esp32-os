@@ -206,8 +206,7 @@ pub fn list() -> [Option<FileEntry>; MAX_FILES] {
     })
 }
 
-/// Read a file's contents into `buf`, returning the number of bytes read.
-pub fn read(name: &str, buf: &mut [u8]) -> Result<usize, &'static str> {
+fn read_slot(name: &str, out: &mut [u8], require_full: bool) -> Result<(usize, usize), &'static str> {
     if !valid_name(name) {
         return Err("invalid filename");
     }
@@ -216,31 +215,47 @@ pub fn read(name: &str, buf: &mut [u8]) -> Result<usize, &'static str> {
         for (idx, entry) in st.sb.entries.iter().enumerate() {
             if entry.used != 0 && entry.name_str() == name {
                 let len = (entry.size as usize).min(MAX_FILE_SIZE);
-                if buf.len() < len {
+                if require_full && out.len() < len {
                     return Err("buffer too small");
                 }
-                let addr = partition_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
                 let words = (len + 3) / 4;
-                let mut aligned = vec![0u32; words.max(1)];
+                if words == 0 {
+                    return if fnv1a(&[]) == entry.checksum {
+                        Ok((0, 0))
+                    } else {
+                        Err("checksum mismatch")
+                    };
+                }
+                let addr = partition_offset() + ((idx as u32) + 1) * SECTOR_SIZE;
+                let mut aligned = vec![0u32; words];
                 let aligned_bytes = unsafe {
                     core::slice::from_raw_parts_mut(aligned.as_mut_ptr() as *mut u8, words * 4)
                 };
-                if words > 0 {
-                    with_flash(|flash| {
-                        flash
-                            .read(addr, aligned_bytes)
-                            .map_err(|_| "flash read failed")
-                    })?;
-                    buf[..len].copy_from_slice(&aligned_bytes[..len]);
-                }
-                if fnv1a(&buf[..len]) != entry.checksum {
+                with_flash(|flash| {
+                    flash
+                        .read(addr, aligned_bytes)
+                        .map_err(|_| "flash read failed")
+                })?;
+                if fnv1a(&aligned_bytes[..len]) != entry.checksum {
                     return Err("checksum mismatch");
                 }
-                return Ok(len);
+                let copied = len.min(out.len());
+                out[..copied].copy_from_slice(&aligned_bytes[..copied]);
+                return Ok((copied, len));
             }
         }
         Err("no such file")
     })
+}
+
+/// Read a file's contents into `buf`, returning the number of bytes read.
+pub fn read(name: &str, buf: &mut [u8]) -> Result<usize, &'static str> {
+    read_slot(name, buf, true).map(|(copied, _)| copied)
+}
+
+/// Verify checksum of `/home/<name>` and read up to `out.len()` prefix bytes, returning `(copied, total_size)`.
+pub fn read_prefix(name: &str, out: &mut [u8]) -> Result<(usize, usize), &'static str> {
+    read_slot(name, out, false)
 }
 
 /// Create or overwrite a file in `/home` (persisted immediately to Flash).

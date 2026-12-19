@@ -299,7 +299,6 @@ fn sin_rad(x: f64) -> f64 {
     x * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 / 362880.0))))
 }
 
-#[cfg(feature = "has-display")]
 fn cos_rad(x: f64) -> f64 {
     let x2 = x * x;
     1.0 - x2 * (0.5 - x2 * (1.0 / 24.0 - x2 * (1.0 / 720.0 - x2 / 40320.0)))
@@ -655,7 +654,6 @@ fn decode_json_escapes(raw: &str) -> String {
 }
 
 /// Parse a decimal coordinate string (e.g. `"-122.478301"`) into fixed-point `1e-5` degrees.
-#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn parse_deg_e5(s: &str) -> Option<i32> {
     let s = s.trim();
     if s.is_empty() {
@@ -668,22 +666,69 @@ fn parse_deg_e5(s: &str) -> Option<i32> {
     } else {
         (false, s)
     };
+    if digits.is_empty() {
+        return None;
+    }
     let (int_part, frac_part) = match digits.split_once('.') {
         Some((a, b)) => (a, b),
         None => (digits, ""),
     };
+    if int_part.is_empty() || !int_part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !frac_part.is_empty() && !frac_part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let deg: i64 = int_part.parse().ok()?;
+    if deg > 180 {
+        return None;
+    }
     let mut frac: i64 = 0;
     let mut scale: i64 = 10_000;
     for b in frac_part.bytes().take(5) {
-        if !b.is_ascii_digit() {
-            break;
-        }
         frac += ((b - b'0') as i64) * scale;
         scale /= 10;
     }
     let val = deg * 100_000 + frac;
+    if val > 18_000_000 {
+        return None;
+    }
     Some(if neg { -(val as i32) } else { val as i32 })
+}
+
+/// Parse `"lat, lon"` or `"lat lon"` direct coordinates (optional leading `@`) into a [`DynPlace`].
+fn parse_coord_pair(raw: &str) -> Option<DynPlace> {
+    let clean = raw.trim().trim_start_matches('@').trim();
+    let (lat_s, lon_s) = if let Some((a, b)) = clean.split_once(',') {
+        (a.trim(), b.trim())
+    } else {
+        let mut parts = clean.split_whitespace();
+        let a = parts.next()?;
+        let b = parts.next()?;
+        if parts.next().is_some() || (!a.contains('.') && !b.contains('.')) {
+            return None;
+        }
+        (a, b)
+    };
+    let lat_e5 = parse_deg_e5(lat_s)?;
+    let lon_e5 = parse_deg_e5(lon_s)?;
+    if !(-8_500_000..=8_500_000).contains(&lat_e5) || !(-18_000_000..=18_000_000).contains(&lon_e5) {
+        return None;
+    }
+    let mut label = super::StackBuf::<MAX_PLACE_NAME>::new();
+    write_coord_e5(&mut label, lat_e5, 'N', 'S');
+    let _ = label.write_str(", ");
+    write_coord_e5(&mut label, lon_e5, 'E', 'W');
+    let bytes = label.as_str().as_bytes();
+    let mut buf = [0u8; MAX_PLACE_NAME];
+    let len = bytes.len().min(MAX_PLACE_NAME);
+    buf[..len].copy_from_slice(&bytes[..len]);
+    Some(DynPlace {
+        name: buf,
+        name_len: len as u8,
+        lat_e5,
+        lon_e5,
+    })
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -714,6 +759,16 @@ fn parse_nominatim_place(body: &[u8], fallback_label: &str) -> Option<DynPlace> 
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn resolve_fallback_or_status(query: &str, as_route: bool, err_status: &'static str) {
+    if let Some(place) = find_preset(query) {
+        apply_resolved_place(place, as_route);
+        MAP.with(|m| m.search_status = "Preset");
+    } else {
+        MAP.with(|m| m.search_status = err_status);
+    }
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
     if GEO_FETCH_BUSY.swap(true, Ordering::AcqRel) {
         return "Search already in progress";
@@ -741,9 +796,8 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
         }
 
         let Some(transport) = transport else {
-            MAP.with(|m| {
-                m.search_status = if super::net::any_online() { "HTTP busy" } else { "Offline" };
-            });
+            let st = if super::net::any_online() { "HTTP busy" } else { "Offline" };
+            resolve_fallback_or_status(&q_owned, as_route, st);
             GEO_FETCH_BUSY.store(false, Ordering::Release);
             mark_ui_dirty();
             return;
@@ -764,12 +818,12 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
                                 place.lon_e5
                             );
                         } else {
-                            MAP.with(|m| m.search_status = "Not found");
+                            resolve_fallback_or_status(&q_owned, as_route, "Not found");
                             crate::kprintln!("map: online search '{}' returned 0 results", q_owned);
                         }
                     }
                     Err(e) => {
-                        MAP.with(|m| m.search_status = "Search err");
+                        resolve_fallback_or_status(&q_owned, as_route, "Search err");
                         crate::kprintln!("map: online search '{}' failed: {}", q_owned, e);
                     }
                 }
@@ -778,7 +832,7 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
                 return;
             }
         }
-        MAP.with(|m| m.search_status = "Timeout");
+        resolve_fallback_or_status(&q_owned, as_route, "Timeout");
         GEO_FETCH_BUSY.store(false, Ordering::Release);
         mark_ui_dirty();
     });
@@ -974,10 +1028,14 @@ fn find_preset(query: &str) -> Option<DynPlace> {
 }
 
 fn distance_km(lat1: i32, lon1: i32, lat2: i32, lon2: i32) -> u32 {
+    const PI: f64 = 3.141_592_653_589_793;
     let dlat = (lat1 - lat2).unsigned_abs() as u64;
-    let dlon = (lon1 - lon2).unsigned_abs() as u64;
+    let dlon_raw = (lon1 - lon2).unsigned_abs() as u64;
+    let dlon = dlon_raw.min(36_000_000u64.saturating_sub(dlon_raw));
+    let mid_lat_rad = (((lat1 as i64 + lat2 as i64) as f64) * 0.5e-5).clamp(-85.0, 85.0) * (PI / 180.0);
+    let lon_m_per_e5 = ((1113.2 * cos_rad(mid_lat_rad).clamp(0.05, 1.0)) + 0.5) as u64;
     let dy_m = (dlat * 1111) / 1000;
-    let dx_m = (dlon * 1044) / 1000;
+    let dx_m = (dlon * lon_m_per_e5) / 1000;
     let dist_m = isqrt64(dx_m * dx_m + dy_m * dy_m);
     ((dist_m + 500) / 1000) as u32
 }
@@ -1107,41 +1165,53 @@ impl OsService for MapService {
     }
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
-        if let Some(arg) = cmd.strip_prefix("go:") {
+        fn resolve_place_cmd(arg: &str, as_route: bool) -> &'static str {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
             let query = super::resolve_arg(arg, &mut buf);
             if query.is_empty() {
-                return Some("Enter a place or address");
+                return if as_route {
+                    "Enter destination address"
+                } else {
+                    "Enter a place or address"
+                };
+            }
+            if let Some(place) = parse_coord_pair(query) {
+                apply_resolved_place(place, as_route);
+                MAP.with(|m| {
+                    m.search_status = if as_route { "Route ready" } else { "Found" };
+                });
+                mark_ui_dirty();
+                return if as_route {
+                    "Route to coordinates"
+                } else {
+                    "Centered on coordinates"
+                };
             }
             #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
             if super::net::any_online() {
-                return Some(spawn_online_search(query, false));
+                return spawn_online_search(query, as_route);
             }
             if let Some(place) = find_preset(query) {
-                apply_resolved_place(place, false);
+                apply_resolved_place(place, as_route);
                 mark_ui_dirty();
-                return Some("Offline preset loaded");
+                return if as_route {
+                    "Route calculated (offline)"
+                } else {
+                    "Offline preset loaded"
+                };
             }
             MAP.with(|m| m.search_status = "Offline");
-            return Some("Connect Wi-Fi/ETH to search online");
+            if as_route {
+                "Connect Wi-Fi/ETH to route online"
+            } else {
+                "Connect Wi-Fi/ETH to search online"
+            }
+        }
+        if let Some(arg) = cmd.strip_prefix("go:") {
+            return Some(resolve_place_cmd(arg, false));
         }
         if let Some(arg) = cmd.strip_prefix("route:") {
-            let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let query = super::resolve_arg(arg, &mut buf);
-            if query.is_empty() {
-                return Some("Enter destination address");
-            }
-            #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-            if super::net::any_online() {
-                return Some(spawn_online_search(query, true));
-            }
-            if let Some(place) = find_preset(query) {
-                apply_resolved_place(place, true);
-                mark_ui_dirty();
-                return Some("Route calculated (offline)");
-            }
-            MAP.with(|m| m.search_status = "Offline");
-            return Some("Connect Wi-Fi/ETH to route online");
+            return Some(resolve_place_cmd(arg, true));
         }
         match cmd {
             "zoom_in" => {

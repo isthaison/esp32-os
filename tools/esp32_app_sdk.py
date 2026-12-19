@@ -741,12 +741,53 @@ def _normalize_expr(expr: str, refs: set[str] | None = None) -> str:
     if refs:
         for r in refs:
             e = re.sub(rf"\b{re.escape(r)}\.current\b", r, e)
+    # Expand backtick template literals outside quotes into double-quoted "{var}" strings
+    if "`" in e:
+        tpl_out: list[str] = []
+        quote: str | None = None
+        i = 0
+        en = len(e)
+        while i < en:
+            ch = e[i]
+            if quote:
+                tpl_out.append(ch)
+                if ch == "\\" and i + 1 < en:
+                    tpl_out.append(e[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                i += 1
+            elif ch in ('"', "'"):
+                quote = ch
+                tpl_out.append(ch)
+                i += 1
+            elif ch == "`":
+                j = i + 1
+                while j < en:
+                    if e[j] == "\\" and j + 1 < en:
+                        j += 2
+                        continue
+                    if e[j] == "`":
+                        break
+                    j += 1
+                if j < en:
+                    expanded = _expand_template_literal(e[i : j + 1], refs)
+                    tpl_out.append('"' + expanded.replace('"', "'") + '"')
+                    i = j + 1
+                else:
+                    tpl_out.append(ch)
+                    i += 1
+            else:
+                tpl_out.append(ch)
+                i += 1
+        e = "".join(tpl_out)
     e = e.replace("===", "==").replace("!==", "!=")
     e = re.sub(r"\btrue\b", "1", e)
     e = re.sub(r"\bfalse\b", "0", e)
     # Strip whitespace outside of string literals
     out: list[str] = []
-    quote: str | None = None
+    quote = None
     for ch in e:
         if quote:
             out.append(ch)
@@ -854,6 +895,7 @@ def _compile_js_stmt(
     const_arrays: dict[str, list] | None = None,
     named_handlers: dict[str, str] | None = None,
     depth: int = 0,
+    param_handlers: dict[str, tuple[list[str], str]] | None = None,
 ) -> str:
     s = stmt.strip().rstrip(";")
     if not s or depth > 6:
@@ -891,7 +933,9 @@ def _compile_js_stmt(
     def compile_sub_block(raw_block: str) -> list[str]:
         res: list[str] = []
         for sub in _split_js_stmts(raw_block):
-            c = _compile_js_stmt(sub, setters, refs, reducers, const_arrays, named_handlers, depth + 1)
+            c = _compile_js_stmt(
+                sub, setters, refs, reducers, const_arrays, named_handlers, depth + 1, param_handlers
+            )
             if c:
                 res.append(c)
         return flatten_vm_stmts(res)
@@ -963,9 +1007,9 @@ def _compile_js_stmt(
             hparts = header.split(";")
             if len(hparts) == 3:
                 init_src, cond_src, step_src = (p.strip() for p in hparts)
-                init_c = _compile_js_stmt(init_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1) if init_src else ""
+                init_c = _compile_js_stmt(init_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1, param_handlers) if init_src else ""
                 cond_c = _normalize_expr(cond_src, refs) if cond_src else "1"
-                step_c = _compile_js_stmt(step_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1) if step_src else ""
+                step_c = _compile_js_stmt(step_src, setters, refs, reducers, const_arrays, named_handlers, depth + 1, param_handlers) if step_src else ""
                 body_stmts = compile_sub_block(body_src)
                 body_stmts = _inject_for_continue_step(body_stmts, step_c)
                 seq: list[str] = []
@@ -1180,9 +1224,12 @@ def _compile_js_stmt(
     m = re.match(rf'^NativeModules\.Fs\.installSd\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"fs:sd_install:{_arg_val(m, 1)}"
-    m = re.match(rf'^NativeModules\.Fs\.(save|append|load)\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
+    m = re.match(
+        rf'^NativeModules\.Fs\.(save|append|load)\(\s*{_STR_OR_TPL_OR_ID}\s*,\s*{_STR_OR_TPL_OR_ID}\s*\)$',
+        s,
+    )
     if m:
-        return f"fs:{m.group(1)}:{_arg_val(m, 2)}:{_arg_val(m, 4)}"
+        return f"fs:{m.group(1)}:{_arg_val_tpl(m, 2, refs)}:{_arg_val_tpl(m, 6, refs)}"
     m = re.match(rf'^NativeModules\.Fs\.remove\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"fs:rm:{_arg_val(m, 1)}"
@@ -1477,22 +1524,40 @@ def _compile_js_stmt(
             act_map = reducers[m.group(1)]
             if m.group(2) in act_map:
                 return act_map[m.group(2)]
-    # Support useState setter (direct value or functional updater `setX(prev => prev + 1)`)
+    # Support useState setter (direct value, template literal, or functional updater `setX(prev => ...)` / `setX((p: T) => { return ...; })`)
     m = re.match(r"^([a-zA-Z0-9_]+)\(([\s\S]+)\)$", s)
     if m and m.group(1) in setters:
         var = setters[m.group(1)]
         arg = m.group(2).strip()
-        fn_m = re.match(r"^\(?\s*([a-zA-Z0-9_]+)\s*\)?\s*=>\s*([\s\S]+)$", arg)
+        fn_m = re.match(r"^\(?\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^)]+)?\s*\)?\s*=>\s*([\s\S]+)$", arg)
         if fn_m:
-            param, body_expr = fn_m.group(1), fn_m.group(2)
+            param, body_expr = fn_m.group(1), fn_m.group(2).strip()
+            if body_expr.startswith("{") and body_expr.endswith("}"):
+                ret_m = re.fullmatch(r"return\s+([\s\S]+?)\s*;?", body_expr[1:-1].strip())
+                if ret_m:
+                    body_expr = ret_m.group(1).strip()
             body_expr = re.sub(rf"\b{re.escape(param)}\b", var, body_expr)
             return f"set {var}={_normalize_expr(body_expr, refs)}"
         return f"set {var}={_normalize_expr(arg, refs)}"
-    # Support calling a local named helper function `myHelper()`
-    if named_handlers:
-        m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\(\s*\)$", s)
-        if m and m.group(1) in named_handlers:
-            return ";".join(compile_sub_block(named_handlers[m.group(1)]))
+    # Support calling local zero-arg or parameterized helper functions `fn(...)`
+    m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\(([\s\S]*)\)$", s)
+    if m:
+        fname, raw_args = m.group(1), m.group(2).strip()
+        if not raw_args and named_handlers and fname in named_handlers:
+            return ";".join(compile_sub_block(named_handlers[fname]))
+        if param_handlers and fname in param_handlers:
+            pnames, hbody = param_handlers[fname]
+            call_args = _split_top_level_commas(raw_args) if raw_args else []
+            if len(call_args) >= len(pnames):
+                bindings: dict[str, object] = {}
+                for pn, av in zip(pnames, call_args):
+                    av_s = av.strip()
+                    if len(av_s) >= 2 and av_s[0] == "`" and av_s[-1] == "`":
+                        bindings[pn] = _expand_template_literal(av_s, refs)
+                    else:
+                        bindings[pn] = _parse_js_value(av_s)
+                sub_body = _subst_call_args(hbody, bindings)
+                return ";".join(compile_sub_block(sub_body))
     # Support local variable declarations & arithmetic shorthands inside functions/loops:
     # `let i = 0`, `i++`, `i--`, `sum += i`, `i = i + 1`
     m = re.match(r"^(?:let|var|const)\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*:\s*[^=]+)?\s*=\s*(.+)$", s)
@@ -2403,6 +2468,63 @@ def _parse_arrow_callback(raw: str) -> tuple[str, list[str], str | None, str] | 
     return ("ident", [ident], idx_name, rhs)
 
 
+def _subst_call_args(body: str, bindings: dict[str, object]) -> str:
+    """Substitute parameterized helper arguments quote-aware, including `${...}` inside template literals."""
+    if not bindings:
+        return body
+    out: list[str] = []
+    chunk: list[str] = []
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch in ('"', "'"):
+            if chunk:
+                out.append(_subst_js_expr("".join(chunk), bindings, None, 0))
+                chunk.clear()
+            j = i + 1
+            while j < n:
+                if body[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if body[j] == ch:
+                    j += 1
+                    break
+                j += 1
+            out.append(body[i:j])
+            i = j
+        elif ch == "`":
+            if chunk:
+                out.append(_subst_js_expr("".join(chunk), bindings, None, 0))
+                chunk.clear()
+            j = i + 1
+            while j < n:
+                if body[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if body[j] == "`":
+                    break
+                j += 1
+            if j < n:
+                tpl_inner = body[i + 1 : j]
+                tpl_sub = re.sub(
+                    r"\$\{([^}]+)\}",
+                    lambda m: "${" + _subst_js_expr(m.group(1), bindings, None, 0) + "}",
+                    tpl_inner,
+                )
+                out.append("`" + tpl_sub + "`")
+                i = j + 1
+            else:
+                out.append(ch)
+                i += 1
+        else:
+            chunk.append(ch)
+            i += 1
+    if chunk:
+        out.append(_subst_js_expr("".join(chunk), bindings, None, 0))
+    return "".join(out)
+
+
 def _subst_js_expr(expr: str, bindings: dict[str, object], idx_name: str | None, idx_val: int) -> str:
     """Substitute loop variables inside a JS expression (props, onPress, nested .map() targets)."""
     out = expr
@@ -3020,6 +3142,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     refs: set[str] = set()
     reducers: dict[str, dict[str, str]] = {}
     named_handlers: dict[str, str] = {}
+    param_handlers: dict[str, tuple[list[str], str]] = {}
     handler_cache: dict[str, str] = {}
     sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
@@ -3027,10 +3150,24 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     def compile_body(raw_body: str) -> list[str]:
         compiled: list[str] = []
         for st in _split_js_stmts(raw_body):
-            c = _compile_js_stmt(st, setters, refs, reducers, const_arrays, named_handlers)
+            c = _compile_js_stmt(
+                st, setters, refs, reducers, const_arrays, named_handlers, param_handlers=param_handlers
+            )
             if c:
                 compiled.append(c)
         return compiled
+
+    def _register_handler(name: str, raw_params: str, body: str) -> None:
+        pnames = [
+            p.split("=")[0].split(":")[0].strip()
+            for p in _split_top_level_commas(raw_params)
+            if p.strip()
+        ]
+        if not pnames:
+            if name not in named_handlers:
+                named_handlers[name] = body
+        elif name not in param_handlers:
+            param_handlers[name] = (pnames, body)
 
     def _norm_state_init(init: str) -> str:
         if init == "true":
@@ -3039,11 +3176,13 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             return "0"
         if len(init) >= 2 and init[0] == "'" and init[-1] == "'":
             return f'"{init[1:-1]}"'
+        if len(init) >= 2 and init[0] == "`" and init[-1] == "`":
+            return '"' + _expand_template_literal(init).replace('"', "'") + '"'
         return init
 
-    # 1. useState(number | "string" | 'string' | boolean) with optional <T> generic
+    # 1. useState(number | "string" | 'string' | `tpl` | boolean) with optional <T> generic
     for m in re.finditer(
-        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)",
+        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|`[^`]*`|true|false)\s*\)",
         tsx_source,
     ):
         var, setter, init = m.group(1), m.group(2), _norm_state_init(m.group(3))
@@ -3087,9 +3226,9 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 act_map[act_name] = f"set {var}={_normalize_expr(ret_expr, refs)}"
         reducers[dispatch_fn] = act_map
 
-    # 2. useRef(number | "string" | 'string' | boolean) with optional <T> generic
+    # 2. useRef(number | "string" | 'string' | `tpl` | boolean) with optional <T> generic
     for m in re.finditer(
-        r"const\s+([a-zA-Z0-9_]+)\s*=\s*useRef(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)",
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*useRef(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|`[^`]*`|true|false)\s*\)",
         tsx_source,
     ):
         var, init = m.group(1), _norm_state_init(m.group(2))
@@ -3112,40 +3251,41 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         expr = _normalize_expr(_unwrap_parens(body_s), refs)
         out_lines.append(f"MEMO|{m.group(1)}={expr}")
 
-    # 4. useCallback(() => { ... } | () => expr, [deps]) with optional <T> generic
+    # 4. useCallback((...params) => { ... } | => expr, [deps]) with optional <T> generic
     for m, args in _iter_hook_calls(comp_body, r"([a-zA-Z0-9_]+)", "useCallback"):
         if not args:
             continue
-        fn_m = re.match(r"^\(\s*\)\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$", args[0])
+        fn_m = re.match(r"^\(([^)]*)\)\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$", args[0])
         if not fn_m:
             continue
-        cb_body = fn_m.group(1).strip()
+        cb_body = fn_m.group(2).strip()
         if cb_body.startswith("{") and cb_body.endswith("}"):
             cb_body = cb_body[1:-1].strip()
-        named_handlers[m.group(1)] = cb_body
+        _register_handler(m.group(1), fn_m.group(1), cb_body)
 
-    # 5. Collect named arrow handlers: `const handleSnap = () => { ... };` or `const fn = () => expr;`
+    # 5. Collect named arrow handlers: `const fn = (a: string) => { ... };` or `const fn = () => expr;`
     for m in re.finditer(
-        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(\s*\)\s*=>\s*",
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*\(([^)]*)\)\s*(?::\s*[^=]+)?=>\s*",
         comp_body,
     ):
-        if m.group(1) not in named_handlers:
-            rest_idx = m.end()
-            if rest_idx < len(comp_body) and comp_body[rest_idx] == "{":
-                blk = _extract_balanced_block(comp_body, rest_idx, "{", "}")
-                if blk:
-                    named_handlers[m.group(1)] = blk[0]
-            else:
-                em = re.match(r"([^;\n]+)", comp_body[rest_idx:])
-                if em:
-                    named_handlers[m.group(1)] = em.group(1).strip()
-
-    # 5b. Collect local `function helperName() { ... }` declarations inside component body
-    for m in re.finditer(r"\bfunction\s+([a-z_][a-zA-Z0-9_]*)\s*\(\s*\)\s*(?::\s*[^{]+)?\{", comp_body):
-        if m.group(1) not in named_handlers:
-            blk = _extract_balanced_block(comp_body, m.end() - 1, "{", "}")
+        hname, raw_params = m.group(1), m.group(2)
+        if hname.endswith("App") or hname[0].isupper():
+            continue
+        rest_idx = m.end()
+        if rest_idx < len(comp_body) and comp_body[rest_idx] == "{":
+            blk = _extract_balanced_block(comp_body, rest_idx, "{", "}")
             if blk:
-                named_handlers[m.group(1)] = blk[0]
+                _register_handler(hname, raw_params, blk[0])
+        else:
+            em = re.match(r"([^;\n]+)", comp_body[rest_idx:])
+            if em:
+                _register_handler(hname, raw_params, em.group(1).strip())
+
+    # 5b. Collect local `function helperName(a: T) { ... }` declarations inside component body
+    for m in re.finditer(r"\bfunction\s+([a-z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{", comp_body):
+        blk = _extract_balanced_block(comp_body, m.end() - 1, "{", "}")
+        if blk:
+            _register_handler(m.group(1), m.group(2), blk[0])
 
     # 6. useInterval(() => { ... }, ms)
     for m in re.finditer(r"useInterval\(\s*\(\s*\)\s*=>\s*\{", tsx_source):
@@ -4626,7 +4766,58 @@ const styles = StyleSheet.create({
         print("TPL NET/MAP VALIDATOR FAILED:", tpl_net_map_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + len(tpl_net_map_expected) + 3
+    # 23. Parameterized helpers, template-literal setters, block updaters & Fs template args
+    param_helper_tsx = '''
+    import { useState, useCallback, SafeAreaView, View, TouchableOpacity, Text, NativeModules, fetch } from "@esp32-os/react-native";
+    const CITIES = [{ lbl: "SG", q: "Ho Chi Minh" }];
+    export default function ParamHelperTest() {
+      const [city, setCity] = useState("Hanoi");
+      const [status, setStatus] = useState(`Idle`);
+      const [count, setCount] = useState(0);
+      const pickCity = (q: string) => {
+        setCity(q);
+        setStatus(`City: ${q}`);
+        fetch(`http://wttr.in/${q}?format=3`).then((t) => setStatus(t));
+      };
+      const logBeep = useCallback((freq: number, ms: number) => {
+        NativeModules.Audio.beep(freq, ms);
+        setCount((c: number) => { return c + 1; });
+      }, [count]);
+      function appendLog(tag: string) {
+        NativeModules.Fs.append("sensor.csv", `${board}:${tag}`);
+      }
+      return (
+        <SafeAreaView title="ParamHelper">
+          <View>
+            {CITIES.map((c) => (
+              <TouchableOpacity key={c.lbl} onPress={() => pickCity(c.q)}><Text>{c.lbl}</Text></TouchableOpacity>
+            ))}
+            <TouchableOpacity onPress={() => pickCity(city)}><Text>Cur</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => logBeep(880, 120)}><Text>Beep</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => appendLog(`${city}`)}><Text>Save</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    param_helper_out = compile_tsx_to_eapp(param_helper_tsx)
+    param_helper_expected = [
+        'STATE|status="Idle"',
+        'set city="Ho Chi Minh";set status="City: Ho Chi Minh";net:fetch:status:http://wttr.in/Ho Chi Minh?format=3',
+        'set city=city;set status="City: {city}";net:fetch:status:http://wttr.in/{city}?format=3',
+        "beep:880:120;set count=count+1",
+        "fs:append:sensor.csv:{board}:{city}",
+    ]
+    for exp in param_helper_expected:
+        if exp not in param_helper_out:
+            print(f"PARAM HELPER TEST FAILED: missing '{exp}' in:\n{param_helper_out}", file=sys.stderr)
+            return 1
+    param_helper_errs = validate_eapp_text("param_helper_test", param_helper_out)
+    if param_helper_errs:
+        print("PARAM HELPER VALIDATOR FAILED:", param_helper_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + len(tpl_net_map_expected) + len(param_helper_expected) + 3
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

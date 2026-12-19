@@ -26,6 +26,11 @@ export default function WeatherApp() {
   const [url, setUrl] = useState("http://wttr.in/Hanoi?format=3");
   const [weather, setWeather] = useState("Tap a city or Fetch to load live weather");
 
+  const selectCity = (q: string) => {
+    setCity(q);
+    fetch(`http://wttr.in/${q}?format=3`).then((t) => setWeather(t));
+  };
+
   return (
     <Navigator initial="main" icon="wifi">
       <Screen name="main" title="Weather" subtitle="{clock} · {net_link}">
@@ -39,10 +44,7 @@ export default function WeatherApp() {
               <TouchableOpacity
                 key={c.label}
                 variant="secondary"
-                onPress={() => {
-                  setCity(c.q);
-                  fetch(`http://wttr.in/${c.q}?format=3`).then((t) => setWeather(t));
-                }}
+                onPress={() => selectCity(c.q)}
               >
                 <Text>{c.label}</Text>
               </TouchableOpacity>

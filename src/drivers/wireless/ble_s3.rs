@@ -459,14 +459,24 @@ pub fn request_connect(addr: [u8; 6]) -> bool {
 }
 
 pub fn request_disconnect() -> bool {
-    STATE.with(|s| {
-        let BleConnectionState::Connected { addr, handle } = s.connection else {
-            return false;
-        };
-        s.disconnect_requested = Some(handle);
-        s.connection = BleConnectionState::Disconnecting { addr, handle };
-        true
-    })
+    let changed = STATE.with(|s| match s.connection {
+        BleConnectionState::Connected { addr, handle } => {
+            s.disconnect_requested = Some(handle);
+            s.connection = BleConnectionState::Disconnecting { addr, handle };
+            true
+        }
+        BleConnectionState::Connecting { .. } | BleConnectionState::Failed { .. } => {
+            s.connect_requested = None;
+            s.connection = BleConnectionState::Disconnected;
+            true
+        }
+        BleConnectionState::Disconnected | BleConnectionState::Disconnecting { .. } => false,
+    });
+    if changed {
+        #[cfg(feature = "has-display")]
+        crate::gui::mark_dirty();
+    }
+    changed
 }
 
 async fn send_hci_cmd(

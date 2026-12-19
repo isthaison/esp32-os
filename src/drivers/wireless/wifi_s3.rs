@@ -150,17 +150,46 @@ pub fn connection_info() -> Option<ConnectionInfo> {
     STATE.with(|s| s.connection_info)
 }
 
-/// Request an asynchronous disconnect from the current Wi-Fi AP.
+/// Request an asynchronous disconnect or cancel an in-flight/failed Wi-Fi connection.
 pub fn request_disconnect() -> bool {
-    STATE.with(|s| {
-        if !s.ready || !matches!(s.connect_status, ConnectStatus::Connected) {
+    let changed = STATE.with(|s| {
+        if !s.ready {
             return false;
         }
-        s.disconnect_requested = true;
-        s.connect_requested = false;
-        s.connect_status = ConnectStatus::Disconnecting;
-        true
-    })
+        match s.connect_status {
+            ConnectStatus::Connected => {
+                s.disconnect_requested = true;
+                s.connect_requested = false;
+                s.connect_status = ConnectStatus::Disconnecting;
+                true
+            }
+            ConnectStatus::Connecting => {
+                s.disconnect_requested = true;
+                s.connect_requested = false;
+                s.connect_status = ConnectStatus::Disconnecting;
+                s.connection_info = None;
+                s.target_ssid_len = 0;
+                s.target_pass = [0; 64];
+                s.target_pass_len = 0;
+                true
+            }
+            ConnectStatus::Failed => {
+                s.connect_requested = false;
+                s.connect_status = ConnectStatus::Idle;
+                s.connection_info = None;
+                s.target_ssid_len = 0;
+                s.target_pass = [0; 64];
+                s.target_pass_len = 0;
+                true
+            }
+            ConnectStatus::Idle | ConnectStatus::Disconnecting => false,
+        }
+    });
+    #[cfg(feature = "has-display")]
+    if changed {
+        crate::gui::mark_dirty();
+    }
+    changed
 }
 
 /// Request an asynchronous Wi-Fi STA connection with `ssid` and `password` and save to flash.
@@ -210,7 +239,12 @@ async fn wifi_task(mut controller: WifiController<'static>) {
         });
 
         if do_disconnect {
-            match controller.disconnect_async().await {
+            let disconn_res = if controller.is_connected() {
+                controller.disconnect_async().await.map(|_| ())
+            } else {
+                Ok(())
+            };
+            match disconn_res {
                 Ok(_) => {
                     STATE.with(|s| {
                         s.connect_status = ConnectStatus::Idle;
@@ -227,7 +261,7 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                         s.connect_status = if controller.is_connected() {
                             ConnectStatus::Connected
                         } else {
-                            ConnectStatus::Failed
+                            ConnectStatus::Idle
                         };
                     });
                 }
@@ -317,14 +351,20 @@ async fn wifi_task(mut controller: WifiController<'static>) {
                 }
                 _ => None,
             };
-            STATE.with(|s| match connected {
-                Some(info) => {
-                    s.connect_status = ConnectStatus::Connected;
-                    s.connection_info = Some(info);
+            STATE.with(|s| {
+                // Skip updating status if a disconnect/cancel or newer connect request preempted this attempt.
+                if s.disconnect_requested || s.connect_requested || s.connect_status != ConnectStatus::Connecting {
+                    return;
                 }
-                None => {
-                    s.connect_status = ConnectStatus::Failed;
-                    s.connection_info = None;
+                match connected {
+                    Some(info) => {
+                        s.connect_status = ConnectStatus::Connected;
+                        s.connection_info = Some(info);
+                    }
+                    None => {
+                        s.connect_status = ConnectStatus::Failed;
+                        s.connection_info = None;
+                    }
                 }
             });
             kprintln!(

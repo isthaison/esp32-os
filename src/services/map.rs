@@ -225,19 +225,60 @@ struct CachedTile {
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+const MAX_FAILED_TILES: usize = 8;
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+const TILE_RETRY_BACKOFF_MS: u64 = 8_000;
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 struct TileStore {
     tiles: Vec<CachedTile>,
     tick: u32,
-    failed_key: Option<TileKey>,
-    failed_at_ms: u64,
+    failed: [Option<(TileKey, u64)>; MAX_FAILED_TILES],
+    failed_cursor: usize,
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+impl TileStore {
+    fn is_backed_off(&self, key: TileKey, now_ms: u64) -> bool {
+        self.failed.iter().any(|slot| {
+            matches!(slot, Some((k, at)) if *k == key && now_ms.saturating_sub(*at) < TILE_RETRY_BACKOFF_MS)
+        })
+    }
+
+    fn record_failure(&mut self, key: TileKey, now_ms: u64) {
+        if let Some(slot) = self
+            .failed
+            .iter_mut()
+            .find(|slot| matches!(slot, Some((k, _)) if *k == key))
+        {
+            *slot = Some((key, now_ms));
+            return;
+        }
+        let idx = self.failed_cursor % MAX_FAILED_TILES;
+        self.failed[idx] = Some((key, now_ms));
+        self.failed_cursor = (idx + 1) % MAX_FAILED_TILES;
+    }
+
+    fn clear_failure(&mut self, key: TileKey) {
+        for slot in &mut self.failed {
+            if matches!(slot, Some((k, _)) if *k == key) {
+                *slot = None;
+            }
+        }
+    }
+
+    fn clear_failures(&mut self) {
+        self.failed = [None; MAX_FAILED_TILES];
+        self.failed_cursor = 0;
+    }
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 static TILE_STORE: Mutex<TileStore> = Mutex::new(TileStore {
     tiles: Vec::new(),
     tick: 0,
-    failed_key: None,
-    failed_at_ms: 0,
+    failed: [None; MAX_FAILED_TILES],
+    failed_cursor: 0,
 });
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -780,7 +821,7 @@ fn apply_resolved_place(place: DynPlace, as_route: bool) {
         }
     });
     #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-    TILE_STORE.with(|st| st.failed_key = None);
+    TILE_STORE.with(|st| st.clear_failures());
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -794,13 +835,7 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
     }
     let now_ms = crate::kernel::time::millis();
     let skip = TILE_STORE.with(|st| {
-        if st.tiles.iter().any(|t| t.key == key) {
-            return true;
-        }
-        if st.failed_key == Some(key) && now_ms.saturating_sub(st.failed_at_ms) < 8_000 {
-            return true;
-        }
-        false
+        st.tiles.iter().any(|t| t.key == key) || st.is_backed_off(key, now_ms)
     });
     if skip {
         return;
@@ -853,22 +888,18 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
                                         pixels,
                                     });
                                 }
-                                st.failed_key = None;
+                                st.clear_failure(key);
                             });
                             MAP.with(|m| m.tile_status = "Live");
                         } else {
-                            TILE_STORE.with(|st| {
-                                st.failed_key = Some(key);
-                                st.failed_at_ms = crate::kernel::time::millis();
-                            });
+                            let now_ms = crate::kernel::time::millis();
+                            TILE_STORE.with(|st| st.record_failure(key, now_ms));
                             MAP.with(|m| m.tile_status = "Decode err");
                         }
                     }
                     Err(_) => {
-                        TILE_STORE.with(|st| {
-                            st.failed_key = Some(key);
-                            st.failed_at_ms = crate::kernel::time::millis();
-                        });
+                        let now_ms = crate::kernel::time::millis();
+                        TILE_STORE.with(|st| st.record_failure(key, now_ms));
                         MAP.with(|m| m.tile_status = "Retry");
                     }
                 }
@@ -877,10 +908,8 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
                 return;
             }
         }
-        TILE_STORE.with(|st| {
-            st.failed_key = Some(key);
-            st.failed_at_ms = crate::kernel::time::millis();
-        });
+        let now_ms = crate::kernel::time::millis();
+        TILE_STORE.with(|st| st.record_failure(key, now_ms));
         MAP.with(|m| m.tile_status = "Timeout");
         TILE_FETCH_BUSY.store(false, Ordering::Release);
         mark_ui_dirty();
@@ -1175,7 +1204,7 @@ impl OsService for MapService {
                 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
                 TILE_STORE.with(|st| {
                     st.tiles.clear();
-                    st.failed_key = None;
+                    st.clear_failures();
                 });
                 mark_ui_dirty();
                 Some("Refreshing Google Maps tiles...")
@@ -1229,7 +1258,7 @@ pub fn touch_view(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
     // Top-left place chip clears failed tile retries and refreshes tiles
     if y >= iy && y <= iy + 36 && x >= ix && x <= ix + 240 {
         #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-        TILE_STORE.with(|st| st.failed_key = None);
+        TILE_STORE.with(|st| st.clear_failures());
         return true;
     }
 
@@ -1477,9 +1506,7 @@ pub fn draw_view(
                             canvas.blit_rgb565(dst_x, dst_y, 256, 256, &tile.pixels, (ix, iy, iw, ih));
                         }
                         live_tiles_drawn = live_tiles_drawn.saturating_add(1);
-                    } else if !(st.failed_key == Some(key)
-                        && now_ms.saturating_sub(st.failed_at_ms) < 8_000)
-                    {
+                    } else if !st.is_backed_off(key, now_ms) {
                         let dist = (tx_raw - center_tx).abs() + (ty - center_ty).abs();
                         if best_missing.map_or(true, |(bd, _)| dist < bd) {
                             best_missing = Some((dist, key));

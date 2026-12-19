@@ -1866,6 +1866,7 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
             s.ble_enabled = live_ble_enabled(fallback);
             s.ble_enabled
         });
+        #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
         crate::kernel::config::set_ble(on, false);
         show_toast(status.unwrap_or(if on { "Bluetooth ON" } else { "Bluetooth OFF" }));
     } else if in_rect(x, y, layout.dnd) {

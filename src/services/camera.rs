@@ -63,28 +63,29 @@ impl OsService for CameraService {
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
         match cmd {
-            "capture" | "snap" => match camera::capture_photo() {
-                Ok(_) => Some("Saved /home/photo.ppm"),
-                Err(e) => Some(e),
-            },
-            "clear" => match camera::clear_photo() {
-                Ok(()) => Some("Photo deleted"),
-                Err(e) => Some(e),
-            },
+            "capture" | "snap" => super::dirty_result(
+                camera::capture_photo().map(|_| ()),
+                "Saved /home/photo.ppm",
+            ),
+            "clear" => super::dirty_result(camera::clear_photo(), "Photo deleted"),
             "filter" => {
                 let _ = camera::cycle_filter();
+                super::mark_ui_dirty();
                 Some("Camera filter cycled")
             }
             "zoom" => {
                 let z = camera::toggle_zoom();
+                super::mark_ui_dirty();
                 Some(if z { "Zoom 2x" } else { "Zoom 1x" })
             }
             "ev+" => {
                 let _ = camera::adjust_exposure(1);
+                super::mark_ui_dirty();
                 Some("Exposure +")
             }
             "ev-" => {
                 let _ = camera::adjust_exposure(-1);
+                super::mark_ui_dirty();
                 Some("Exposure -")
             }
             _ => None,

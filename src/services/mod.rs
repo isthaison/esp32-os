@@ -96,6 +96,27 @@ pub fn resolve_or_expand(arg: &str, out: &mut dyn Write) {
     }
 }
 
+/// Schedule a GUI redraw on display-equipped boards after a service state mutation.
+#[inline]
+pub(crate) fn mark_ui_dirty() {
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
+}
+
+/// Convert a service `Result<(), &str>` to an optional UI toast while invalidating the GUI on success.
+pub(crate) fn dirty_result(
+    res: Result<(), &'static str>,
+    ok_msg: &'static str,
+) -> Option<&'static str> {
+    match res {
+        Ok(()) => {
+            mark_ui_dirty();
+            Some(ok_msg)
+        }
+        Err(e) => Some(e),
+    }
+}
+
 /// Uniform interface implemented by every OS capability service.
 pub trait OsService: Sync {
     /// Unique service identifier & `NativeModules` namespace (e.g. `"net"`, `"ble"`, `"pkg"`).

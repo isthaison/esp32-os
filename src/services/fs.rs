@@ -118,10 +118,7 @@ impl OsService for FsService {
 
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if cmd == "mount_sd" {
-            return match crate::drivers::sdcard::remount() {
-                Ok(_) => Some("SD card mounted (/sd)"),
-                Err(e) => Some(e),
-            };
+            return super::dirty_result(crate::drivers::sdcard::remount().map(|_| ()), "SD card mounted (/sd)");
         }
         if let Some(rest) = cmd.strip_prefix("append:") {
             if let Some((file_arg, payload)) = rest.split_once(':') {
@@ -141,10 +138,7 @@ impl OsService for FsService {
                         expanded.push_str(payload);
                     }
                 }
-                return match storage::append_line(file, expanded.as_bytes()) {
-                    Ok(()) => Some("Appended to Flash"),
-                    Err(e) => Some(e),
-                };
+                return super::dirty_result(storage::append_line(file, expanded.as_bytes()), "Appended to Flash");
             }
         }
         if let Some(rest) = cmd.strip_prefix("save:") {
@@ -156,10 +150,7 @@ impl OsService for FsService {
                 }
                 let mut buf = [0u8; app_vm::MAX_STR_LEN];
                 let len = app_vm::read_str(key, &mut buf).unwrap_or(0);
-                return match storage::write(file, &buf[..len]) {
-                    Ok(()) => Some("Saved to Flash"),
-                    Err(e) => Some(e),
-                };
+                return super::dirty_result(storage::write(file, &buf[..len]), "Saved to Flash");
             }
         }
         if let Some(rest) = cmd.strip_prefix("sd_load:") {
@@ -262,10 +253,7 @@ impl OsService for FsService {
             let dst_len = sanitize_flash_name(file, &mut dst_buf);
             let dst = core::str::from_utf8(&dst_buf[..dst_len]).unwrap_or("sd_file");
             return match sd_read_checked(file, storage::MAX_FILE_SIZE, "File exceeds 4 KiB /home limit") {
-                Ok(buf) => match storage::write(dst, &buf) {
-                    Ok(()) => Some("Imported to /home"),
-                    Err(e) => Some(e),
-                },
+                Ok(buf) => super::dirty_result(storage::write(dst, &buf), "Imported to /home"),
                 Err(e) => Some(e),
             };
         }
@@ -334,10 +322,7 @@ impl OsService for FsService {
             if name.is_empty() {
                 return Some("Select a file first");
             }
-            return match storage::remove(name) {
-                Ok(()) => Some("File removed"),
-                Err(e) => Some(e),
-            };
+            return super::dirty_result(storage::remove(name), "File removed");
         }
         None
     }

@@ -843,14 +843,26 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
     }
 }
 
+/// Wrap longitude fixed-point (`1e-5` deg) continuously across the `±180°` antimeridian.
+fn wrap_lon_e5(mut lon: i64) -> i32 {
+    while lon > 18_000_000 {
+        lon -= 36_000_000;
+    }
+    while lon < -18_000_000 {
+        lon += 36_000_000;
+    }
+    lon as i32
+}
+
 fn apply_resolved_place(place: DynPlace, as_route: bool) {
     MAP.with(|m| {
         if as_route {
             let from = m.active;
+            let dlon = wrap_lon_e5(place.lon_e5 as i64 - from.lon_e5 as i64) as i64;
             m.route_from = Some(from);
             m.route_to = Some(place);
             m.lat_e5 = (from.lat_e5 + place.lat_e5) / 2;
-            m.lon_e5 = (from.lon_e5 + place.lon_e5) / 2;
+            m.lon_e5 = wrap_lon_e5(from.lon_e5 as i64 + dlon / 2);
             let km = distance_km(from.lat_e5, from.lon_e5, place.lat_e5, place.lon_e5);
             m.zoom = if km > 1500 {
                 5
@@ -1235,12 +1247,12 @@ impl OsService for MapService {
                 None
             }
             "east" => {
-                MAP.with(|m| m.lon_e5 = (m.lon_e5 + pan_step_e5(m.zoom)).min(18_000_000));
+                MAP.with(|m| m.lon_e5 = wrap_lon_e5(m.lon_e5 as i64 + pan_step_e5(m.zoom) as i64));
                 mark_ui_dirty();
                 None
             }
             "west" => {
-                MAP.with(|m| m.lon_e5 = (m.lon_e5 - pan_step_e5(m.zoom)).max(-18_000_000));
+                MAP.with(|m| m.lon_e5 = wrap_lon_e5(m.lon_e5 as i64 - pan_step_e5(m.zoom) as i64));
                 mark_ui_dirty();
                 None
             }
@@ -1359,7 +1371,7 @@ pub fn drag_view(_rect: (i32, i32, i32, i32), step_dx: i32, step_dy: i32) -> boo
         } else {
             (dlat - 0.5) as i32
         };
-        m.lon_e5 = (m.lon_e5 - dlon_i).clamp(-18_000_000, 18_000_000);
+        m.lon_e5 = wrap_lon_e5(m.lon_e5 as i64 - dlon_i as i64);
         m.lat_e5 = (m.lat_e5 + dlat_i).clamp(-8_500_000, 8_500_000);
     });
     true
@@ -1593,9 +1605,16 @@ pub fn draw_view(
         }
     }
 
+    let world_w = (256u64 << (zoom.clamp(3, 17) as u32)) as i64;
     let project = |p_lat: i32, p_lon: i32| -> (i32, i32) {
         let (wx, wy) = lat_lon_to_world_px(p_lat, p_lon, zoom);
-        (cx + (wx - center_wx) as i32, cy + (wy - center_wy) as i32)
+        let mut dx = wx - center_wx;
+        if dx > world_w / 2 {
+            dx -= world_w;
+        } else if dx < -world_w / 2 {
+            dx += world_w;
+        }
+        (cx + dx as i32, cy + (wy - center_wy) as i32)
     };
 
     // 3. Active Google-blue route polyline

@@ -40,7 +40,10 @@ fn call_pin(
         return Some("Select an expansion pin");
     };
     Some(match op(pin) {
-        Ok(msg) => msg,
+        Ok(msg) => {
+            super::mark_ui_dirty();
+            msg
+        }
         Err(e) => e,
     })
 }
@@ -114,6 +117,7 @@ impl OsService for GpioService {
     fn call(&self, cmd: &str) -> Option<&'static str> {
         if cmd == "all_off" {
             gpio_ports::all_off();
+            super::mark_ui_dirty();
             return Some("All expansion GPIOs LOW");
         }
         if let Some(arg) = cmd.strip_prefix("high:") {

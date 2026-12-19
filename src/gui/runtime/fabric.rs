@@ -1356,10 +1356,10 @@ fn draw_script(
                 draw_template_left(canvas, x + 2, y, w - pct_w - 12, label, theme::text_dim());
                 canvas.text_right(x + w - 2, y, pct_s.as_str(), 1, bar_col);
                 let track_y = y + 14;
-                canvas.smoked_card(x, track_y, w, 14, 7, theme::surface_hi(), 185);
+                canvas.round_rect(x, track_y, w, 14, 7, theme::surface_hi());
                 let fill_w = (w * val / max_val).clamp(0, w);
                 if fill_w > 0 {
-                    canvas.round_rect(x, track_y, fill_w.max(14), 14, 7, bar_col);
+                    canvas.round_rect(x, track_y, fill_w.max(14.min(w)), 14, 7, bar_col);
                 }
             }
             NodeKind::Slider {

@@ -209,9 +209,11 @@ async fn net_task(mut phy: C6StaPhy) {
         if !connected && was_connected {
             NET.with(|n| n.ip = None);
             phase = super::http::clear_link_state(
+                phase,
                 &mut iface,
                 &mut sockets,
                 Some(dhcp_handle),
+                dns_handle,
                 tcp_handle,
                 &HTTP,
             );
@@ -227,6 +229,7 @@ async fn net_task(mut phy: C6StaPhy) {
         let _ = iface.poll(instant, &mut phy, &mut sockets);
 
         match super::http::poll_dhcp_events(
+            &mut phase,
             &mut iface,
             &mut sockets,
             dhcp_handle,
@@ -242,7 +245,6 @@ async fn net_task(mut phy: C6StaPhy) {
             }
             Some(super::http::DhcpOutcome::Deconfigured) => {
                 NET.with(|n| n.ip = None);
-                phase = ClientPhase::Idle;
             }
             None => {}
         }

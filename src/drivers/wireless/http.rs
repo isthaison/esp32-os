@@ -82,7 +82,7 @@ pub struct PlainTcpConn {
 
 impl PlainTcpConn {
     pub fn new(req: HttpRequest, deadline_ms: u64) -> Self {
-        let tx_buf = build_plain_request(&req.host, &req.path, req.post_body.as_ref());
+        let tx_buf = build_plain_request(&req.host, req.port, req.use_tls, &req.path, req.post_body.as_ref());
         Self {
             req,
             tx_buf,
@@ -225,6 +225,7 @@ fn connect_or_tls<'b, D: Device>(
             sockets,
             tcp_handle,
             &req.host,
+            req.port,
             &req.path,
             req.post_body.as_ref(),
         );
@@ -247,6 +248,7 @@ pub enum DhcpOutcome {
 
 /// Poll DHCPv4 events, apply lease IP/router/DNS to `iface` + `dns_handle`, or clear link state on loss.
 pub fn poll_dhcp_events(
+    phase: &mut ClientPhase,
     iface: &mut Interface,
     sockets: &mut SocketSet<'_>,
     dhcp_handle: SocketHandle,
@@ -306,19 +308,25 @@ pub fn poll_dhcp_events(
         );
         Some(DhcpOutcome::Configured(octets))
     } else {
-        let _ = clear_link_state(iface, sockets, None, tcp_handle, mailbox);
+        let prev = core::mem::replace(phase, ClientPhase::Idle);
+        *phase = clear_link_state(prev, iface, sockets, None, dns_handle, tcp_handle, mailbox);
         Some(DhcpOutcome::Deconfigured)
     }
 }
 
-/// Tear down link IP/routes/sockets and fail any in-flight HTTP request on disconnect or DHCP loss.
+/// Tear down link IP/routes/sockets and fail any in-flight DNS/HTTP request on disconnect or DHCP loss.
 pub fn clear_link_state(
+    phase: ClientPhase,
     iface: &mut Interface,
     sockets: &mut SocketSet<'_>,
     dhcp_handle: Option<SocketHandle>,
+    dns_handle: SocketHandle,
     tcp_handle: SocketHandle,
     mailbox: &Mutex<HttpMailbox>,
 ) -> ClientPhase {
+    if let ClientPhase::Resolving { query, .. } = phase {
+        sockets.get_mut::<dns::Socket>(dns_handle).cancel_query(query);
+    }
     mailbox.with(|h| h.on_disconnect());
     iface.update_ip_addrs(|addrs| addrs.clear());
     let _ = iface.routes_mut().remove_default_ipv4_route();
@@ -1060,19 +1068,36 @@ impl<'a, 'b, D: Device> IoWrite for SmoltcpTlsStream<'a, 'b, D> {
     }
 }
 
-/// Format an HTTP/1.0 GET or POST request header block (`Connection: close`).
+/// Format an HTTP/1.0 GET or POST request header block (`Connection: close`),
+/// including `:port` in `Host:` whenever `port` differs from the scheme default (RFC 9110 §7.2).
 pub fn format_request_head(
     host: &str,
+    port: u16,
+    use_tls: bool,
     path: &str,
     post_body: Option<&(String, Vec<u8>)>,
 ) -> String {
+    let default_port = if use_tls { 443 } else { 80 };
+    let bracketed = host.contains(':') && !host.starts_with('[');
+    let mut host_hdr = String::with_capacity(host.len() + 8);
+    if bracketed {
+        host_hdr.push('[');
+        host_hdr.push_str(host);
+        host_hdr.push(']');
+    } else {
+        host_hdr.push_str(host);
+    }
+    if port != default_port && port != 0 {
+        let _ = write!(host_hdr, ":{}", port);
+    }
+
     let mut hdr = String::new();
     if let Some((ct, body)) = post_body {
         let _ = write!(
             hdr,
             "POST {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             path,
-            host,
+            host_hdr,
             ct,
             body.len()
         );
@@ -1080,7 +1105,7 @@ pub fn format_request_head(
         let _ = write!(
             hdr,
             "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: esp32-os/0.1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-            path, host
+            path, host_hdr
         );
     }
     hdr
@@ -1089,10 +1114,12 @@ pub fn format_request_head(
 /// Build complete wire bytes (headers + optional POST body) for plain TCP HTTP requests.
 pub fn build_plain_request(
     host: &str,
+    port: u16,
+    use_tls: bool,
     path: &str,
     post_body: Option<&(String, Vec<u8>)>,
 ) -> Vec<u8> {
-    let mut wire = format_request_head(host, path, post_body).into_bytes();
+    let mut wire = format_request_head(host, port, use_tls, path, post_body).into_bytes();
     if let Some((_, body)) = post_body {
         wire.extend_from_slice(body);
     }
@@ -1158,6 +1185,7 @@ pub fn run_https_request<'b, D: Device>(
     sockets: &mut SocketSet<'b>,
     tcp_handle: SocketHandle,
     host: &str,
+    port: u16,
     path: &str,
     post_body: Option<&(String, Vec<u8>)>,
 ) -> Result<Vec<u8>, &'static str> {
@@ -1203,7 +1231,7 @@ pub fn run_https_request<'b, D: Device>(
     ))
     .map_err(|_| "TLS handshake failed")?;
 
-    let hdr = format_request_head(host, path, post_body);
+    let hdr = format_request_head(host, port, true, path, post_body);
     if let Some((_, body)) = post_body {
         tls.write_all(hdr.as_bytes())
             .map_err(|_| "TLS write hdr failed")?;

@@ -186,9 +186,11 @@ async fn net_task(mut phy: WifiPhy) {
         if !connected && was_connected {
             NET.with(|n| n.ip = None);
             phase = super::http::clear_link_state(
+                phase,
                 &mut iface,
                 &mut sockets,
                 Some(dhcp_handle),
+                dns_handle,
                 tcp_handle,
                 &HTTP,
             );
@@ -204,6 +206,7 @@ async fn net_task(mut phy: WifiPhy) {
         iface.poll(ts, &mut phy, &mut sockets);
 
         match super::http::poll_dhcp_events(
+            &mut phase,
             &mut iface,
             &mut sockets,
             dhcp_handle,
@@ -219,7 +222,6 @@ async fn net_task(mut phy: WifiPhy) {
             }
             Some(super::http::DhcpOutcome::Deconfigured) => {
                 NET.with(|n| n.ip = None);
-                phase = ClientPhase::Idle;
             }
             None => {}
         }

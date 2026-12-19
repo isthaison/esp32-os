@@ -379,9 +379,11 @@ async fn eth_task(mut phy: EthPhy, mac: [u8; 6]) {
                     s.ip = None;
                 });
                 phase = super::http::clear_link_state(
+                    phase,
                     &mut iface,
                     &mut sockets,
                     Some(dhcp_handle),
+                    dns_handle,
                     tcp_handle,
                     &HTTP,
                 );
@@ -399,6 +401,7 @@ async fn eth_task(mut phy: EthPhy, mac: [u8; 6]) {
         let _ = iface.poll(now, &mut phy, &mut sockets);
 
         match super::http::poll_dhcp_events(
+            &mut phase,
             &mut iface,
             &mut sockets,
             dhcp_handle,
@@ -422,7 +425,6 @@ async fn eth_task(mut phy: EthPhy, mac: [u8; 6]) {
             }
             Some(super::http::DhcpOutcome::Deconfigured) => {
                 ETH_STATE.with(|s| s.ip = None);
-                phase = ClientPhase::Idle;
                 mark_ui_dirty();
             }
             None => {}

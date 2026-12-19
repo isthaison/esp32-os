@@ -640,8 +640,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Blit a clipped RGB565 image buffer (used for Google Maps raster tiles).
-    pub fn blit_rgb565(
+    fn blit_rgb565_rows(
         &mut self,
         x: i32,
         y: i32,
@@ -649,6 +648,7 @@ impl<'a> Canvas<'a> {
         h: i32,
         src: &[u16],
         clip: (i32, i32, i32, i32),
+        mut copy_row: impl FnMut(&mut [u16], &[u16]),
     ) {
         let (cx, cy, cw, ch) = clip;
         let x0 = x.max(cx).max(0);
@@ -665,9 +665,42 @@ impl<'a> Canvas<'a> {
             let src_off = sy * w as usize + sx;
             let dst_off = py as usize * self.width as usize + x0 as usize;
             if src_off + span <= src.len() && dst_off + span <= self.buf.len() {
-                self.buf[dst_off..dst_off + span].copy_from_slice(&src[src_off..src_off + span]);
+                copy_row(&mut self.buf[dst_off..dst_off + span], &src[src_off..src_off + span]);
             }
         }
+    }
+
+    /// Blit a clipped RGB565 image buffer (used for Google Maps raster tiles).
+    pub fn blit_rgb565(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: &[u16],
+        clip: (i32, i32, i32, i32),
+    ) {
+        self.blit_rgb565_rows(x, y, w, h, src, clip, |dst, s| dst.copy_from_slice(s));
+    }
+
+    /// Blit a clipped RGB565 image buffer skipping pixels matching `transparent_key` (zero alpha overdraw).
+    pub fn blit_rgb565_keyed(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: &[u16],
+        clip: (i32, i32, i32, i32),
+        transparent_key: u16,
+    ) {
+        self.blit_rgb565_rows(x, y, w, h, src, clip, |dst, s| {
+            for (d, &px) in dst.iter_mut().zip(s) {
+                if px != transparent_key {
+                    *d = px;
+                }
+            }
+        });
     }
 
     // ── Text ────────────────────────────────────────────────────────────────

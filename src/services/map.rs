@@ -318,6 +318,9 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+const TRANSPARENT_565: u16 = 0x0001;
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
 #[inline]
 fn pack_rgb565(r: u8, g: u8, b: u8, night: bool) -> u16 {
     let (r, g, b) = if night {
@@ -332,17 +335,49 @@ fn pack_rgb565(r: u8, g: u8, b: u8, night: bool) -> u16 {
 }
 
 #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
-fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
+#[inline]
+fn pack_pixel_565(
+    r: u8,
+    g: u8,
+    b: u8,
+    alpha: u8,
+    night: bool,
+    overlay: bool,
+    transparent_fill: u16,
+) -> u16 {
+    if alpha < 128 {
+        return transparent_fill;
+    }
+    let px = pack_rgb565(r, g, b, night);
+    if overlay && px == TRANSPARENT_565 {
+        0x0000
+    } else {
+        px
+    }
+}
+
+#[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
+fn decode_png_256(data: &[u8], layer: MapLayer) -> Option<Vec<u16>> {
     const SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
     if data.len() < 33 || data[..8] != SIG {
         return None;
     }
 
+    let night = layer == MapLayer::Night;
+    let overlay = layer == MapLayer::Roads;
+    let transparent_fill = match layer {
+        MapLayer::Standard => pack_rgb565(236, 234, 226, false),
+        MapLayer::Roadmap => pack_rgb565(242, 241, 236, false),
+        MapLayer::Roads => TRANSPARENT_565,
+        MapLayer::Night => pack_rgb565(236, 234, 226, true),
+    };
+
     let mut pos = 8usize;
     let mut width = 0u32;
     let mut height = 0u32;
     let mut color_type = 0u8;
-    let mut palette = [0u16; 256];
+    let mut palette_rgb = [(0u8, 0u8, 0u8); 256];
+    let mut palette_alpha = [255u8; 256];
     let mut has_plte = false;
     let mut idat: Vec<u8> = Vec::new();
 
@@ -351,7 +386,8 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
         let ctype = &data[pos + 4..pos + 8];
         let payload_start = pos + 8;
         let payload_end = payload_start.checked_add(len)?;
-        if payload_end + 4 > data.len() {
+        let next_pos = payload_end.checked_add(4)?;
+        if next_pos > data.len() {
             break;
         }
         let payload = &data[payload_start..payload_end];
@@ -368,20 +404,19 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
         } else if ctype == b"PLTE" {
             let entries = (payload.len() / 3).min(256);
             for i in 0..entries {
-                palette[i] = pack_rgb565(
-                    payload[i * 3],
-                    payload[i * 3 + 1],
-                    payload[i * 3 + 2],
-                    night,
-                );
+                palette_rgb[i] = (payload[i * 3], payload[i * 3 + 1], payload[i * 3 + 2]);
             }
             has_plte = true;
+        } else if ctype == b"tRNS" {
+            for (i, &a) in payload.iter().take(256).enumerate() {
+                palette_alpha[i] = a;
+            }
         } else if ctype == b"IDAT" {
             idat.extend_from_slice(payload);
         } else if ctype == b"IEND" {
             break;
         }
-        pos = payload_end + 4;
+        pos = next_pos;
     }
 
     if width != 256 || height != 256 || idat.is_empty() {
@@ -391,9 +426,18 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
         0 => 1,
         2 => 3,
         3 if has_plte => 1,
+        4 => 2,
         6 => 4,
         _ => return None,
     };
+
+    let mut palette = [0u16; 256];
+    if color_type == 3 {
+        for i in 0..256 {
+            let (r, g, b) = palette_rgb[i];
+            palette[i] = pack_pixel_565(r, g, b, palette_alpha[i], night, overlay, transparent_fill);
+        }
+    }
 
     let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&idat).ok()?;
     let stride = 256 * bpp;
@@ -432,23 +476,24 @@ fn decode_png_256(data: &[u8], night: bool) -> Option<Vec<u16>> {
             }
             2 => {
                 for x in 0..256 {
-                    dst_row[x] = pack_rgb565(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2], night);
+                    dst_row[x] = pack_pixel_565(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2], 255, night, overlay, transparent_fill);
                 }
             }
             6 => {
                 for x in 0..256 {
-                    let a = cur[x * 4 + 3];
-                    if a < 32 {
-                        dst_row[x] = pack_rgb565(236, 234, 226, night);
-                    } else {
-                        dst_row[x] = pack_rgb565(cur[x * 4], cur[x * 4 + 1], cur[x * 4 + 2], night);
-                    }
+                    dst_row[x] = pack_pixel_565(cur[x * 4], cur[x * 4 + 1], cur[x * 4 + 2], cur[x * 4 + 3], night, overlay, transparent_fill);
+                }
+            }
+            4 => {
+                for x in 0..256 {
+                    let v = cur[x * 2];
+                    dst_row[x] = pack_pixel_565(v, v, v, cur[x * 2 + 1], night, overlay, transparent_fill);
                 }
             }
             0 => {
                 for x in 0..256 {
                     let v = cur[x];
-                    dst_row[x] = pack_rgb565(v, v, v, night);
+                    dst_row[x] = pack_pixel_565(v, v, v, 255, night, overlay, transparent_fill);
                 }
             }
             _ => {}
@@ -639,16 +684,25 @@ fn spawn_online_search(query: &str, as_route: bool) -> &'static str {
     mark_ui_dirty();
 
     let _ = crate::kernel::executor::spawn("map-geo", async move {
-        // Wait briefly if a tile fetch is currently holding the HTTP mailbox
+        // Wait briefly for any active tile or HTTP transfer before claiming the shared HTTP mailbox.
+        let mut transport = None;
         for _ in 0..80 {
-            if !TILE_FETCH_BUSY.load(Ordering::Acquire) {
+            if !super::net::any_online() {
                 break;
+            }
+            if !TILE_FETCH_BUSY.load(Ordering::Acquire) {
+                if let Some(t) = super::net::dispatch_http_get("nominatim.openstreetmap.org", 443, &path, true) {
+                    transport = Some(t);
+                    break;
+                }
             }
             crate::kernel::time::sleep_ms(50).await;
         }
 
-        let Some(transport) = super::net::dispatch_http_get("nominatim.openstreetmap.org", 443, &path, true) else {
-            MAP.with(|m| m.search_status = "HTTP busy");
+        let Some(transport) = transport else {
+            MAP.with(|m| {
+                m.search_status = if super::net::any_online() { "HTTP busy" } else { "Offline" };
+            });
             GEO_FETCH_BUSY.store(false, Ordering::Release);
             mark_ui_dirty();
             return;
@@ -769,14 +823,13 @@ fn maybe_spawn_tile_fetch(key: TileKey, layer: MapLayer) {
     };
 
     MAP.with(|m| m.tile_status = "Loading...");
-    let night = layer == MapLayer::Night;
     let _ = crate::kernel::executor::spawn("map-tile", async move {
         for _ in 0..240 {
             crate::kernel::time::sleep_ms(50).await;
             if let Some(res) = super::net::poll_http(transport) {
                 match res {
                     Ok(body) => {
-                        if let Some(pixels) = decode_png_256(&body, night) {
+                        if let Some(pixels) = decode_png_256(&body, layer) {
                             TILE_STORE.with(|st| {
                                 st.tick = st.tick.wrapping_add(1);
                                 let tick = st.tick;
@@ -1155,13 +1208,15 @@ pub fn touch_view(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
             });
             return true;
         }
-        if y >= iy + 36 && y < iy + 68 {
-            MAP.with(|m| m.zoom = (m.zoom + 1).min(17));
-            return true;
-        }
-        if y >= iy + 68 && y < iy + 100 {
-            MAP.with(|m| m.zoom = m.zoom.saturating_sub(1).max(3));
-            return true;
+        if ih >= 148 {
+            if y >= iy + 36 && y < iy + 68 {
+                MAP.with(|m| m.zoom = (m.zoom + 1).min(17));
+                return true;
+            }
+            if y >= iy + 68 && y < iy + 100 {
+                MAP.with(|m| m.zoom = m.zoom.saturating_sub(1).max(3));
+                return true;
+            }
         }
     }
 
@@ -1408,7 +1463,19 @@ pub fn draw_view(
                         tile.last_used = tick;
                         let dst_x = cx + ((tx_raw as i64 * 256) - center_wx) as i32;
                         let dst_y = cy + ((ty as i64 * 256) - center_wy) as i32;
-                        canvas.blit_rgb565(dst_x, dst_y, 256, 256, &tile.pixels, (ix, iy, iw, ih));
+                        if layer == MapLayer::Roads {
+                            canvas.blit_rgb565_keyed(
+                                dst_x,
+                                dst_y,
+                                256,
+                                256,
+                                &tile.pixels,
+                                (ix, iy, iw, ih),
+                                TRANSPARENT_565,
+                            );
+                        } else {
+                            canvas.blit_rgb565(dst_x, dst_y, 256, 256, &tile.pixels, (ix, iy, iw, ih));
+                        }
                         live_tiles_drawn = live_tiles_drawn.saturating_add(1);
                     } else if !(st.failed_key == Some(key)
                         && now_ms.saturating_sub(st.failed_at_ms) < 8_000)

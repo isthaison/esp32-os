@@ -180,9 +180,11 @@ pub fn last_draw_ms() -> u32 {
 pub(self) fn show_toast(msg: &str) {
     let now = time::millis();
     STATE.with(|state| {
-        let bytes = msg.as_bytes();
-        let len = bytes.len().min(state.toast_msg.len());
-        state.toast_msg[..len].copy_from_slice(&bytes[..len]);
+        let mut len = msg.len().min(state.toast_msg.len());
+        while len > 0 && !msg.is_char_boundary(len) {
+            len -= 1;
+        }
+        state.toast_msg[..len].copy_from_slice(&msg.as_bytes()[..len]);
         state.toast_len = len;
         state.toast_until_ms = now + 1850;
         state.anim.toast_start_ms = now;
@@ -1063,6 +1065,11 @@ impl GestureTracker {
             return true;
         }
 
+        // Keep modal on-screen QWERTY keyboard isolated from home-bar, edge-back, map-pan, and scroll gestures.
+        if has_active_text_input() {
+            return false;
+        }
+
         // Priority 1: Bottom-edge iOS Home Indicator swipe up:
         // - From Launcher Home -> opens React Native App Switcher
         // - Long swipe up (dy <= -120) from any app -> opens App Switcher
@@ -1668,7 +1675,11 @@ fn handle_tap(x: i32, y: i32, width: usize, height: usize) {
         return;
     }
 
-    let footer_y = height as i32 - screens::FOOTER - 6;
+    let footer_y = if has_active_text_input() {
+        height as i32 - (screens::FOOTER / 2).max(10)
+    } else {
+        height as i32 - screens::FOOTER - 6
+    };
     let current = STATE.with(|state| state.screen);
 
     if y >= footer_y {

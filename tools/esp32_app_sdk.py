@@ -1785,6 +1785,34 @@ def _extract_balanced_block(src: str, open_idx: int, open_ch: str, close_ch: str
     return src[open_idx + 1 : i - 1], i
 
 
+def _skip_ts_generic(src: str, idx: int) -> int:
+    """Skip optional `<T, ...>` generic argument list, ignoring `=>` arrows and strings."""
+    n = len(src)
+    while idx < n and src[idx].isspace():
+        idx += 1
+    if idx >= n or src[idx] != "<":
+        return idx
+    depth = 1
+    i = idx + 1
+    quote: str | None = None
+    while i < n and depth > 0:
+        ch = src[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "<":
+            depth += 1
+        elif ch == ">" and src[i - 1] != "=":
+            depth -= 1
+        i += 1
+    return i if depth == 0 else idx
+
+
 def _unwrap_parens(s: str) -> str:
     s = s.strip()
     while s.startswith("(") and s.endswith(")"):
@@ -3010,20 +3038,31 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         setters[setter] = var
         out_lines.append(f"STATE|{var}={init}")
 
-    # 1b. useReducer((state, action) => { ... }, init)
-    for m in re.finditer(
-        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useReducer\(\s*\(\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^,)]+)?\s*,\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^)]+)?\s*\)\s*=>\s*\{",
-        tsx_source,
-    ):
-        var, dispatch_fn, st_param, act_param = m.group(1), m.group(2), m.group(3), m.group(4)
-        blk = _extract_balanced_block(tsx_source, m.end() - 1, "{", "}")
-        if not blk:
+    def _iter_hook_calls(src: str, lhs_pat: str, hook_name: str):
+        pat = re.compile(rf"const\s+{lhs_pat}\s*=\s*{hook_name}\b")
+        for hm in pat.finditer(src):
+            idx = _skip_ts_generic(src, hm.end())
+            while idx < len(src) and src[idx].isspace():
+                idx += 1
+            blk = _extract_balanced_block(src, idx, "(", ")")
+            if blk:
+                yield hm, _split_top_level_commas(blk[0])
+
+    # 1b. useReducer((state, action) => { ... }, init) with optional <S, A> generics
+    for m, args in _iter_hook_calls(tsx_source, r"\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]", "useReducer"):
+        if len(args) < 2:
             continue
-        rbody, rafter = blk
-        init_m = re.match(r"\s*,\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)", tsx_source[rafter:])
-        if not init_m:
+        var, dispatch_fn = m.group(1), m.group(2)
+        fn_arg, init_arg = args[0], args[1]
+        fn_m = re.match(
+            r"^\(\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^,)]+)?\s*,\s*([a-zA-Z0-9_]+)(?:\s*:\s*[^)]+)?\s*\)\s*(?::\s*[^=]+)?=>\s*\{([\s\S]+)\}$",
+            fn_arg,
+        )
+        init_m = re.fullmatch(r"-?\d+|\"[^\"]*\"|'[^']*'|true|false", init_arg)
+        if not fn_m or not init_m:
             continue
-        init = _norm_state_init(init_m.group(1))
+        st_param, act_param, rbody = fn_m.group(1), fn_m.group(2), fn_m.group(3)
+        init = _norm_state_init(init_arg)
         out_lines.append(f"STATE|{var}={init}")
         act_map: dict[str, str] = {}
         # Match `if (action === "INC") return expr;` and `case "INC": return expr;`
@@ -3045,26 +3084,33 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         refs.add(var)
         out_lines.append(f"STATE|{var}={init}")
 
-    # 3. useMemo(() => expr, [deps])
-    for m in re.finditer(
-        r"const\s+([a-zA-Z0-9_]+)\s*=\s*useMemo\(\s*\(\s*\)\s*=>\s*([^,\n]+?)\s*,\s*\[[^\]]*\]\s*\)",
-        tsx_source,
-    ):
-        var = m.group(1)
-        expr = _normalize_expr(m.group(2), refs)
-        out_lines.append(f"MEMO|{var}={expr}")
+    # 3. useMemo(() => expr | () => { return expr; }, [deps]) with optional <T> generic
+    for m, args in _iter_hook_calls(tsx_source, r"([a-zA-Z0-9_]+)", "useMemo"):
+        if not args:
+            continue
+        fn_m = re.match(r"^\(\s*\)\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$", args[0])
+        if not fn_m:
+            continue
+        body_s = fn_m.group(1).strip()
+        if body_s.startswith("{") and body_s.endswith("}"):
+            ret_m = re.fullmatch(r"return\s+([\s\S]+?)\s*;?", body_s[1:-1].strip())
+            if not ret_m:
+                continue
+            body_s = ret_m.group(1).strip()
+        expr = _normalize_expr(_unwrap_parens(body_s), refs)
+        out_lines.append(f"MEMO|{m.group(1)}={expr}")
 
-    # 4. useCallback(() => { ... } | () => expr, [deps])
-    for m in re.finditer(r"const\s+([a-zA-Z0-9_]+)\s*=\s*useCallback\(\s*\(\s*\)\s*=>\s*", comp_body):
-        rest_idx = m.end()
-        if rest_idx < len(comp_body) and comp_body[rest_idx] == "{":
-            blk = _extract_balanced_block(comp_body, rest_idx, "{", "}")
-            if blk:
-                named_handlers[m.group(1)] = blk[0]
-        else:
-            em = re.match(r"([^,\n]+?)\s*,\s*\[", comp_body[rest_idx:])
-            if em:
-                named_handlers[m.group(1)] = em.group(1).strip()
+    # 4. useCallback(() => { ... } | () => expr, [deps]) with optional <T> generic
+    for m, args in _iter_hook_calls(comp_body, r"([a-zA-Z0-9_]+)", "useCallback"):
+        if not args:
+            continue
+        fn_m = re.match(r"^\(\s*\)\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$", args[0])
+        if not fn_m:
+            continue
+        cb_body = fn_m.group(1).strip()
+        if cb_body.startswith("{") and cb_body.endswith("}"):
+            cb_body = cb_body[1:-1].strip()
+        named_handlers[m.group(1)] = cb_body
 
     # 5. Collect named arrow handlers: `const handleSnap = () => { ... };` or `const fn = () => expr;`
     for m in re.finditer(
@@ -4484,7 +4530,52 @@ const styles = StyleSheet.create({
             return 1
         board_cli_checks.append(True)
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + 1
+    # 21. Typed hooks (<T> generics with `=>` arrows, block-return useMemo, multi-arg inline useCallback)
+    typed_hooks_tsx = '''
+    import { useState, useMemo, useCallback, useReducer, SafeAreaView, View, TouchableOpacity, Text, NativeModules } from "@esp32-os/react-native";
+    export default function TypedHooksTest() {
+      const [count, dispatch] = useReducer<number, "INC" | "DEC">((s, a) => {
+        if (a === "INC") return s + 1;
+        return s - 1;
+      }, 2);
+      const [step, setStep] = useState<number>(3);
+      const doubled = useMemo<number>(() => {
+        return count * 2;
+      }, [count]);
+      const nextStep = useMemo(() => (
+        step + 1
+      ), [step]);
+      const chime = useCallback<() => void>(() => NativeModules.Audio.beep(440, 80), []);
+      return (
+        <SafeAreaView title="Hooks2">
+          <View>
+            <Text>{`D=${doubled} N=${nextStep}`}</Text>
+            <TouchableOpacity onPress={chime}><Text>Beep</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => dispatch("INC")}><Text>Inc</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    typed_hooks_out = compile_tsx_to_eapp(typed_hooks_tsx)
+    typed_hooks_expected = [
+        "STATE|count=2",
+        "STATE|step=3",
+        "MEMO|doubled=count*2",
+        "MEMO|nextStep=step+1",
+        "|beep:440:80|",
+        "ON|ev1|set count=count+1",
+    ]
+    for exp in typed_hooks_expected:
+        if exp not in typed_hooks_out:
+            print(f"TYPED HOOKS TEST FAILED: missing '{exp}' in:\n{typed_hooks_out}", file=sys.stderr)
+            return 1
+    typed_hooks_errs = validate_eapp_text("typed_hooks_test", typed_hooks_out)
+    if typed_hooks_errs:
+        print("TYPED HOOKS VALIDATOR FAILED:", typed_hooks_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + 2
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

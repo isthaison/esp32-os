@@ -219,6 +219,8 @@ pub fn is_dnd() -> bool {
 pub fn toggle_dnd() -> bool {
     let next = !is_dnd();
     crate::kernel::config::set_dnd(next);
+    #[cfg(feature = "has-display")]
+    crate::gui::mark_dirty();
     next
 }
 

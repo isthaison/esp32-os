@@ -96,6 +96,22 @@ pub fn resolve_or_expand(arg: &str, out: &mut dyn Write) {
     }
 }
 
+/// Resolve a state key / literal argument directly, or expand `{var}` templates into `tpl_buf`.
+/// Avoids truncating long literal strings (such as URLs) to `app_vm::MAX_STR_LEN`.
+pub(crate) fn resolve_or_expand_arg<'a>(
+    arg: &'a str,
+    state_buf: &'a mut [u8; app_vm::MAX_STR_LEN],
+    tpl_buf: &'a mut StackBuf<160>,
+) -> &'a str {
+    let trimmed = arg.trim();
+    if trimmed.contains('{') {
+        expand_vars(trimmed, tpl_buf);
+        tpl_buf.as_str().trim()
+    } else {
+        resolve_arg(trimmed, state_buf)
+    }
+}
+
 /// Schedule a GUI redraw on display-equipped boards after a service state mutation.
 #[inline]
 pub(crate) fn mark_ui_dirty() {

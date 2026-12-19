@@ -1179,7 +1179,8 @@ impl OsService for MapService {
     fn call(&self, cmd: &str) -> Option<&'static str> {
         fn resolve_place_cmd(arg: &str, as_route: bool) -> &'static str {
             let mut buf = [0u8; app_vm::MAX_STR_LEN];
-            let query = super::resolve_arg(arg, &mut buf);
+            let mut tbuf = super::StackBuf::<160>::new();
+            let query = super::resolve_or_expand_arg(arg, &mut buf, &mut tbuf);
             if query.is_empty() {
                 return if as_route {
                     "Enter destination address"

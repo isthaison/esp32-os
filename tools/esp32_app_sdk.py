@@ -48,11 +48,23 @@ VALID_ICONS = {
 }
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 _STR_OR_ID = r'(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))'
+_STR_OR_TPL_OR_ID = r'(?:"([^"]*)"|\'([^\']*)\'|(`[^`]*`)|([a-zA-Z0-9_]+))'
 
 
 def _arg_val(m: re.Match[str], q_grp: int, id_grp: int | None = None) -> str:
     id_grp = q_grp + 1 if id_grp is None else id_grp
     return m.group(q_grp) if m.group(q_grp) is not None else m.group(id_grp)
+
+
+def _arg_val_tpl(m: re.Match[str], start_grp: int, refs: set[str] | None = None) -> str:
+    dq, sq, bt, ident = m.group(start_grp), m.group(start_grp + 1), m.group(start_grp + 2), m.group(start_grp + 3)
+    if bt is not None:
+        return _expand_template_literal(bt, refs)
+    if dq is not None:
+        return dq
+    if sq is not None:
+        return sq
+    return ident or ""
 
 
 def _is_valid_action(act: str, defined_events: set[str]) -> bool:
@@ -1122,24 +1134,24 @@ def _compile_js_stmt(
     m = re.match(rf'^NativeModules\.Net\.connect\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"net:connect:{_arg_val(m, 1)}:{_arg_val(m, 3)}"
-    # fetch(url).then(text => setResp(text)) or fetch(url).then(setResp)
+    # fetch(url).then(text => setResp(text)) or fetch(url).then(setResp) (supports `"..."`, `'...'`, `` `...` ``, or state id)
     m = re.match(
-        r'^fetch\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)\.then\(\s*(?:\(?\s*[a-zA-Z0-9_]+\s*\)?\s*=>\s*([a-zA-Z0-9_]+)\([^)]*\)|([a-zA-Z0-9_]+))\s*\)$',
+        rf'^fetch\(\s*{_STR_OR_TPL_OR_ID}\s*\)\.then\(\s*(?:\(?\s*[a-zA-Z0-9_]+\s*\)?\s*=>\s*([a-zA-Z0-9_]+)\([^)]*\)|([a-zA-Z0-9_]+))\s*\)$',
         s,
     )
     if m:
-        url_arg = m.group(1) if m.group(1) is not None else m.group(2)
-        setter_fn = m.group(3) or m.group(4)
+        url_arg = _arg_val_tpl(m, 1, refs)
+        setter_fn = m.group(5) or m.group(6)
         target_var = setters.get(setter_fn, setter_fn)
         return f"net:fetch:{target_var}:{url_arg}"
     # fetch(url, "target") or NativeModules.Net.fetch(url, "target")
     m = re.match(
-        r'^(?:fetch|NativeModules\.Net\.fetch)\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*,\s*["\']([^"\']+)["\']\s*\)$',
+        rf'^(?:fetch|NativeModules\.Net\.fetch)\(\s*{_STR_OR_TPL_OR_ID}\s*,\s*["\']([^"\']+)["\']\s*\)$',
         s,
     )
     if m:
-        url_arg = m.group(1) if m.group(1) is not None else m.group(2)
-        return f"net:fetch:{m.group(3)}:{url_arg}"
+        url_arg = _arg_val_tpl(m, 1, refs)
+        return f"net:fetch:{m.group(5)}:{url_arg}"
     # DateTime.setTime(h, m) / DateTime.setDate(y, m, d)
     m = re.match(r"^(?:DateTime|NativeModules\.Locale)\.setTime\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
@@ -1153,14 +1165,9 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.App\.open\(\s*["\']([^"\']+)["\']\s*\)$', s)
     if m:
         return f"sys:app:{m.group(1)}"
-    m = re.match(r'^NativeModules\.Map\.go\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    m = re.match(rf'^NativeModules\.Map\.(go|route)\(\s*{_STR_OR_TPL_OR_ID}\s*\)$', s)
     if m:
-        arg = m.group(1) if m.group(1) is not None else m.group(2)
-        return f"map:go:{arg}"
-    m = re.match(r'^NativeModules\.Map\.route\(\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
-    if m:
-        arg = m.group(1) if m.group(1) is not None else m.group(2)
-        return f"map:route:{arg}"
+        return f"map:{m.group(1)}:{_arg_val_tpl(m, 2, refs)}"
     m = re.match(r'^NativeModules\.Map\.pan\(\s*["\'](north|south|east|west)["\']\s*\)$', s)
     if m:
         return f"map:{m.group(1)}"
@@ -4575,7 +4582,41 @@ const styles = StyleSheet.create({
         print("TYPED HOOKS VALIDATOR FAILED:", typed_hooks_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + 2
+    # 22. Template literals in fetch(), Net.fetch(), Map.go(), and Map.route()
+    tpl_net_map_tsx = '''
+    import { useState, SafeAreaView, View, TouchableOpacity, Text, NativeModules, fetch } from "@esp32-os/react-native";
+    export default function TplNetMapTest() {
+      const [city, setCity] = useState("Hanoi");
+      const [out, setOut] = useState("");
+      return (
+        <SafeAreaView title="TplNet">
+          <View>
+            <TouchableOpacity onPress={() => fetch(`http://wttr.in/${city}?format=3`).then((t) => setOut(t))}><Text>W1</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Net.fetch(`https://example.com/${city}`, "out")}><Text>W2</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Map.go(`${city}, Vietnam`)}><Text>M1</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Map.route(`${city}, Vietnam`)}><Text>M2</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    tpl_net_map_out = compile_tsx_to_eapp(tpl_net_map_tsx)
+    tpl_net_map_expected = [
+        "|net:fetch:out:http://wttr.in/{city}?format=3|",
+        "|net:fetch:out:https://example.com/{city}|",
+        "|map:go:{city}, Vietnam|",
+        "|map:route:{city}, Vietnam|",
+    ]
+    for exp in tpl_net_map_expected:
+        if exp not in tpl_net_map_out:
+            print(f"TPL NET/MAP TEST FAILED: missing '{exp}' in:\n{tpl_net_map_out}", file=sys.stderr)
+            return 1
+    tpl_net_map_errs = validate_eapp_text("tpl_net_map_test", tpl_net_map_out)
+    if tpl_net_map_errs:
+        print("TPL NET/MAP VALIDATOR FAILED:", tpl_net_map_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + len(tpl_net_map_expected) + 3
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

@@ -635,7 +635,8 @@ impl OsService for NetService {
                 }
             };
             let mut ubuf = [0u8; app_vm::MAX_STR_LEN];
-            let url = super::resolve_arg(url_tok, &mut ubuf);
+            let mut tbuf = super::StackBuf::<160>::new();
+            let url = super::resolve_or_expand_arg(url_tok, &mut ubuf, &mut tbuf);
             #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
             let Some(target) = crate::drivers::wireless::http::parse_url(url, false) else {
                 return Some("Invalid URL");

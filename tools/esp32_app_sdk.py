@@ -1637,6 +1637,11 @@ def _expand_template_literal(s: str, refs: set[str] | None = None) -> str:
             tern = _split_top_level_ternary(expr_s)
             if tern:
                 out.append("{" + _format_jsx_ternary(tern[0], tern[1], tern[2], refs) + "}")
+            elif (
+                len(expr_s) >= 2
+                and ((expr_s[0] == '"' and expr_s[-1] == '"') or (expr_s[0] == "'" and expr_s[-1] == "'"))
+            ):
+                out.append(_strip_quotes(expr_s))
             else:
                 out.append("{" + expr_s + "}")
             i = end
@@ -4582,15 +4587,19 @@ const styles = StyleSheet.create({
         print("TYPED HOOKS VALIDATOR FAILED:", typed_hooks_errs, file=sys.stderr)
         return 1
 
-    # 22. Template literals in fetch(), Net.fetch(), Map.go(), and Map.route()
+    # 22. Template literals in fetch(), Net.fetch(), Map.go(), and Map.route() (including .map() literal subst)
     tpl_net_map_tsx = '''
     import { useState, SafeAreaView, View, TouchableOpacity, Text, NativeModules, fetch } from "@esp32-os/react-native";
+    const C = [{ lbl: "DN", q: "Da Nang" }];
     export default function TplNetMapTest() {
       const [city, setCity] = useState("Hanoi");
       const [out, setOut] = useState("");
       return (
         <SafeAreaView title="TplNet">
           <View>
+            {C.map((x) => (
+              <TouchableOpacity key={x.lbl} onPress={() => fetch(`http://wttr.in/${x.q}?format=3`).then((t) => setOut(t))}><Text>{x.lbl}</Text></TouchableOpacity>
+            ))}
             <TouchableOpacity onPress={() => fetch(`http://wttr.in/${city}?format=3`).then((t) => setOut(t))}><Text>W1</Text></TouchableOpacity>
             <TouchableOpacity onPress={() => NativeModules.Net.fetch(`https://example.com/${city}`, "out")}><Text>W2</Text></TouchableOpacity>
             <TouchableOpacity onPress={() => NativeModules.Map.go(`${city}, Vietnam`)}><Text>M1</Text></TouchableOpacity>
@@ -4602,6 +4611,7 @@ const styles = StyleSheet.create({
     '''
     tpl_net_map_out = compile_tsx_to_eapp(tpl_net_map_tsx)
     tpl_net_map_expected = [
+        "|net:fetch:out:http://wttr.in/Da Nang?format=3|",
         "|net:fetch:out:http://wttr.in/{city}?format=3|",
         "|net:fetch:out:https://example.com/{city}|",
         "|map:go:{city}, Vietnam|",

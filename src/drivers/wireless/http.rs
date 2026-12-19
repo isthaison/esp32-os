@@ -700,6 +700,28 @@ fn resolve_relative_path(cur_path: &str, rel: &str) -> String {
     out
 }
 
+/// Percent-encode spaces, control bytes, and non-ASCII UTF-8 in HTTP request-target paths (RFC 9112)
+/// while preserving valid URI delimiters and existing `%XX` sequences.
+fn sanitize_request_path(raw: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(raw.len());
+    for &b in raw.as_bytes() {
+        let safe = (0x21..=0x7E).contains(&b)
+            && !matches!(b, b'"' | b'<' | b'>' | b'\\' | b'^' | b'`' | b'{' | b'|' | b'}');
+        if safe {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+    if out.is_empty() {
+        out.push('/');
+    }
+    out
+}
+
 fn parse_location(
     loc: &str,
     cur_host: &str,
@@ -722,14 +744,14 @@ fn parse_location(
         Some(RedirectTarget {
             host: String::from(cur_host),
             port: cur_port,
-            path: String::from(loc),
+            path: sanitize_request_path(loc),
             use_tls: cur_tls,
         })
     } else {
         Some(RedirectTarget {
             host: String::from(cur_host),
             port: cur_port,
-            path: resolve_relative_path(cur_path, loc),
+            path: sanitize_request_path(&resolve_relative_path(cur_path, loc)),
             use_tls: cur_tls,
         })
     }
@@ -742,13 +764,13 @@ fn parse_authority_and_path(rest: &str, use_tls: bool) -> Option<RedirectTarget>
         (Some(si), Some(qi)) if qi < si => {
             let mut p = String::from("/");
             p.push_str(&rest[qi..]);
-            (&rest[..qi], p)
+            (&rest[..qi], sanitize_request_path(&p))
         }
-        (Some(si), _) => (&rest[..si], String::from(&rest[si..])),
+        (Some(si), _) => (&rest[..si], sanitize_request_path(&rest[si..])),
         (None, Some(qi)) => {
             let mut p = String::from("/");
             p.push_str(&rest[qi..]);
-            (&rest[..qi], p)
+            (&rest[..qi], sanitize_request_path(&p))
         }
         (None, None) => (rest, String::from("/")),
     };
@@ -768,7 +790,7 @@ fn parse_authority_and_path(rest: &str, use_tls: bool) -> Option<RedirectTarget>
             None => (authority, if use_tls { 443 } else { 80 }),
         }
     };
-    if host.is_empty() || port == 0 {
+    if host.is_empty() || host.bytes().any(|b| b <= 0x20 || b >= 0x7F) || port == 0 {
         return None;
     }
     Some(RedirectTarget {

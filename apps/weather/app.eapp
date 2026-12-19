@@ -1,10 +1,11 @@
+STATE|city="Hanoi"
 STATE|url="http://wttr.in/Hanoi?format=3"
 STATE|weather="Tap a city or Fetch to load live weather"
 ICON|wifi
-H|Weather|{clock} · {net_link}
+SCR|main|Weather|{clock} · {net_link}
 COL|8|1|0
 COL|6|0|96|0|14|card|16
-TEXT|Live Forecast ({fetch_status})|1|muted|center
+TEXT|{city} · Forecast ({fetch_status})|1|muted|center
 TEXT|{weather}|1|accent|center|1
 END
 ROW|8|0|44
@@ -13,14 +14,29 @@ BTN|Sai Gon|ev2|secondary|1
 BTN|Da Nang|ev3|secondary|1
 BTN|Tokyo|ev4|secondary|1
 END
-INP|Custom Weather / API URL|url|http://wttr.in/Hanoi?format=3
+INP|Any City or Airport|city|Hue, Da Nang, New York, Paris...
 ROW|8|0|44
-BTN|Refresh|net:fetch:weather:url|primary|1
+BTN|Fetch City|net:fetch:weather:http://wttr.in/{city}?format=3|primary|1
 BTN|Speak|beep:say_state:weather|secondary|1
+BTN|Pin Alert|notify:push:Weather:weather|secondary|1
+BTN|API|nav:api|secondary|1
+END
+END
+ENDSCR
+SCR|api|Weather API|{net_link} · {fetch_status}
+COL|8|1|0
+COL|6|0|96|0|14|card|16
+TEXT|Response ({fetch_status})|1|muted|center
+TEXT|{weather}|1|accent|center|1
+END
+INP|Custom HTTP / API URL|url|http://wttr.in/Hanoi?format=3
+ROW|8|0|44
+BTN|Fetch URL|net:fetch:weather:url|primary|1
 BTN|Pin Alert|notify:push:Weather:weather|secondary|1
 END
 END
-ON|ev1|set url="http://wttr.in/Hanoi?format=3";net:fetch:weather:http://wttr.in/Hanoi?format=3
-ON|ev2|set url="http://wttr.in/HoChiMinh?format=3";net:fetch:weather:http://wttr.in/HoChiMinh?format=3
-ON|ev3|set url="http://wttr.in/DaNang?format=3";net:fetch:weather:http://wttr.in/DaNang?format=3
-ON|ev4|set url="http://wttr.in/Tokyo?format=3";net:fetch:weather:http://wttr.in/Tokyo?format=3
+ENDSCR
+ON|ev1|set city="Hanoi";net:fetch:weather:http://wttr.in/Hanoi?format=3
+ON|ev2|set city="Ho Chi Minh";net:fetch:weather:http://wttr.in/Ho Chi Minh?format=3
+ON|ev3|set city="Da Nang";net:fetch:weather:http://wttr.in/Da Nang?format=3
+ON|ev4|set city="Tokyo";net:fetch:weather:http://wttr.in/Tokyo?format=3

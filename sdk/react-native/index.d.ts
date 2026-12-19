@@ -36,6 +36,9 @@ export type SetStateAction<T> = T | ((prev: T) => T);
 export declare function useState(initial: number): [number, (next: SetStateAction<number>) => void];
 export declare function useState(initial: string): [string, (next: SetStateAction<string>) => void];
 export declare function useState(initial: boolean): [boolean, (next: SetStateAction<boolean>) => void];
+export declare function useState<T extends number | string | boolean>(
+  initial: T,
+): [T, (next: SetStateAction<T>) => void];
 
 export declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
 export declare function useMemo<T>(factory: () => T, deps: readonly any[]): T;

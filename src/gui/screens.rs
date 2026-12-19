@@ -560,12 +560,18 @@ pub struct NotifLayout {
     pub close_btn: (i32, i32, i32, i32),
 }
 
+static NOTIF_SCROLL: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+
 pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
     let compact = is_compact(height);
     let pw = if width >= 700 { 440 } else { (width - 16).max(260) };
-    let ph = (height - if compact { 16 } else { 56 }).min(if compact { 200 } else { 420 });
     let px = (width - pw) / 2;
     let py = if compact { 8 } else { top_bar_h(height) + 8 };
+    let ph = if compact {
+        (height - 16).min(200)
+    } else {
+        (height - py - FOOTER - 10).clamp(130, 520)
+    };
     let btn_h = if compact { 24 } else { 42 };
     let close_h = if compact { 24 } else { 44 };
     let clear_btn = (px + pw - 166, py + if compact { 6 } else { 7 }, 74, btn_h);
@@ -579,27 +585,75 @@ pub fn notif_geometry(width: i32, height: i32) -> NotifLayout {
     }
 }
 
+fn notif_list_metrics(layout: &NotifLayout, height: i32, count: usize) -> (i32, i32, i32, i32, i32, i32) {
+    let compact = is_compact(height);
+    let list_top = layout.panel.1 + if compact { 36 } else { 54 };
+    let list_bottom = layout.close_btn.1 - 8;
+    let list_h = (list_bottom - list_top).max(1);
+    let card_h = if compact { 34 } else { 52 };
+    let gap = if compact { 6 } else { 8 };
+    let m = components::scroll_list_metrics(list_h, count, card_h, gap);
+    (list_top, list_bottom, card_h, gap, m.row_step, m.max_scroll)
+}
+
+/// Reset Notification Center list scroll offset (when opening, closing, or clearing alerts).
+pub fn notif_reset_scroll() {
+    NOTIF_SCROLL.store(0, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Current Notification Center list scroll offset and maximum scroll range.
+pub fn notif_scroll_bounds(width: i32, height: i32) -> (i32, i32) {
+    let layout = notif_geometry(width, height);
+    let (_, count) = crate::services::notify::snapshot();
+    let (_, _, _, _, _, max_s) = notif_list_metrics(&layout, height, count);
+    let cur = NOTIF_SCROLL
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .clamp(0, max_s);
+    (cur, max_s)
+}
+
+/// Scroll the Notification Center list vertically by `delta_y` pixels. Returns `true` if moved.
+pub fn notif_scroll_by(delta_y: i32, width: i32, height: i32) -> bool {
+    let layout = notif_geometry(width, height);
+    let (_, count) = crate::services::notify::snapshot();
+    let (_, _, _, _, _, max_s) = notif_list_metrics(&layout, height, count);
+    if max_s <= 0 {
+        NOTIF_SCROLL.store(0, core::sync::atomic::Ordering::Relaxed);
+        return false;
+    }
+    let cur = NOTIF_SCROLL
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .clamp(0, max_s);
+    let next = (cur - delta_y).clamp(0, max_s);
+    NOTIF_SCROLL.store(next, core::sync::atomic::Ordering::Relaxed);
+    next != cur
+}
+
 /// Return the notification index under `(x, y)` inside Notification Center, if any.
 pub fn notif_card_index_at(x: i32, y: i32, width: i32, height: i32) -> Option<usize> {
     let layout = notif_geometry(width, height);
-    let (px, py, pw, _) = layout.panel;
+    let (_, count) = crate::services::notify::snapshot();
+    if count == 0 {
+        return None;
+    }
+    let (px, _, pw, _) = layout.panel;
     if x < px + 14 || x > px + pw - 14 {
         return None;
     }
-    let compact = is_compact(height);
-    let list_top = py + if compact { 36 } else { 54 };
-    let list_bottom = layout.close_btn.1 - 8;
+    let (list_top, list_bottom, card_h, _, step, max_s) = notif_list_metrics(&layout, height, count);
     if y < list_top || y >= list_bottom {
         return None;
     }
-    let card_h = if compact { 34 } else { 52 };
-    let gap = if compact { 6 } else { 8 };
-    let step = card_h + gap;
-    let rel = y - list_top;
-    if rel % step >= card_h {
-        return None;
+    let scroll = NOTIF_SCROLL
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .clamp(0, max_s);
+    let rel = y - list_top + scroll;
+    let idx = (rel / step) as usize;
+    if idx < count && (rel % step) < card_h {
+        Some(idx)
+    } else {
+        None
     }
-    Some((rel / step) as usize)
 }
 
 fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
@@ -646,10 +700,8 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
     );
 
     let (items, count) = crate::services::notify::snapshot();
-    let list_top = py + if compact { 36 } else { 54 };
-    let list_bottom = layout.close_btn.1 - 8;
-    let card_h = if compact { 34 } else { 52 };
-    let gap = if compact { 6 } else { 8 };
+    let (list_top, list_bottom, card_h, gap, step, max_s) = notif_list_metrics(&layout, ch, count);
+    let list_h = (list_bottom - list_top).max(1);
 
     if count == 0 {
         canvas.text_center(
@@ -660,45 +712,59 @@ fn draw_notif_shade(canvas: &mut Canvas, frame: &Frame) {
             theme::text_dim(),
         );
     } else {
-        let mut cy = list_top;
-        for item in &items[..count] {
-            if cy + card_h > list_bottom {
-                break;
+        let scroll = NOTIF_SCROLL
+            .load(core::sync::atomic::Ordering::Relaxed)
+            .clamp(0, max_s);
+        let item_w = if max_s > 0 { pw - 36 } else { pw - 28 };
+        canvas.with_clip((px + 14, list_top, item_w, list_h), |canvas| {
+            for (i, item) in items[..count].iter().enumerate() {
+                let cy = list_top + (i as i32) * step - scroll;
+                if cy + card_h <= list_top || cy >= list_bottom {
+                    continue;
+                }
+                let card_rect = (px + 14, cy, item_w, card_h);
+                let card_fill = if components::is_pressed(frame.press_pos, card_rect, 2) {
+                    theme::border()
+                } else {
+                    theme::surface_hi()
+                };
+                canvas.round_rect(card_rect.0, card_rect.1, card_rect.2, card_rect.3, 14, card_fill);
+                let time_w = Canvas::text_width(item.time_str(), 1);
+                let title_x = if !item.read {
+                    let dot_y = cy + if compact { 7 } else { 11 };
+                    canvas.round_rect(px + 22, dot_y, 6, 6, 3, theme::accent());
+                    px + 34
+                } else {
+                    px + 24
+                };
+                let title_col = if !item.read { theme::accent() } else { theme::text_dim() };
+                let title_right_pad = if max_s > 0 { 32 } else { 24 };
+                let title_max = ((px + pw - title_right_pad - time_w - 8) - title_x).max(32);
+                let title_fit = super::canvas::truncate_px(item.title_str(), title_max, 1);
+                canvas.text(title_x, cy + if compact { 6 } else { 10 }, title_fit, 1, title_col);
+                canvas.text_right(
+                    px + pw - title_right_pad,
+                    cy + if compact { 6 } else { 10 },
+                    item.time_str(),
+                    1,
+                    theme::text_faint(),
+                );
+                canvas.text(
+                    px + 24,
+                    cy + if compact { 19 } else { 28 },
+                    super::canvas::truncate_px(item.body_str(), (item_w - 20).max(40), 1),
+                    1,
+                    theme::text(),
+                );
             }
-            let card_rect = (px + 14, cy, pw - 28, card_h);
-            let card_fill = if components::is_pressed(frame.press_pos, card_rect, 2) {
-                theme::border()
-            } else {
-                theme::surface_hi()
-            };
-            canvas.round_rect(card_rect.0, card_rect.1, card_rect.2, card_rect.3, 14, card_fill);
-            let time_w = Canvas::text_width(item.time_str(), 1);
-            let title_x = if !item.read {
-                let dot_y = cy + if compact { 7 } else { 11 };
-                canvas.round_rect(px + 22, dot_y, 6, 6, 3, theme::accent());
-                px + 34
-            } else {
-                px + 24
-            };
-            let title_col = if !item.read { theme::accent() } else { theme::text_dim() };
-            let title_max = ((px + pw - 24 - time_w - 8) - title_x).max(32);
-            let title_fit = super::canvas::truncate_px(item.title_str(), title_max, 1);
-            canvas.text(title_x, cy + if compact { 6 } else { 10 }, title_fit, 1, title_col);
-            canvas.text_right(
-                px + pw - 24,
-                cy + if compact { 6 } else { 10 },
-                item.time_str(),
-                1,
-                theme::text_faint(),
-            );
-            canvas.text(
-                px + 24,
-                cy + if compact { 19 } else { 28 },
-                super::canvas::truncate_px(item.body_str(), (pw - 48).max(40), 1),
-                1,
-                theme::text(),
-            );
-            cy += card_h + gap;
+        });
+        if max_s > 0 {
+            let track_x = px + pw - 18;
+            let total_h = (count as i32) * step - gap;
+            let thumb_h = (list_h * list_h / total_h.max(1)).clamp(16, list_h);
+            let thumb_y = list_top + (list_h - thumb_h) * scroll / max_s;
+            canvas.round_rect(track_x, list_top, 4, list_h, 2, theme::surface_hi());
+            canvas.round_rect(track_x, thumb_y, 4, thumb_h, 2, theme::accent());
         }
     }
 

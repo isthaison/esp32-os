@@ -209,6 +209,7 @@ pub(self) fn set_control_shade(open: bool) {
 /// Open or close the OS Notification Center sheet with smooth spring/ease-out animation.
 pub fn set_notif_shade(open: bool) {
     let now = time::millis();
+    screens::notif_reset_scroll();
     STATE.with(|state| {
         if open && state.control_shade {
             state.control_shade = false;
@@ -848,8 +849,8 @@ impl GestureTracker {
             self.last_x = x;
             self.last_y = y;
             self.smooth_x = x;
-            // Lock Screen and Notification Center own 100% of touch-down events (zero background conflict).
-            if STATE.with(|s| s.locked || s.notif_shade) {
+            // Alarm Ringing Overlay, Lock Screen, and Notification Center own 100% of touch-down events (zero background conflict).
+            if crate::services::locale::is_alarm_ringing() || STATE.with(|s| s.locked || s.notif_shade) {
                 return false;
             }
             // Immediately latch onto a slider on touch-down so both taps and
@@ -896,7 +897,7 @@ impl GestureTracker {
         let (shade_open, notif_open, is_locked) =
             STATE.with(|s| (s.control_shade, s.notif_shade, s.locked));
 
-        if is_locked {
+        if is_locked || crate::services::locale::is_alarm_ringing() {
             return false;
         }
 
@@ -958,6 +959,10 @@ impl GestureTracker {
                 return false;
             }
             // Strictly isolate modal Control Center / Notification Center: never scroll background app!
+            if self.scrolling && notif_open && step_dy != 0 {
+                let _ = screens::notif_scroll_by(step_dy, width as i32, height as i32);
+                return true;
+            }
             if !shade_open && !notif_open && step_dy != 0 {
                 self.scrolling = true;
                 self.scroll_vel_y = (self.scroll_vel_y * 2 + step_dy * 3) / 5;
@@ -978,18 +983,29 @@ impl GestureTracker {
                     }
                 }
             }
-            // Interactive 1:1 finger drag upward to close Notification Center
-            if dy <= -12 && dy.abs() > dx.abs() {
-                self.dragging_sheet = 2;
-                self.sheet_was_open = true;
-                self.triggered = true;
-                let sh = screens::notif_geometry(width as i32, height as i32).panel.3.max(120);
-                let val = 256 + (dy * 256) / sh;
-                STATE.with(|s| {
-                    s.anim.scrub_notif(val);
-                    s.dirty = true;
-                });
-                return true;
+            // Scroll notification list when cards overflow, otherwise swipe up to close Notification Center
+            if dy.abs() >= 12 && dy.abs() > dx.abs() {
+                let layout = screens::notif_geometry(width as i32, height as i32);
+                let (cur_s, max_s) = screens::notif_scroll_bounds(width as i32, height as i32);
+                let in_list = self.start_y < layout.close_btn.1 - 8;
+                if in_list && max_s > 0 && ((dy < 0 && cur_s < max_s) || (dy > 0 && cur_s > 0)) {
+                    self.scrolling = true;
+                    self.triggered = true;
+                    let _ = screens::notif_scroll_by(dy, width as i32, height as i32);
+                    return true;
+                }
+                if dy <= -12 {
+                    self.dragging_sheet = 2;
+                    self.sheet_was_open = true;
+                    self.triggered = true;
+                    let sh = layout.panel.3.max(120);
+                    let val = 256 + (dy * 256) / sh;
+                    STATE.with(|s| {
+                        s.anim.scrub_notif(val);
+                        s.dirty = true;
+                    });
+                    return true;
+                }
             }
             return false;
         }
@@ -1315,7 +1331,12 @@ async fn run(mut display: Box<dyn DisplayDevice>) {
                     anim::approach_u8(state.disp_volume, target_vol, dt_ms, 28).clamp(0, 100);
                 anim_active = true;
             }
-            let scroll_job = if scroll_delta != 0 && !state.control_shade && !state.notif_shade && !state.locked {
+            let scroll_job = if scroll_delta != 0
+                && !state.control_shade
+                && !state.notif_shade
+                && !state.locked
+                && !crate::services::locale::is_alarm_ringing()
+            {
                 Some((
                     state.anim.scroll_anchor_x,
                     state.anim.scroll_anchor_y,
@@ -1635,6 +1656,7 @@ fn notif_shade_touch(x: i32, y: i32, width: i32, height: i32) {
     }
     if in_rect(x, y, layout.clear_btn) {
         crate::services::notify::clear_all();
+        screens::notif_reset_scroll();
         show_toast("Notifications cleared");
         return;
     }

@@ -16,10 +16,16 @@ import {
 export default function StoreApp() {
   const [appid, setAppid] = useState("Tap app below");
   const [host, setHost] = useState("isthaison.github.io");
-  const [port, setPort] = useState("443");
+  const [port, setPort] = useState("");
 
   const handleSaveRepo = () => {
     NativeModules.Pkg.setRepo("host", "port");
+    NativeModules.Pkg.sync();
+    navigation.goBack();
+  };
+
+  const handleUseOfficial = () => {
+    NativeModules.Pkg.setRepo("official");
     NativeModules.Pkg.sync();
     navigation.goBack();
   };
@@ -81,11 +87,14 @@ export default function StoreApp() {
             <Text style={styles.title}>Network</Text>
             <Text style={styles.valWide}>{net_link} ({ip})</Text>
           </View>
-          <TextInput label="Server Host / IP" state="host" placeholder="isthaison.github.io" />
-          <TextInput label="Port" state="port" placeholder="443" />
+          <TextInput label="Host / URL" state="host" placeholder="host, ip, or https://url/path" />
+          <TextInput label="Port (optional)" state="port" placeholder="Auto (443 HTTPS / 8088 LAN)" />
           <View style={styles.actions}>
             <TouchableOpacity variant="primary" onPress={handleSaveRepo}>
               <Text>Save &amp; Sync</Text>
+            </TouchableOpacity>
+            <TouchableOpacity variant="secondary" onPress={handleUseOfficial}>
+              <Text>Official</Text>
             </TouchableOpacity>
             <TouchableOpacity variant="secondary" onPress={() => navigation.goBack()}>
               <Text>Cancel</Text>

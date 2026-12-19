@@ -1,6 +1,6 @@
 STATE|appid="Tap app below"
 STATE|host="isthaison.github.io"
-STATE|port="443"
+STATE|port=""
 ICON|oslogo
 SCR|discover|App Store|{net_link} · {pkg_status}
 COL|8|1|0
@@ -43,10 +43,11 @@ ROW|8|0|44|0|10|card|14
 TEXT|Network|1|||1
 TEXT|{net_link} ({ip})|1|muted|right|1
 END
-INP|Server Host / IP|host|isthaison.github.io
-INP|Port|port|443
+INP|Host / URL|host|host, ip, or https://url/path
+INP|Port (optional)|port|Auto (443 HTTPS / 8088 LAN)
 ROW|8|0|44
 BTN|Save &amp; Sync|ev1|primary|1
+BTN|Official|ev2|secondary|1
 BTN|Cancel|nav:back|secondary|1
 END
 END
@@ -69,3 +70,4 @@ END
 END
 ENDSCR
 ON|ev1|pkg:repo:host:port;pkg:sync;nav:back
+ON|ev2|pkg:repo:official;pkg:sync;nav:back

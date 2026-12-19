@@ -191,8 +191,9 @@ struct RepoConfig {
     host: [u8; 48],
     host_len: usize,
     port: u16,
-    base: [u8; 32],
+    base: [u8; 48],
     base_len: usize,
+    use_tls: bool,
 }
 
 impl RepoConfig {
@@ -204,7 +205,7 @@ impl RepoConfig {
             host[i] = h[i];
             i += 1;
         }
-        let mut base = [0u8; 32];
+        let mut base = [0u8; 48];
         let b = b"/esp32-os/store/";
         let mut j = 0;
         while j < b.len() {
@@ -217,6 +218,7 @@ impl RepoConfig {
             port: 443,
             base,
             base_len: b.len(),
+            use_tls: true,
         }
     }
 
@@ -225,7 +227,7 @@ impl RepoConfig {
     }
 
     fn base_str(&self) -> &str {
-        core::str::from_utf8(&self.base[..self.base_len.min(32)]).unwrap_or("/")
+        core::str::from_utf8(&self.base[..self.base_len.min(48)]).unwrap_or("/")
     }
 }
 
@@ -407,7 +409,7 @@ pub fn init() {
 }
 
 fn load_repo_from_flash() {
-    let mut buf = [0u8; 96];
+    let mut buf = [0u8; 128];
     let Ok(len) = super::storage::read(".repo", &mut buf) else {
         return;
     };
@@ -417,7 +419,12 @@ fn load_repo_from_flash() {
     let mut parts = text.trim().split('|');
     if let (Some(host), Some(port_s), Some(base)) = (parts.next(), parts.next(), parts.next()) {
         if let Ok(port) = port_s.parse::<u16>() {
-            set_repo_inner(host, port, base);
+            let use_tls = match parts.next().map(str::trim) {
+                Some("1") | Some("true") => true,
+                Some("0") | Some("false") => false,
+                _ => port == 443,
+            };
+            set_repo_inner(host, port, base, use_tls);
         }
     }
 }
@@ -437,15 +444,137 @@ fn copy_utf8_prefix(s: &str, dst: &mut [u8]) -> usize {
     end
 }
 
-fn set_repo_inner(host: &str, port: u16, base: &str) {
+fn normalize_repo_base(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return String::from("/");
+    }
+    let mut out = String::with_capacity(trimmed.len() + 2);
+    out.push('/');
+    out.push_str(trimmed);
+    out.push('/');
+    out
+}
+
+fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let sb = s.as_bytes();
+    let pb = prefix.as_bytes();
+    if sb.len() >= pb.len() && sb[..pb.len()].eq_ignore_ascii_case(pb) {
+        Some(&s[pb.len()..])
+    } else {
+        None
+    }
+}
+
+fn parse_port_positive(s: &str) -> Result<u16, &'static str> {
+    match s.trim().parse::<u16>() {
+        Ok(p) if p > 0 => Ok(p),
+        _ => Err("Invalid port (1..65535)"),
+    }
+}
+
+/// Parse a repo target (`official`, `https://host:port/base/`, `host/base`, or `host`)
+/// plus optional explicit `port` and `base` overrides into `(host, port, base, use_tls)`.
+pub fn parse_repo_spec(
+    target: &str,
+    port_override: Option<&str>,
+    base_override: Option<&str>,
+) -> Result<(String, u16, String, bool), &'static str> {
+    let clean = target.trim();
+    if clean.is_empty() {
+        return Err("Enter repo host or URL");
+    }
+    if clean.eq_ignore_ascii_case("official")
+        || clean.eq_ignore_ascii_case("default")
+        || clean.eq_ignore_ascii_case("github")
+    {
+        let base = match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(b) => normalize_repo_base(b),
+            None => String::from("/esp32-os/store/"),
+        };
+        let port = match port_override.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => parse_port_positive(p)?,
+            None => 443,
+        };
+        return Ok((String::from("isthaison.github.io"), port, base, port == 443));
+    }
+
+    let (explicit_tls, rest) = if let Some(r) = strip_ci_prefix(clean, "https://") {
+        (Some(true), r)
+    } else if let Some(r) = strip_ci_prefix(clean, "http://") {
+        (Some(false), r)
+    } else {
+        (None, clean)
+    };
+    let rest = rest.split_once('#').map_or(rest, |(u, _)| u);
+    let rest = rest.split_once('?').map_or(rest, |(u, _)| u);
+    let (authority, inline_path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], Some(&rest[idx..])),
+        None => (rest, None),
+    };
+    let authority = authority.trim();
+    if authority.is_empty() {
+        return Err("Enter repo host or URL");
+    }
+
+    let (host, inline_port) = if let Some(inner) = authority.strip_prefix('[') {
+        let Some((h, after)) = inner.split_once(']') else {
+            return Err("Invalid IPv6 host");
+        };
+        let p = if let Some(ps) = after.strip_prefix(':') {
+            Some(parse_port_positive(ps)?)
+        } else if after.is_empty() {
+            None
+        } else {
+            return Err("Invalid repo authority");
+        };
+        (h.trim(), p)
+    } else if let Some((h, ps)) = authority.rsplit_once(':') {
+        (h.trim(), Some(parse_port_positive(ps)?))
+    } else {
+        (authority, None)
+    };
+
+    if host.is_empty() || host.bytes().any(|b| b.is_ascii_whitespace()) {
+        return Err("Invalid repo host");
+    }
+
+    let is_official = host.eq_ignore_ascii_case("isthaison.github.io") && explicit_tls != Some(false);
+    let override_port = match port_override.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(ps) => Some(parse_port_positive(ps)?),
+        None => None,
+    };
+    let port = inline_port.or(override_port).unwrap_or(match explicit_tls {
+        Some(true) => 443,
+        Some(false) => 80,
+        None if is_official => 443,
+        None => 8088,
+    });
+    let use_tls = explicit_tls.unwrap_or(port == 443);
+
+    let base = if let Some(b) = base_override.map(str::trim).filter(|s| !s.is_empty()) {
+        normalize_repo_base(b)
+    } else if let Some(p) = inline_path.map(str::trim).filter(|s| !s.is_empty()) {
+        normalize_repo_base(p)
+    } else if is_official && use_tls {
+        String::from("/esp32-os/store/")
+    } else {
+        String::from("/")
+    };
+
+    Ok((String::from(host), port, base, use_tls))
+}
+
+fn set_repo_inner(host: &str, port: u16, base: &str, use_tls: bool) {
     let host = host.trim();
-    let base = base.trim();
+    let norm_base = normalize_repo_base(base);
     PKG.with(|st| {
         st.repo.host = [0; 48];
         st.repo.host_len = copy_utf8_prefix(host, &mut st.repo.host);
         st.repo.port = port;
-        st.repo.base = [0; 32];
-        st.repo.base_len = copy_utf8_prefix(base, &mut st.repo.base);
+        st.repo.base = [0; 48];
+        st.repo.base_len = copy_utf8_prefix(&norm_base, &mut st.repo.base);
+        st.repo.use_tls = use_tls;
     });
 }
 
@@ -479,22 +608,48 @@ pub fn list() -> alloc::vec::Vec<PkgEntry> {
     })
 }
 
-/// Configure the HTTP App Repository (`pkg repo <host> <port> [base_path]`) and persist to Flash.
-pub fn set_repo(host: &str, port: u16, base: &str) {
-    set_repo_inner(host, port, base);
+/// Configure the HTTP/HTTPS App Repository and persist to Flash.
+pub fn set_repo_with_tls(host: &str, port: u16, base: &str, use_tls: bool) {
+    let norm_base = normalize_repo_base(base);
+    set_repo_inner(host, port, &norm_base, use_tls);
     let mut line = String::new();
     use core::fmt::Write;
-    let _ = write!(line, "{}|{}|{}", host, port, base);
+    let _ = write!(
+        line,
+        "{}|{}|{}|{}",
+        host.trim(),
+        port,
+        norm_base,
+        if use_tls { 1 } else { 0 }
+    );
     let _ = super::storage::write(".repo", line.as_bytes());
 }
 
-/// Return current repository `(host, port, base_path)`.
-pub fn repo_info() -> (String, u16, String) {
+/// Configure the HTTP App Repository (`pkg repo <host> <port> [base_path]`) and persist to Flash.
+#[allow(dead_code)]
+pub fn set_repo(host: &str, port: u16, base: &str) {
+    set_repo_with_tls(host, port, base, port == 443);
+}
+
+/// Parse a URL, `host:port/path`, or `official` shortcut and persist the repository config to Flash.
+pub fn set_repo_from_spec(
+    target: &str,
+    port_override: Option<&str>,
+    base_override: Option<&str>,
+) -> Result<(String, u16, String, bool), &'static str> {
+    let (host, port, base, use_tls) = parse_repo_spec(target, port_override, base_override)?;
+    set_repo_with_tls(&host, port, &base, use_tls);
+    Ok((host, port, base, use_tls))
+}
+
+/// Return current repository `(host, port, base_path, use_tls)`.
+pub fn repo_info() -> (String, u16, String, bool) {
     PKG.with(|st| {
         (
             String::from(st.repo.host_str()),
             st.repo.port,
             String::from(st.repo.base_str()),
+            st.repo.use_tls,
         )
     })
 }
@@ -909,6 +1064,7 @@ fn spawn_http_get(
     timeout_msg: &'static str,
     host: &str,
     port: u16,
+    use_tls: bool,
     path: &str,
     on_done: impl FnOnce(alloc::vec::Vec<u8>) + Send + 'static,
 ) -> Result<(), &'static str> {
@@ -925,7 +1081,6 @@ fn spawn_http_get(
 
     let host_owned = String::from(host);
     let path_owned = String::from(path);
-    let use_tls = port == 443;
     let _ = crate::kernel::executor::spawn(task_name, async move {
         // Wait briefly if another subsystem (clock sync, Maps, Weather) holds the shared HTTP mailbox.
         let mut transport = None;
@@ -979,10 +1134,11 @@ fn spawn_http_get(
     Ok(())
 }
 
-/// Sync the remote catalog (`index.json`) from the configured HTTP repo (`pkg update`).
+/// Sync the remote catalog (`index.json`) from the configured HTTP/HTTPS repo (`pkg update`).
 pub fn spawn_update() -> Result<(), &'static str> {
-    let (host, port, base) = repo_info();
-    let mut path = String::from(base.trim_end_matches('/'));
+    let (host, port, base, use_tls) = repo_info();
+    let norm = normalize_repo_base(&base);
+    let mut path = String::from(norm.trim_end_matches('/'));
     path.push_str("/index.json");
 
     #[cfg(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3"))]
@@ -994,6 +1150,7 @@ pub fn spawn_update() -> Result<(), &'static str> {
             "Repo sync timed out",
             &host,
             port,
+            use_tls,
             &path,
             |body| {
                 let n = parse_index_json(&body);
@@ -1003,7 +1160,7 @@ pub fn spawn_update() -> Result<(), &'static str> {
     }
     #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
     {
-        let _ = (host, port, path);
+        let _ = (host, port, use_tls, path);
         Err("networking not enabled on this board")
     }
 }
@@ -1017,11 +1174,20 @@ pub fn spawn_install_remote(id: &str) -> Result<(), &'static str> {
             .copied()
     });
     let item = found.ok_or("app not in synced catalog (run 'pkg update' first)")?;
-    let (host, port, base) = repo_info();
-    let mut path = String::from(base.trim_end_matches('/'));
+    let (host, port, base, use_tls) = repo_info();
+    let norm = normalize_repo_base(&base);
+    let mut path = String::from(norm.trim_end_matches('/'));
     path.push('/');
     path.push_str(item.entry_str().trim_start_matches('/'));
-    spawn_fetch_colored(item.id_str(), item.title_str(), item.color, &host, port, &path)
+    spawn_fetch_colored(
+        item.id_str(),
+        item.title_str(),
+        item.color,
+        &host,
+        port,
+        use_tls,
+        &path,
+    )
 }
 
 /// Download an `.eapp` package over HTTP and install it into Flash `/apps`.
@@ -1032,7 +1198,7 @@ pub fn spawn_fetch(
     port: u16,
     path: &str,
 ) -> Result<(), &'static str> {
-    spawn_fetch_colored(id, title, 0x05BF, host, port, path)
+    spawn_fetch_colored(id, title, 0x05BF, host, port, port == 443, path)
 }
 
 fn spawn_fetch_colored(
@@ -1041,6 +1207,7 @@ fn spawn_fetch_colored(
     color: u16,
     host: &str,
     port: u16,
+    use_tls: bool,
     path: &str,
 ) -> Result<(), &'static str> {
     if !valid_id(id) {
@@ -1057,6 +1224,7 @@ fn spawn_fetch_colored(
             "Download timed out",
             host,
             port,
+            use_tls,
             path,
             move |body| match install(&id_s, &title_s, color, &body) {
                 Ok(()) => {
@@ -1076,7 +1244,7 @@ fn spawn_fetch_colored(
     }
     #[cfg(not(any(feature = "drv-net-c6", feature = "drv-eth-p4", feature = "drv-wifi-s3")))]
     {
-        let _ = (title, color, host, port, path);
+        let _ = (title, color, host, port, use_tls, path);
         Err("networking not enabled on this board")
     }
 }

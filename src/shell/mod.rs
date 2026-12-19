@@ -570,8 +570,8 @@ fn cmd_rm(args: &[&str]) {
 fn cmd_pkg(args: &[&str]) {
     use crate::kernel::pkg;
 
-    fn pkg_scheme(port: u16) -> &'static str {
-        if port == 443 { "https" } else { "http" }
+    fn pkg_scheme(use_tls: bool) -> &'static str {
+        if use_tls { "https" } else { "http" }
     }
 
     let sub = args.get(1).copied().unwrap_or("list");
@@ -592,37 +592,22 @@ fn cmd_pkg(args: &[&str]) {
             console::print_fmt(format_args!("{} installed apps\r\n", count));
         }
         "repo" => {
-            if let Some(host) = args.get(2).copied() {
-                let is_official = host.eq_ignore_ascii_case("isthaison.github.io");
-                let port = match args.get(3).copied() {
-                    Some(p_s) => match p_s.parse::<u16>() {
-                        Ok(p) if p > 0 => p,
-                        _ => {
-                            console::print_fmt(format_args!("pkg: invalid port '{}'\r\n", p_s));
-                            return;
-                        }
-                    },
-                    None => {
-                        if is_official { 443 } else { 8088 }
-                    }
-                };
-                let base = args
-                    .get(4)
-                    .copied()
-                    .unwrap_or(if is_official { "/esp32-os/store/" } else { "/" });
-                pkg::set_repo(host, port, base);
-                console::print_fmt(format_args!(
-                    "pkg: repo set to {}://{}:{}{}\r\n",
-                    pkg_scheme(port),
-                    host,
-                    port,
-                    base
-                ));
+            if let Some(target) = args.get(2).copied() {
+                match pkg::set_repo_from_spec(target, args.get(3).copied(), args.get(4).copied()) {
+                    Ok((host, port, base, use_tls)) => console::print_fmt(format_args!(
+                        "pkg: repo set to {}://{}:{}{}\r\n",
+                        pkg_scheme(use_tls),
+                        host,
+                        port,
+                        base
+                    )),
+                    Err(e) => console::print_fmt(format_args!("pkg: {}\r\n", e)),
+                }
             } else {
-                let (host, port, base) = pkg::repo_info();
+                let (host, port, base, use_tls) = pkg::repo_info();
                 console::print_fmt(format_args!(
                     "pkg: repo {}://{}:{}{}\r\n",
-                    pkg_scheme(port),
+                    pkg_scheme(use_tls),
                     host,
                     port,
                     base
@@ -631,10 +616,10 @@ fn cmd_pkg(args: &[&str]) {
         }
         "update" => match pkg::spawn_update() {
             Ok(()) => {
-                let (host, port, base) = pkg::repo_info();
+                let (host, port, base, use_tls) = pkg::repo_info();
                 console::print_fmt(format_args!(
                     "pkg: syncing {}://{}:{}{}index.json...\r\n",
-                    pkg_scheme(port),
+                    pkg_scheme(use_tls),
                     host,
                     port,
                     base
@@ -677,7 +662,7 @@ fn cmd_pkg(args: &[&str]) {
             match pkg::spawn_fetch(id, title, host, port, path) {
                 Ok(()) => console::print_fmt(format_args!(
                     "pkg: fetching {}://{}:{}{} -> /apps/{}...\r\n",
-                    pkg_scheme(port),
+                    pkg_scheme(port == 443),
                     host,
                     port,
                     path,

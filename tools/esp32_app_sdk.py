@@ -1436,6 +1436,9 @@ def _compile_js_stmt(
     m = re.match(rf'^NativeModules\.Pkg\.setRepo\(\s*{_STR_OR_ID}\s*,\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"pkg:repo:{_arg_val(m, 1)}:{_arg_val(m, 3)}"
+    m = re.match(rf'^NativeModules\.Pkg\.setRepo\(\s*{_STR_OR_ID}\s*\)$', s)
+    if m:
+        return f"pkg:repo:{_arg_val(m, 1)}"
     m = re.match(rf'^NativeModules\.Pkg\.(install|remove|open)\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"pkg:{m.group(1)}:{_arg_val(m, 2)}"
@@ -4433,7 +4436,39 @@ const styles = StyleSheet.create({
         print("DYN TEMPLATE VALIDATOR FAILED:", dyn_val_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + 1
+    # 19. NativeModules.Pkg.setRepo 1-arg URL/official shortcut & 2-arg host+port
+    pkg_repo_tsx = '''
+    import { useState, SafeAreaView, View, TouchableOpacity, Text, NativeModules } from "@esp32-os/react-native";
+    export default function PkgRepoTest() {
+      const [host, setHost] = useState("https://example.com:8443/store/");
+      const [port, setPort] = useState("");
+      return (
+        <SafeAreaView title="Repo">
+          <View>
+            <TouchableOpacity onPress={() => NativeModules.Pkg.setRepo("official")}><Text>Off</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Pkg.setRepo("https://my.host/store/")}><Text>Url</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Pkg.setRepo(host, port)}><Text>Save</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    pkg_repo_out = compile_tsx_to_eapp(pkg_repo_tsx)
+    pkg_repo_expected = [
+        "|pkg:repo:official|",
+        "|pkg:repo:https://my.host/store/|",
+        "|pkg:repo:host:port|",
+    ]
+    for exp in pkg_repo_expected:
+        if exp not in pkg_repo_out:
+            print(f"PKG REPO TEST FAILED: missing '{exp}' in:\n{pkg_repo_out}", file=sys.stderr)
+            return 1
+    pkg_repo_errs = validate_eapp_text("pkg_repo_test", pkg_repo_out)
+    if pkg_repo_errs:
+        print("PKG REPO VALIDATOR FAILED:", pkg_repo_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + 1
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

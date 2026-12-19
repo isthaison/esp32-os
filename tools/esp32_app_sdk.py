@@ -370,7 +370,7 @@ def validate_app_dir(app_dir: Path) -> list[str]:
     if tsx_path.is_file():
         tsx_text = tsx_path.read_text(encoding="utf-8")
         try:
-            expected_eapp = compile_tsx_to_eapp(tsx_text)
+            expected_eapp = compile_tsx_to_eapp(tsx_text, base_dir=app_dir)
         except Exception as exc:
             errors.append(f"{app_dir.name}: App.tsx failed to compile ({exc})")
         else:
@@ -627,7 +627,7 @@ def _try_studio_mcp_reload(app_id: str, launch: bool, port: str | None) -> tuple
 def _push_app_to_board(app_dir: Path, port: str, baud: int, run_after: bool) -> int:
     tsx_path = app_dir / "App.tsx"
     if tsx_path.is_file():
-        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"), base_dir=app_dir)
         (app_dir / "app.eapp").write_text(compiled, encoding="utf-8")
 
     errs = validate_app_dir(app_dir)
@@ -1708,6 +1708,8 @@ def _expand_template_literal(s: str, refs: set[str] | None = None) -> str:
                 and ((expr_s[0] == '"' and expr_s[-1] == '"') or (expr_s[0] == "'" and expr_s[-1] == "'"))
             ):
                 out.append(_strip_quotes(expr_s))
+            elif re.fullmatch(r"-?\d+", expr_s):
+                out.append(expr_s)
             else:
                 out.append("{" + expr_s + "}")
             i = end
@@ -1797,7 +1799,7 @@ def _iter_jsx_tokens(jsx: str):
         closing = jsx[i] == "/"
         if closing:
             i += 1
-        m = re.match(r"([A-Z][A-Za-z0-9_.]*)", jsx[i:])
+        m = re.match(r"([A-Za-z][A-Za-z0-9_.]*)(?=[\s/>])", jsx[i:])
         if not m:
             continue
         tag = m.group(1)
@@ -2103,17 +2105,52 @@ def _extract_top_level_return_jsx(body: str) -> str | None:
                 blk = _extract_balanced_block(body, j, "(", ")")
                 if blk:
                     return blk[0]
+            elif j < n and body[j] == "<":
+                k = j
+                bdepth = 0
+                q: str | None = None
+                while k < n:
+                    c = body[k]
+                    if q:
+                        if c == "\\" and k + 1 < n:
+                            k += 2
+                            continue
+                        if c == q:
+                            q = None
+                    elif c in ('"', "'", "`"):
+                        q = c
+                    elif c == "{":
+                        bdepth += 1
+                    elif c == "}":
+                        bdepth = max(0, bdepth - 1)
+                    elif c == ";" and bdepth == 0:
+                        break
+                    k += 1
+                return body[j:k].strip()
         i += 1
     return None
 
 
 def _extract_default_component_body(src: str) -> str:
-    """Extract the body of `export default function ... { ... }` (or full source fallback)."""
+    """Extract the body of `export default function ... { ... }` or `const App = () => ...; export default App;`."""
     m = re.search(r"export\s+default\s+function\s+[A-Za-z0-9_]*\s*\([^)]*\)\s*(?::\s*[^{]+)?\{", src)
     if m:
         blk = _extract_balanced_block(src, m.end() - 1, "{", "}")
         if blk:
             return blk[0]
+    m_def = re.search(r"export\s+default\s+([A-Z][A-Za-z0-9_]*)\s*;?", src)
+    if m_def:
+        cname = re.escape(m_def.group(1))
+        m_fn = re.search(rf"\bfunction\s+{cname}\s*\([^)]*\)\s*(?::\s*[^{{]+)?\{{", src)
+        if m_fn:
+            blk = _extract_balanced_block(src, m_fn.end() - 1, "{", "}")
+            if blk:
+                return blk[0]
+        m_arr = re.search(rf"\bconst\s+{cname}\s*(?::\s*[^=]+)?=\s*\([^)]*\)\s*(?::\s*[^=]+)?=>\s*\{{", src)
+        if m_arr:
+            blk = _extract_balanced_block(src, m_arr.end() - 1, "{", "}")
+            if blk:
+                return blk[0]
     return src
 
 
@@ -3131,9 +3168,460 @@ def _expand_jsx_loops(jsx: str, const_arrays: dict[str, list]) -> str:
     return jsx
 
 
-def compile_tsx_to_eapp(tsx_source: str) -> str:
-    """Compile a React Native App.tsx component into compact ESP32-OS .eapp."""
+def _inline_local_ts_imports(tsx_source: str, base_dir: Path | None) -> str:
+    """Inline relative local `.ts`/`.tsx` modules (e.g. `import { useBearStore } from './store'`)."""
+    if base_dir is None:
+        return tsx_source
+    chunks: list[str] = []
+    seen: set[Path] = set()
+    for m in re.finditer(r'^\s*import\s+[\s\S]*?\s+from\s+["\'](\./[^"\']+)["\']\s*;?', tsx_source, re.MULTILINE):
+        rel = m.group(1)
+        cand_paths = [
+            base_dir / rel,
+            base_dir / f"{rel}.ts",
+            base_dir / f"{rel}.tsx",
+            base_dir / rel / "index.ts",
+        ]
+        for cp in cand_paths:
+            if cp.is_file():
+                resolved = cp.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    mod_src = _strip_ts_comments(cp.read_text(encoding="utf-8"))
+                    mod_src = re.sub(r"\bexport\s+(?=(?:const|let|var|function|type|interface)\b)", "", mod_src)
+                    chunks.append(mod_src)
+                break
+    if not chunks:
+        return tsx_source
+    return "\n".join(chunks) + "\n" + tsx_source
+
+
+def _subst_ident_safe(src: str, ident: str, repl: str) -> str:
+    """Replace standalone identifier `ident` with `repl`, skipping string literals and `.prop` accesses."""
+    if ident == repl:
+        return src
+    pat = re.compile(rf'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?<![.\w$]){re.escape(ident)}\b)')
+    return pat.sub(lambda m: m.group(0) if m.group(0)[0] in ('"', "'") else repl, src)
+
+
+def _norm_state_init_literal(init: str) -> str:
+    init = init.strip()
+    if init == "true":
+        return "1"
+    if init == "false":
+        return "0"
+    if len(init) >= 2 and init[0] == "'" and init[-1] == "'":
+        return f'"{init[1:-1]}"'
+    if len(init) >= 2 and init[0] == "`" and init[-1] == "`":
+        return '"' + _expand_template_literal(init).replace('"', "'") + '"'
+    return init
+
+
+def _split_first_top_level_colon(entry: str) -> tuple[str, str] | None:
+    depth_p = depth_b = depth_k = 0
+    quote: str | None = None
+    i = 0
+    while i < len(entry):
+        ch = entry[i]
+        if quote:
+            if ch == "\\" and i + 1 < len(entry):
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "(":
+            depth_p += 1
+        elif ch == ")":
+            depth_p = max(0, depth_p - 1)
+        elif ch == "{":
+            depth_b += 1
+        elif ch == "}":
+            depth_b = max(0, depth_b - 1)
+        elif ch == "[":
+            depth_k += 1
+        elif ch == "]":
+            depth_k = max(0, depth_k - 1)
+        elif ch == ":" and depth_p == 0 and depth_b == 0 and depth_k == 0:
+            return entry[:i].strip(), entry[i + 1 :].strip()
+        i += 1
+    return None
+
+
+def _extract_object_body_from_expr(expr: str) -> str | None:
+    s = _unwrap_parens(expr.strip())
+    if s.startswith("{") and s.endswith("}"):
+        return s[1:-1].strip()
+    return None
+
+
+def _parse_zustand_stores(src: str) -> dict[str, dict]:
+    """Parse Zustand `create(...)`, `create<T>()(...)`, and `createStore(...)` declarations."""
+    stores: dict[str, dict] = {}
+    used_vars: set[str] = set()
+    pat = re.compile(r"\b(?:export\s+)?const\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(createStore|create)\b")
+    for m in pat.finditer(src):
+        sname, fn_kind = m.group(1), m.group(2)
+        idx = _skip_ts_generic(src, m.end())
+        while idx < len(src) and src[idx].isspace():
+            idx += 1
+        blk = _extract_balanced_block(src, idx, "(", ")")
+        if not blk:
+            continue
+        inner, after = blk
+        # Support Zustand curried TS form: `create<State>()((set, get) => ({ ... }))`
+        if not inner.strip():
+            j = after
+            while j < len(src) and src[j].isspace():
+                j += 1
+            blk2 = _extract_balanced_block(src, j, "(", ")")
+            if not blk2:
+                continue
+            inner, after = blk2
+        creator = inner.strip()
+        # Extract `(set, get, api) => ({ ... })` or `(set, get) => { return { ... }; }`
+        cm = re.match(r"^\(([^)]*)\)\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$", creator)
+        if not cm:
+            cm_single = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*=>\s*([\s\S]+)$", creator)
+            if not cm_single:
+                continue
+            raw_params, body_expr = cm_single.group(1), cm_single.group(2).strip()
+        else:
+            raw_params, body_expr = cm.group(1), cm.group(2).strip()
+        params = [
+            p.split("=")[0].split(":")[0].strip()
+            for p in _split_top_level_commas(raw_params)
+            if p.strip()
+        ]
+        set_param = params[0] if len(params) >= 1 else "set"
+        get_param = params[1] if len(params) >= 2 else "get"
+
+        obj_body = _extract_object_body_from_expr(body_expr)
+        if obj_body is None and body_expr.startswith("{") and body_expr.endswith("}"):
+            ret_m = re.search(r"\breturn\s+([\s\S]+?)\s*;?\s*$", body_expr[1:-1].strip())
+            if ret_m:
+                obj_body = _extract_object_body_from_expr(ret_m.group(1))
+        if obj_body is None:
+            continue
+
+        fields: dict[str, tuple[str, str]] = {}
+        actions: dict[str, tuple[list[str], str]] = {}
+        prefix = re.sub(r"^use", "", sname)
+        prefix = re.sub(r"Store$", "", prefix).lower() or sname.lower()
+
+        for entry in _split_top_level_commas(obj_body):
+            entry = entry.strip()
+            if not entry:
+                continue
+            # Method shorthand: `inc(n: number) { ... }`
+            meth_m = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{([\s\S]*)\}$", entry)
+            if meth_m:
+                aname, aparams, abody = meth_m.group(1), meth_m.group(2), meth_m.group(3).strip()
+                pnames = [
+                    p.split("=")[0].split(":")[0].strip()
+                    for p in _split_top_level_commas(aparams)
+                    if p.strip()
+                ]
+                actions[aname] = (pnames, abody)
+                continue
+            kv = _split_first_top_level_colon(entry)
+            if not kv:
+                continue
+            key, val = kv
+            if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
+                continue
+            # Arrow action: `inc: (n: number) => ...` or `inc: n => ...`
+            arr_m = re.match(
+                r"^(?:\(([^)]*)\)|([a-zA-Z_][a-zA-Z0-9_]*))\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$",
+                val,
+            )
+            if arr_m:
+                aparams = arr_m.group(1) if arr_m.group(1) is not None else arr_m.group(2)
+                abody = arr_m.group(3).strip()
+                if abody.startswith("{") and abody.endswith("}"):
+                    abody = abody[1:-1].strip()
+                pnames = [
+                    p.split("=")[0].split(":")[0].strip()
+                    for p in _split_top_level_commas(aparams)
+                    if p.strip()
+                ]
+                actions[key] = (pnames, abody)
+                continue
+            # Primitive state field
+            if re.fullmatch(r"-?\d+|\"[^\"]*\"|'[^']*'|`[^`]*`|true|false", val):
+                vm_var = key if key not in used_vars else f"{prefix}_{key}"
+                used_vars.add(vm_var)
+                fields[key] = (vm_var, _norm_state_init_literal(val))
+
+        stores[sname] = {
+            "name": sname,
+            "kind": fn_kind,
+            "set_param": set_param,
+            "get_param": get_param,
+            "fields": fields,
+            "actions": actions,
+        }
+    return stores
+
+
+def _expand_zustand_set_arg(set_arg: str, store: dict) -> list[str]:
+    """Expand a Zustand `set(...)` or `store.setState(...)` payload into JS assignment statements."""
+    s = set_arg.strip()
+    fn_m = re.match(
+        r"^(?:\(\s*([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*:\s*[^)]+)?\s*\)|([a-zA-Z_][a-zA-Z0-9_]*))\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$",
+        s,
+    )
+    obj_body: str | None = None
+    if fn_m:
+        sparam = fn_m.group(1) or fn_m.group(2)
+        fbody = fn_m.group(3).strip()
+        obj_body = _extract_object_body_from_expr(fbody)
+        if obj_body is None and fbody.startswith("{") and fbody.endswith("}"):
+            ret_m = re.fullmatch(r"return\s+([\s\S]+?)\s*;?", fbody[1:-1].strip())
+            if ret_m:
+                obj_body = _extract_object_body_from_expr(ret_m.group(1))
+        if obj_body is not None:
+            for fname, (vm_var, _) in store["fields"].items():
+                obj_body = re.sub(
+                    rf"\b{re.escape(sparam)}\.{re.escape(fname)}\b",
+                    vm_var,
+                    obj_body,
+                )
+    else:
+        obj_body = _extract_object_body_from_expr(s)
+    if obj_body is None:
+        return []
+    stmts: list[str] = []
+    for entry in _split_top_level_commas(obj_body):
+        entry = entry.strip()
+        if not entry:
+            continue
+        kv = _split_first_top_level_colon(entry)
+        if kv:
+            k, v = kv
+        else:
+            k, v = entry, entry
+        if k in store["fields"]:
+            vm_var = store["fields"][k][0]
+            stmts.append(f"{vm_var} = {v}")
+    return stmts
+
+
+def _replace_call_with_expander(src: str, call_re: re.Pattern[str], expander) -> str:
+    out: list[str] = []
+    pos = 0
+    for m in call_re.finditer(src):
+        if m.start() < pos:
+            continue
+        open_idx = m.end() - 1
+        blk = _extract_balanced_block(src, open_idx, "(", ")")
+        if not blk:
+            continue
+        inner, after = blk
+        args = _split_top_level_commas(inner)
+        repl = expander(args) if args else None
+        if repl is None:
+            continue
+        out.append(src[pos : m.start()])
+        out.append(repl)
+        pos = after
+    out.append(src[pos:])
+    return "".join(out)
+
+
+def _rewrite_zustand_code(
+    code: str,
+    stores: dict[str, dict],
+    active_store: dict | None = None,
+    state_aliases: dict[str, str] | None = None,
+) -> str:
+    """Rewrite Zustand `set(...)`, `get().*`, `store.getState().*`, `store.setState(...)`, and aliases."""
+    out = code
+    if active_store is not None:
+        sp = active_store["set_param"]
+        gp = active_store["get_param"]
+        sname = active_store["name"]
+        for fname, (vm_var, _) in active_store["fields"].items():
+            out = re.sub(rf"\b{re.escape(gp)}\(\s*\)\.{re.escape(fname)}\b", vm_var, out)
+        for aname in active_store["actions"]:
+            out = re.sub(
+                rf"\b{re.escape(gp)}\(\s*\)\.{re.escape(aname)}\s*\(",
+                f"__z_{sname}_{aname}(",
+                out,
+            )
+        set_re = re.compile(rf"(?<![.\w$]){re.escape(sp)}\s*\(")
+        out = _replace_call_with_expander(
+            out,
+            set_re,
+            lambda args, st=active_store: "; ".join(_expand_zustand_set_arg(args[0], st)) or None,
+        )
+
+    for sname, st in stores.items():
+        for fname, (vm_var, _) in st["fields"].items():
+            out = re.sub(rf"\b{re.escape(sname)}\.getState\(\s*\)\.{re.escape(fname)}\b", vm_var, out)
+        for aname in st["actions"]:
+            out = re.sub(
+                rf"\b{re.escape(sname)}\.getState\(\s*\)\.{re.escape(aname)}\s*\(",
+                f"__z_{sname}_{aname}(",
+                out,
+            )
+        set_state_re = re.compile(rf"\b{re.escape(sname)}\.setState\s*\(")
+        out = _replace_call_with_expander(
+            out,
+            set_state_re,
+            lambda args, st=st: "; ".join(_expand_zustand_set_arg(args[0], st)) or None,
+        )
+
+    if state_aliases:
+        for local_name, vm_var in state_aliases.items():
+            out = _subst_ident_safe(out, local_name, vm_var)
+    return out
+
+
+def _parse_zustand_hook_bindings(
+    src: str,
+    stores: dict[str, dict],
+) -> tuple[dict[str, str], dict[str, tuple[str, str]], list[tuple[str, str]]]:
+    """Parse Zustand hook calls in components (`useStoreHook(sel)`, destructuring, `useShallow`, `useStore(api, sel)`).
+
+    Returns `(state_aliases, action_aliases, derived_memos)`.
+    """
+    state_aliases: dict[str, str] = {}
+    action_aliases: dict[str, tuple[str, str]] = {}
+    derived_memos: list[tuple[str, str]] = []
+    if not stores:
+        return state_aliases, action_aliases, derived_memos
+
+    def bind_member(local: str, sname: str, member: str) -> None:
+        st = stores[sname]
+        if member in st["fields"]:
+            vm_var = st["fields"][member][0]
+            if local != vm_var:
+                state_aliases[local] = vm_var
+        elif member in st["actions"]:
+            action_aliases[local] = (sname, member)
+
+    def unwrap_shallow(sel: str) -> str:
+        s = sel.strip()
+        sm = re.match(r"^useShallow\s*\(", s)
+        if sm:
+            blk = _extract_balanced_block(s, sm.end() - 1, "(", ")")
+            if blk:
+                return blk[0].strip()
+        return s
+
+    def process_binding(lhs: str, sname: str, sel_arg: str) -> None:
+        st = stores[sname]
+        lhs_s = lhs.strip()
+        sel_s = unwrap_shallow(sel_arg)
+
+        # Case 1: No selector -> `const { a, b: alias, inc } = useBearStore()`
+        if not sel_s:
+            if lhs_s.startswith("{") and lhs_s.endswith("}"):
+                for entry in _split_top_level_commas(lhs_s[1:-1]):
+                    entry = entry.strip()
+                    if not entry:
+                        continue
+                    kv = _split_first_top_level_colon(entry)
+                    if kv:
+                        prop, local = kv[0], kv[1].split("=")[0].strip()
+                    else:
+                        prop = local = entry.split("=")[0].strip()
+                    bind_member(local, sname, prop)
+            return
+
+        # Parse selector arrow: `(s) => expr` or `s => expr` or `(s) => { return expr; }`
+        fm = re.match(
+            r"^(?:\(\s*([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*:\s*[^)]+)?\s*\)|([a-zA-Z_][a-zA-Z0-9_]*))\s*(?::\s*[^=]+)?=>\s*([\s\S]+)$",
+            sel_s,
+        )
+        if not fm:
+            return
+        sparam = fm.group(1) or fm.group(2)
+        sbody = fm.group(3).strip()
+        if sbody.startswith("{") and sbody.endswith("}"):
+            ret_m = re.fullmatch(r"return\s+([\s\S]+?)\s*;?", sbody[1:-1].strip())
+            if ret_m:
+                sbody = ret_m.group(1).strip()
+        sbody_unwrapped = re.sub(r"\s+as\s+const\s*$", "", _unwrap_parens(sbody))
+
+        # Case 2: Tuple destructuring `const [a, inc] = useBearStore(useShallow(s => [s.a, s.inc]))`
+        if lhs_s.startswith("[") and lhs_s.endswith("]") and sbody_unwrapped.startswith("[") and sbody_unwrapped.endswith("]"):
+            lhs_items = [x.strip() for x in _split_top_level_commas(lhs_s[1:-1])]
+            rhs_items = [x.strip() for x in _split_top_level_commas(sbody_unwrapped[1:-1])]
+            for l_ident, r_expr in zip(lhs_items, rhs_items):
+                rm = re.fullmatch(rf"{re.escape(sparam)}\.([a-zA-Z_][a-zA-Z0-9_]*)", r_expr)
+                if l_ident and rm:
+                    bind_member(l_ident, sname, rm.group(1))
+            return
+
+        # Case 3: Object destructuring with selector `const { a, inc } = useBearStore(useShallow(s => ({ a: s.a, inc: s.inc })))`
+        if lhs_s.startswith("{") and lhs_s.endswith("}") and sbody_unwrapped.startswith("{") and sbody_unwrapped.endswith("}"):
+            sel_map: dict[str, str] = {}
+            for entry in _split_top_level_commas(sbody_unwrapped[1:-1]):
+                kv = _split_first_top_level_colon(entry.strip())
+                if kv:
+                    rm = re.fullmatch(rf"{re.escape(sparam)}\.([a-zA-Z_][a-zA-Z0-9_]*)", kv[1])
+                    if rm:
+                        sel_map[kv[0]] = rm.group(1)
+            for entry in _split_top_level_commas(lhs_s[1:-1]):
+                entry = entry.strip()
+                if not entry:
+                    continue
+                kv = _split_first_top_level_colon(entry)
+                if kv:
+                    prop, local = kv[0], kv[1].split("=")[0].strip()
+                else:
+                    prop = local = entry.split("=")[0].strip()
+                if prop in sel_map:
+                    bind_member(local, sname, sel_map[prop])
+            return
+
+        # Case 4: Simple identifier binding `const x = useBearStore(s => s.field)` or derived `s => s.a * 2`
+        if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", lhs_s):
+            rm = re.fullmatch(rf"{re.escape(sparam)}\.([a-zA-Z_][a-zA-Z0-9_]*)", sbody_unwrapped)
+            if rm:
+                bind_member(lhs_s, sname, rm.group(1))
+            else:
+                expr = sbody_unwrapped
+                replaced = False
+                for fname, (vm_var, _) in st["fields"].items():
+                    new_expr = re.sub(rf"\b{re.escape(sparam)}\.{re.escape(fname)}\b", vm_var, expr)
+                    if new_expr != expr:
+                        expr = new_expr
+                        replaced = True
+                if replaced:
+                    derived_memos.append((lhs_s, expr))
+
+    # Match `const <lhs> = <storeName>(...)` and `const <lhs> = useStore(<storeName>, ...)`
+    store_alt = "|".join(re.escape(s) for s in stores)
+    hook_pat = re.compile(
+        rf"\bconst\s+(\{{[^}}]*\}}|\[[^\]]*\]|[a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(?:useStore|({store_alt}))\s*\("
+    )
+    for m in hook_pat.finditer(src):
+        lhs = m.group(1)
+        direct_store = m.group(2)
+        blk = _extract_balanced_block(src, m.end() - 1, "(", ")")
+        if not blk:
+            continue
+        args = _split_top_level_commas(blk[0])
+        if direct_store:
+            sel_arg = args[0] if args else ""
+            process_binding(lhs, direct_store, sel_arg)
+        elif args and args[0].strip() in stores:
+            sname = args[0].strip()
+            sel_arg = args[1] if len(args) >= 2 else ""
+            process_binding(lhs, sname, sel_arg)
+
+    return state_aliases, action_aliases, derived_memos
+
+
+def compile_tsx_to_eapp(tsx_source: str, base_dir: Path | None = None) -> str:
+    """Compile a React Native or ReactJS App.tsx component (with optional Zustand stores) into compact ESP32-OS .eapp."""
     tsx_source = _strip_ts_comments(tsx_source)
+    tsx_source = _inline_local_ts_imports(tsx_source, base_dir)
+    z_stores = _parse_zustand_stores(tsx_source)
     comp_body = _extract_default_component_body(tsx_source)
     local_comps = _collect_local_components(tsx_source)
     const_arrays = _collect_const_arrays(tsx_source)
@@ -3148,7 +3636,11 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     sheets = _parse_stylesheet(tsx_source)
     ev_idx = 0
 
+    z_state_aliases, z_action_aliases, z_derived_memos = _parse_zustand_hook_bindings(tsx_source, z_stores)
+
     def compile_body(raw_body: str) -> list[str]:
+        if z_stores:
+            raw_body = _rewrite_zustand_code(raw_body, z_stores, state_aliases=z_state_aliases)
         compiled: list[str] = []
         for st in _split_js_stmts(raw_body):
             c = _compile_js_stmt(
@@ -3170,16 +3662,26 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         elif name not in param_handlers:
             param_handlers[name] = (pnames, body)
 
+    # 0. Emit Zustand store STATE declarations & register store actions (and selector aliases)
+    for sname, st in z_stores.items():
+        for _fname, (vm_var, init) in st["fields"].items():
+            out_lines.append(f"STATE|{vm_var}={init}")
+        for aname, (pnames, raw_body) in st["actions"].items():
+            rewritten = _rewrite_zustand_code(raw_body, z_stores, active_store=st)
+            internal_name = f"__z_{sname}_{aname}"
+            if not pnames:
+                named_handlers[internal_name] = rewritten
+            else:
+                param_handlers[internal_name] = (pnames, rewritten)
+    for local_name, (sname, aname) in z_action_aliases.items():
+        internal_name = f"__z_{sname}_{aname}"
+        if internal_name in named_handlers:
+            named_handlers[local_name] = named_handlers[internal_name]
+        elif internal_name in param_handlers:
+            param_handlers[local_name] = param_handlers[internal_name]
+
     def _norm_state_init(init: str) -> str:
-        if init == "true":
-            return "1"
-        if init == "false":
-            return "0"
-        if len(init) >= 2 and init[0] == "'" and init[-1] == "'":
-            return f'"{init[1:-1]}"'
-        if len(init) >= 2 and init[0] == "`" and init[-1] == "`":
-            return '"' + _expand_template_literal(init).replace('"', "'") + '"'
-        return init
+        return _norm_state_init_literal(init)
 
     # 1. useState(number | "string" | 'string' | `tpl` | boolean) with optional <T> generic
     for m in re.finditer(
@@ -3249,8 +3751,15 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             if not ret_m:
                 continue
             body_s = ret_m.group(1).strip()
+        if z_stores:
+            body_s = _rewrite_zustand_code(body_s, z_stores, state_aliases=z_state_aliases)
         expr = _normalize_expr(_unwrap_parens(body_s), refs)
         out_lines.append(f"MEMO|{m.group(1)}={expr}")
+
+    # 3b. Zustand derived selectors: `const total = useBearStore(s => s.a + s.b)`
+    for m_name, m_expr in z_derived_memos:
+        expr = _normalize_expr(m_expr, refs)
+        out_lines.append(f"MEMO|{m_name}={expr}")
 
     # 4. useCallback((...params) => { ... } | => expr, [deps]) with optional <T> generic
     for m, args in _iter_hook_calls(comp_body, r"([a-zA-Z0-9_]+)", "useCallback"):
@@ -3344,6 +3853,36 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
     jsx = _inline_local_components(jsx, local_comps)
     for r in refs:
         jsx = jsx.replace(f"{{{r}.current}}", f"{{{r}}}")
+    if z_stores:
+        for sname, st_info in z_stores.items():
+            for fname, (vm_var, _) in st_info["fields"].items():
+                jsx = jsx.replace(f"{{{sname}.getState().{fname}}}", f"{{{vm_var}}}")
+    if z_state_aliases:
+        def _rewrite_jsx_expr_aliases(j_src: str) -> str:
+            out_j: list[str] = []
+            i = 0
+            n = len(j_src)
+            while i < n:
+                if j_src[i] == "{":
+                    blk = _extract_balanced_block(j_src, i, "{", "}")
+                    if blk:
+                        inner, after = blk
+                        rewritten = inner
+                        for local_name, vm_var in z_state_aliases.items():
+                            rewritten = _subst_ident_safe(rewritten, local_name, vm_var)
+                        out_j.append("{" + rewritten + "}")
+                        i = after
+                        continue
+                out_j.append(j_src[i])
+                i += 1
+            return "".join(out_j)
+        jsx = _rewrite_jsx_expr_aliases(jsx)
+        for local_name, vm_var in z_state_aliases.items():
+            jsx = re.sub(
+                rf'\b(state|onSelect)\s*=\s*(["\']){re.escape(local_name)}\2',
+                rf'\1=\2{vm_var}\2',
+                jsx,
+            )
     jsx = _expand_jsx_conditionals(jsx, refs)
 
     def _subst_ident(src: str, ident: str, repl: str) -> str:
@@ -3415,10 +3954,16 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             fields.pop()
         return "|".join(fields)
 
+    HTML_CONTAINERS = ("div", "main", "section", "header", "footer")
+    HTML_TEXTS = ("h1", "h2", "h3", "p", "span", "label")
+    btn_text_buf: list[str] = []
+
     for tok in _iter_jsx_tokens(jsx):
         if tok[0] == "text":
             if in_text:
                 text_buf.append(tok[1])
+            elif pending_touchable is not None:
+                btn_text_buf.append(tok[1])
             continue
 
         _, closing, tag, raw_props, self_close = tok
@@ -3428,9 +3973,9 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             elif tag == "Screen" and in_named_screen:
                 in_named_screen = False
                 out_lines.append("ENDSCR")
-            elif tag in ("Col", "Row", "View", "ScrollView"):
+            elif tag in ("Col", "Row", "View", "ScrollView") or tag in HTML_CONTAINERS:
                 out_lines.append("END")
-            elif tag == "Text":
+            elif tag == "Text" or tag in HTML_TEXTS:
                 in_text = False
                 joined = " ".join(text_buf).strip()
                 text_buf.clear()
@@ -3439,8 +3984,11 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 elif joined:
                     out_lines.append(emit_text(joined, text_scale, text_style))
                 text_style = {}
-            elif tag in ("TouchableOpacity", "Pressable"):
+            elif tag in ("TouchableOpacity", "Pressable", "button"):
                 if pending_touchable is not None:
+                    if btn_text_buf and pending_touchable.get("label", "OK") == "OK":
+                        pending_touchable["label"] = " ".join(btn_text_buf).strip() or "OK"
+                    btn_text_buf.clear()
                     out_lines.append(
                         f"BTN|{pending_touchable.get('label', 'OK')}|{pending_touchable['action']}"
                         f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
@@ -3480,23 +4028,26 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             if "flex" in p: st_r["flex"] = p["flex"]
             if "height" in p: st_r["height"] = p["height"]
             out_lines.append(emit_container("ROW", st_r, "36"))
-        elif tag in ("View", "ScrollView"):
+        elif tag in ("View", "ScrollView") or tag in HTML_CONTAINERS:
             is_row = st.get("flexDirection") == "row"
             op = "ROW" if is_row else "COL"
             default_h = "36" if is_row else "0"
-            out_lines.append(emit_container(op, st, default_h))
+            act_prop = p.get("onClick", p.get("onPress", ""))
+            action = compile_on_press(act_prop) if act_prop else ""
+            out_lines.append(emit_container(op, st, default_h, action))
         elif tag == "Card":
             out_lines.append(f"CARD|{p.get('title', 'Info')}|{p.get('body', '')}|{p.get('flex', st.get('flex', '0'))}")
         elif tag in ("Stat", "StatRow"):
             out_lines.append(
                 f"STAT|{p.get('label1', '')}|{p.get('value1', '')}|{p.get('label2', '')}|{p.get('value2', '')}"
             )
-        elif tag == "Text":
+        elif tag == "Text" or tag in HTML_TEXTS:
             if self_close:
                 out_lines.append(emit_text(p.get("text", ""), p.get("scale", "1"), st))
             else:
                 in_text = True
-                fs = int(st.get("fontSize", "14"))
+                default_fs = "22" if tag in ("h1", "h2") else "14"
+                fs = int(st.get("fontSize", default_fs))
                 text_scale = "2" if fs >= 20 else "1"
                 text_style = st
                 text_buf.clear()
@@ -3529,19 +4080,24 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
             out_lines.append(
                 f"SLD|{p.get('label', 'Slider')}|{p.get('state', '0')}|{p.get('min', '0')}|{p.get('max', '100')}|{ovc}"
             )
-        elif tag == "TextInput":
-            sec = "|1" if p.get("secureTextEntry") == "true" else ""
+        elif tag in ("TextInput", "input"):
+            sec = "|1" if (p.get("secureTextEntry") == "true" or p.get("type") == "password") else ""
+            raw_val = p.get("value", "").strip()
+            if raw_val.startswith("{") and raw_val.endswith("}"):
+                raw_val = raw_val[1:-1].strip()
+            state_name = p.get("state") or raw_val or p.get("name") or "text"
+            lbl = p.get("label") or p.get("placeholder") or state_name
             out_lines.append(
-                f"INP|{p.get('label', 'Input')}|{p.get('state', 'text')}|{p.get('placeholder', 'Type here...')}{sec}"
+                f"INP|{lbl}|{state_name}|{p.get('placeholder', 'Type here...')}{sec}"
             )
         elif tag == "Spacer":
             out_lines.append(f"SPACER|{p.get('flex', '1')}")
         elif tag == "Button":
-            action = compile_on_press(p.get("onPress", ""))
+            action = compile_on_press(p.get("onPress", p.get("onClick", "")))
             out_lines.append(f"BTN|{p.get('title', 'OK')}|{action}|{p.get('variant', 'primary')}|{p.get('flex', '1')}")
-        elif tag in ("TouchableOpacity", "Pressable"):
-            action = compile_on_press(p.get("onPress", ""))
-            is_styled_container = any(
+        elif tag in ("TouchableOpacity", "Pressable", "button"):
+            action = compile_on_press(p.get("onPress", p.get("onClick", "")))
+            is_styled_container = tag != "button" and any(
                 k in st for k in ("flexDirection", "backgroundColor", "padding", "borderRadius")
             )
             if is_styled_container:
@@ -3554,6 +4110,7 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 else:
                     touchable_containers += 1
             else:
+                btn_text_buf.clear()
                 pending_touchable = {
                     "label": p.get("title", "OK"),
                     "action": action,
@@ -3566,8 +4123,17 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                         f"|{pending_touchable['variant']}|{pending_touchable['flex']}"
                     )
                     pending_touchable = None
-        if self_close and tag in ("Col", "Row", "View", "ScrollView"):
+        if self_close and (tag in ("Col", "Row", "View", "ScrollView") or tag in HTML_CONTAINERS):
             out_lines.append("END")
+
+    has_header = any(ln.startswith(("H|", "SCR|")) for ln in out_lines)
+    if not has_header:
+        insert_at = 0
+        while insert_at < len(out_lines) and out_lines[insert_at].startswith(("STATE|", "MEMO|", "ICON|")):
+            insert_at += 1
+        app_m = re.search(r"export\s+default\s+function\s+([A-Za-z0-9_]+)", tsx_source)
+        title = re.sub(r"App$", "", app_m.group(1)) if app_m else "App"
+        out_lines.insert(insert_at, f"H|{title or 'App'}|React")
 
     return "\n".join(out_lines + handlers) + "\n"
 
@@ -3587,7 +4153,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         if not tsx_path.is_file():
             print(f"SKIP: {app_dir.name} (no App.tsx)")
             continue
-        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"))
+        compiled = compile_tsx_to_eapp(tsx_path.read_text(encoding="utf-8"), base_dir=app_dir)
         out_path = app_dir / "app.eapp"
         out_path.write_text(compiled, encoding="utf-8")
         errs = validate_app_dir(app_dir)
@@ -4820,7 +5386,188 @@ const styles = StyleSheet.create({
         print("PARAM HELPER VALIDATOR FAILED:", param_helper_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + len(tpl_net_map_expected) + len(param_helper_expected) + 3
+    # 21. Standard Zustand (React Native: create<T>()((set, get) => ...), selectors, derived MEMO,
+    #     useShallow object/tuple, createStore + useStore, getState/setState, cross-component sharing, multi-store)
+    zustand_rn_tsx = '''
+    import { create, createStore, useStore } from "zustand";
+    import { useShallow } from "zustand/react/shallow";
+    import { SafeAreaView, View, Text, TouchableOpacity, NativeModules, Alert } from "@esp32-os/react-native";
+
+    interface BearState {
+      bears: number;
+      label: string;
+      active: boolean;
+      inc: () => void;
+      add: (n: number) => void;
+      decSafe: () => void;
+      reset: () => void;
+      bumpAndBeep: () => void;
+    }
+
+    const useBearStore = create<BearState>()((set, get) => ({
+      bears: 2,
+      label: "Ready",
+      active: false,
+      inc: () => set((s) => ({ bears: s.bears + 1 })),
+      add: (n: number) => set((s) => ({ bears: s.bears + n, label: `Added ${n}` })),
+      decSafe: () => {
+        if (get().bears > 0) {
+          set((s) => ({ bears: s.bears - 1 }));
+        }
+      },
+      reset: () => set({ bears: 0, label: "Reset", active: false }),
+      bumpAndBeep: () => {
+        get().inc();
+        NativeModules.Audio.beep(880, 40);
+      },
+    }));
+
+    const counterStore = createStore((set) => ({
+      bears: 10,
+      step: () => set((s) => ({ bears: s.bears + 5 })),
+    }));
+
+    function BearBadge() {
+      const count = useBearStore((s) => s.bears);
+      return <Text>Count: {count}</Text>;
+    }
+
+    export default function ZustandRnApp() {
+      const { bears, inc } = useBearStore(useShallow((s) => ({ bears: s.bears, inc: s.inc })));
+      const [label, add] = useBearStore(useShallow((s) => [s.label, s.add] as const));
+      const decSafe = useBearStore((s) => s.decSafe);
+      const reset = useBearStore((s) => s.reset);
+      const bumpAndBeep = useBearStore((s) => s.bumpAndBeep);
+      const doubled = useBearStore((s) => s.bears * 2);
+      const otherBears = useStore(counterStore, (s) => s.bears);
+      const stepOther = useStore(counterStore, (s) => s.step);
+
+      return (
+        <SafeAreaView title="Zustand RN" subtitle="Store" icon="control">
+          <View>
+            <BearBadge />
+            <Text>{bears} / {doubled} / {label} / {otherBears}</Text>
+            <TouchableOpacity onPress={inc}><Text>Inc</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => add(3)}><Text>+3</Text></TouchableOpacity>
+            <TouchableOpacity onPress={decSafe}><Text>Dec</Text></TouchableOpacity>
+            <TouchableOpacity onPress={bumpAndBeep}><Text>Beep</Text></TouchableOpacity>
+            <TouchableOpacity onPress={stepOther}><Text>Step2</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => useBearStore.setState({ bears: 99 })}><Text>Max</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => useBearStore.getState().reset()}><Text>Reset</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    z_rn_out = compile_tsx_to_eapp(zustand_rn_tsx)
+    z_rn_expected = [
+        "STATE|bears=2",
+        'STATE|label="Ready"',
+        "STATE|active=0",
+        "STATE|counter_bears=10",
+        "MEMO|doubled=bears*2",
+        "TEXT|Count: {bears}|1",
+        "TEXT|{bears} / {doubled} / {label} / {counter_bears}|1",
+        "set bears=bears+1",
+        'set bears=bears+3;set label="Added 3"',
+        "if bears>0 then set bears=bears-1",
+        "set bears=bears+1;beep:880:40",
+        "set counter_bears=counter_bears+5",
+        "set bears=99",
+        'set bears=0;set label="Reset";set active=0',
+    ]
+    for exp in z_rn_expected:
+        if exp not in z_rn_out:
+            print(f"ZUSTAND RN TEST FAILED: missing '{exp}' in:\n{z_rn_out}", file=sys.stderr)
+            return 1
+    z_rn_errs = validate_eapp_text("zustand_rn_test", z_rn_out)
+    if z_rn_errs:
+        print("ZUSTAND RN VALIDATOR FAILED:", z_rn_errs, file=sys.stderr)
+        return 1
+
+    # 22. Standard ReactJS + Zustand (HTML JSX: div, h1, p, button onClick, input, auto-header)
+    zustand_reactjs_tsx = '''
+    import { create } from "zustand";
+
+    const useTodoStore = create((set) => ({
+      count: 1,
+      query: "hello",
+      inc: () => set((s) => ({ count: s.count + 1 })),
+      clear: () => set({ count: 0, query: "" }),
+    }));
+
+    export default function ReactJsDemoApp() {
+      const { count, query, inc, clear } = useTodoStore();
+      return (
+        <main style={{ flex: 1, gap: 8 }}>
+          <header style={{ backgroundColor: "card", borderRadius: 16, padding: 14 }}>
+            <h1>ReactJS Counter</h1>
+            <p>Value: {count} ({query})</p>
+          </header>
+          <input type="text" placeholder="Search" value={query} />
+          <div style={{ flexDirection: "row", gap: 8, height: 44 }}>
+            <button variant="primary" onClick={inc}>+ 1</button>
+            <button variant="danger" onClick={clear}>Clear</button>
+          </div>
+        </main>
+      );
+    }
+    '''
+    z_web_out = compile_tsx_to_eapp(zustand_reactjs_tsx)
+    z_web_expected = [
+        "STATE|count=1",
+        'STATE|query="hello"',
+        "H|ReactJsDemo|React",
+        "TEXT|ReactJS Counter|2",
+        "TEXT|Value: {count} ({query})|1",
+        "INP|Search|query|Search",
+        "BTN|+ 1|",
+        "BTN|Clear|",
+        "set count=count+1",
+        'set count=0;set query=""',
+    ]
+    for exp in z_web_expected:
+        if exp not in z_web_out:
+            print(f"ZUSTAND REACTJS TEST FAILED: missing '{exp}' in:\n{z_web_out}", file=sys.stderr)
+            return 1
+    z_web_errs = validate_eapp_text("zustand_reactjs_test", z_web_out)
+    if z_web_errs:
+        print("ZUSTAND REACTJS VALIDATOR FAILED:", z_web_errs, file=sys.stderr)
+        return 1
+
+    # 23. Relative `./store.ts` module import via `base_dir`
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpd:
+        tmp_path = Path(tmpd)
+        (tmp_path / "store.ts").write_text(
+            'import { create } from "zustand";\n'
+            'export const useSharedStore = create((set) => ({\n'
+            '  score: 7,\n'
+            '  win: () => set((s) => ({ score: s.score + 10 })),\n'
+            '}));\n',
+            encoding="utf-8",
+        )
+        rel_tsx = (
+            'import { useSharedStore } from "./store";\n'
+            'import { SafeAreaView, View, Text, TouchableOpacity } from "@esp32-os/react-native";\n'
+            'export default function RelStoreApp() {\n'
+            '  const score = useSharedStore((s) => s.score);\n'
+            '  const win = useSharedStore((s) => s.win);\n'
+            '  return (<SafeAreaView title="Rel"><View><Text>{score}</Text>'
+            '<TouchableOpacity onPress={win}><Text>Win</Text></TouchableOpacity></View></SafeAreaView>);\n'
+            '}\n'
+        )
+        rel_out = compile_tsx_to_eapp(rel_tsx, base_dir=tmp_path)
+        for exp in ("STATE|score=7", "TEXT|{score}|1", "set score=score+10"):
+            if exp not in rel_out:
+                print(f"ZUSTAND RELATIVE IMPORT TEST FAILED: missing '{exp}' in:\n{rel_out}", file=sys.stderr)
+                return 1
+        rel_errs = validate_eapp_text("zustand_rel_test", rel_out)
+        if rel_errs:
+            print("ZUSTAND RELATIVE IMPORT VALIDATOR FAILED:", rel_errs, file=sys.stderr)
+            return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + len(typed_hooks_expected) + len(tpl_net_map_expected) + len(param_helper_expected) + len(z_rn_expected) + len(z_web_expected) + 6
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

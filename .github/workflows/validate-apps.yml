@@ -6,12 +6,16 @@ on:
       - "apps/**"
       - "sdk/react-native/**"
       - "tools/esp32_app_sdk.py"
+      - "package.json"
+      - "package-lock.json"
   push:
     branches: [main]
     paths:
       - "apps/**"
       - "sdk/react-native/**"
       - "tools/esp32_app_sdk.py"
+      - "package.json"
+      - "package-lock.json"
 
 jobs:
   validate:
@@ -24,7 +28,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Typecheck all React Native App.tsx sources
+          cache: "npm"
+      - name: Install official React & Zustand packages
+        run: npm ci
+      - name: Typecheck all React Native & ReactJS App.tsx sources
         run: npx -y -p typescript tsc -p apps/tsconfig.json
       - name: Run React Native TSX compiler unit tests
         run: python3 tools/esp32_app_sdk.py test

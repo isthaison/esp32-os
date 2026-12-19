@@ -6,9 +6,10 @@
     "strict": false,
     "noEmit": true,
     "moduleResolution": "bundler",
+    "skipLibCheck": true,
     "paths": {
       "@esp32-os/react-native": ["../sdk/react-native/index.d.ts"]
     }
   },
-  "include": ["./**/*.tsx", "../sdk/react-native/index.d.ts"]
+  "include": ["./**/*.tsx", "./**/*.ts", "../sdk/react-native/index.d.ts"]
 }

@@ -21,3 +21,6 @@
 # Generated GitHub Pages App Store mirror & Release firmware assets (rebuilt in CI)
 /docs/store/
 /docs/firmware/
+
+# Official Node/React/Zustand packages (installed via npm ci)
+/node_modules/

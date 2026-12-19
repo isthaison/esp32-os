@@ -1,6 +1,6 @@
 STATE|count=0
 ICON|control
-H|Counter|Tally
+H|Counter|Zustand Tally
 COL|10|1|0
 COL|4|0|96|0|14|card|16
 TEXT|Current Tally|1|muted|center

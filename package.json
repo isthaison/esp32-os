@@ -1,0 +1,19 @@
+{
+  "name": "esp32-os-apps",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ESP32-OS React Native & ReactJS apps with official React and Zustand",
+  "scripts": {
+    "typecheck": "tsc -p apps/tsconfig.json",
+    "test:sdk": "python3 tools/esp32_app_sdk.py test",
+    "build:apps": "python3 tools/esp32_app_sdk.py build all",
+    "validate:apps": "python3 tools/esp32_app_sdk.py validate all"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0"
+  }
+}

@@ -283,6 +283,31 @@ fn unwrap_serial_tlv(raw: &[u8]) -> Option<&[u8]> {
     None
 }
 
+/// Send an ESP-Hosted RPC request and fail if the transport fails or `resp` field is non-zero.
+fn rpc_check_ok(
+    msg_id: u32,
+    body_field: Option<(u32, &[u8])>,
+    timeout_ms: u32,
+    op_label: &str,
+    reject_err: &'static str,
+) -> Result<(), &'static str> {
+    match rpc_call(msg_id, body_field, timeout_ms) {
+        Err(reason) => {
+            crate::kprintln!("wifi: {} failed ({})", op_label, reason);
+            Err(reason)
+        }
+        Ok((_id, body)) => {
+            if let Some(code) = resp_code(&body) {
+                if code != 0 {
+                    crate::kprintln!("wifi: {} rejected by C6 (err {:#x})", op_label, code);
+                    return Err(reject_err);
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Send an ESP-Hosted RPC request and wait for its `Resp` protobuf body.
 fn rpc_call(
     msg_id: u32,
@@ -847,28 +872,18 @@ fn start_nonblocking_scan() -> Result<(), &'static str> {
     let mut scan_req = Vec::with_capacity(8);
     pb_write_u32(&mut scan_req, 2, 0); // block = false
     pb_write_u32(&mut scan_req, 3, 0); // config_set = 0 -> esp_wifi_scan_start(NULL, false)
-    let result = rpc_call(
+    let res = rpc_check_ok(
         RPC_REQ_WIFI_SCAN_START,
         Some((RPC_REQ_WIFI_SCAN_START, &scan_req)),
         2000,
+        "scan start",
+        "C6 rejected scan start",
     );
-    match &result {
-        Err(e) => {
-            STATE.with(|s| s.scanning = false);
-            crate::kprintln!("wifi: scan start failed ({})", e);
-            return Err(*e);
-        }
-        Ok((_id, body)) => {
-            if let Some(code) = resp_code(body) {
-                if code != 0 {
-                    STATE.with(|s| s.scanning = false);
-                    crate::kprintln!("wifi: scan start rejected by C6 (err {:#x})", code);
-                    return Err("C6 rejected scan start");
-                }
-            }
-        }
+    if res.is_err() {
+        STATE.with(|s| s.scanning = false);
+        mark_ui_dirty();
     }
-    Ok(())
+    res
 }
 
 fn fetch_and_store_ap_records(max_aps: u32) -> Result<Vec<ApRecord>, &'static str> {
@@ -1022,6 +1037,21 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
             return Err(reason);
         }
     }
+    // Disconnect cleanly before switching networks so stale STA_DISCONNECTED events
+    // from the previous AP never mark the new connection attempt as Failed.
+    if matches!(
+        connect_status(),
+        ConnectStatus::Connected | ConnectStatus::Connecting
+    ) {
+        NEED_INITIAL_RSSI.store(false, Ordering::Release);
+        STATE.with(|s| {
+            s.connect_status = ConnectStatus::Disconnecting;
+            s.connection_info = None;
+        });
+        let _ = rpc_call(RPC_REQ_WIFI_DISCONNECT, None, 1500);
+        esp_hal::delay::Delay::new().delay_millis(40);
+        drain_serial_events();
+    }
     STATE.with(|s| {
         s.connect_status = ConnectStatus::Connecting;
         s.target_ssid = [0; 32];
@@ -1052,20 +1082,30 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
     pb_write_u32(&mut req, 1, 0); // WIFI_IF_STA = 0
     pb_write_bytes(&mut req, 2, &cfg);
 
-    if let Err(reason) = rpc_call(
+    if let Err(reason) = rpc_check_ok(
         RPC_REQ_WIFI_SET_CONFIG,
         Some((RPC_REQ_WIFI_SET_CONFIG, &req)),
         2000,
+        "set_config",
+        "C6 rejected Wi-Fi config",
     ) {
-        crate::kprintln!("wifi: set_config failed ({})", reason);
+        NEED_INITIAL_RSSI.store(false, Ordering::Release);
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+        mark_ui_dirty();
         return Err(reason);
     }
     crate::kprintln!("wifi: set_config ok, sending connect...");
     let _ = set_max_tx_power(48);
-    if let Err(reason) = rpc_call(RPC_REQ_WIFI_CONNECT, None, 3000) {
-        crate::kprintln!("wifi: connect rpc failed ({})", reason);
+    if let Err(reason) = rpc_check_ok(
+        RPC_REQ_WIFI_CONNECT,
+        None,
+        3000,
+        "connect",
+        "C6 rejected Wi-Fi connect",
+    ) {
+        NEED_INITIAL_RSSI.store(false, Ordering::Release);
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+        mark_ui_dirty();
         return Err(reason);
     }
     STATE.with(|s| {
@@ -1073,6 +1113,7 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         s.connect_status = ConnectStatus::Connecting;
         s.connection_info = None;
     });
+    mark_ui_dirty();
     crate::kernel::config::set_wifi_credentials(ssid, password);
     Ok(())
 }
@@ -1083,14 +1124,17 @@ pub fn disconnect() -> Result<(), &'static str> {
     STATE.with(|s| s.connect_status = ConnectStatus::Disconnecting);
     if let Err(reason) = rpc_call(RPC_REQ_WIFI_DISCONNECT, None, 1500) {
         STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+        mark_ui_dirty();
         return Err(reason);
     }
+    drain_serial_events();
     STATE.with(|s| {
         s.connect_status = ConnectStatus::Idle;
         s.connection_info = None;
         s.target_ssid = [0; 32];
         s.target_ssid_len = 0;
     });
+    mark_ui_dirty();
     Ok(())
 }
 

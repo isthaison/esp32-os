@@ -131,12 +131,12 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                     Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
                 }
                 // Auto-connect to saved Wi-Fi asynchronously after C6 BLE & net tasks are ready.
-                if !cfg.ssid_str().is_empty() {
+                if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && !cfg.ssid_str().is_empty() {
                     let _ = crate::kernel::executor::spawn("wifi-auto", async {
                         crate::kernel::time::sleep_ms(1500).await;
                         let cfg = crate::kernel::config::current();
                         let ssid = cfg.ssid_str();
-                        if !ssid.is_empty() {
+                        if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && !ssid.is_empty() {
                             kprintln!("wifi: auto-connecting to saved '{}'...", ssid);
                             if let Err(e) = drivers::wifi::connect(ssid, cfg.pass_str()) {
                                 kprintln!("wifi: auto-connect failed ({})", e);

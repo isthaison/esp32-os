@@ -521,31 +521,29 @@ impl<'a> Canvas<'a> {
         let by1 = ((y0_q4.max(y1_q4) + pad + 15) >> 4).min(self.clip_y1);
         let vx = x1_q4 - x0_q4;
         let vy = y1_q4 - y0_q4;
-        // Scale down projection vectors if the segment exceeds ~64 px so dot*256 stays in i32.
-        let shift: u32 = if vx.abs().max(vy.abs()) > 1024 { 2 } else { 0 };
-        let svx = vx >> shift;
-        let svy = vy >> shift;
-        let len2 = svx * svx + svy * svy;
+        let len2 = (vx as i64) * (vx as i64) + (vy as i64) * (vy as i64);
         for py in by0..by1 {
             let wy = py * 16 + 8 - y0_q4;
-            let swy = wy >> shift;
             for px in bx0..bx1 {
                 let wx = px * 16 + 8 - x0_q4;
                 let (qx, qy) = if len2 == 0 {
                     (wx, wy)
                 } else {
-                    let swx = wx >> shift;
-                    let dot = swx * svx + swy * svy;
+                    let dot = (wx as i64) * (vx as i64) + (wy as i64) * (vy as i64);
                     let t_q8 = if dot <= 0 {
                         0
                     } else if dot >= len2 {
                         256
                     } else {
-                        ((dot as u32) << 8) as i32 / len2
+                        ((dot << 8) / len2) as i64
                     };
-                    (wx - ((vx * t_q8) >> 8), wy - ((vy * t_q8) >> 8))
+                    (
+                        wx - (((vx as i64) * t_q8) >> 8) as i32,
+                        wy - (((vy as i64) * t_q8) >> 8) as i32,
+                    )
                 };
-                let d = isqrt32((qx * qx + qy * qy) as u32) as i32;
+                let d2 = (qx as i64) * (qx as i64) + (qy as i64) * (qy as i64);
+                let d = isqrt32(d2.min(u32::MAX as i64) as u32) as i32;
                 let sd = d - half_w_q4;
                 if sd <= -8 {
                     self.pixel(px, py, color);

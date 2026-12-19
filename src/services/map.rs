@@ -1607,7 +1607,7 @@ pub fn draw_view(
     }
 
     let world_w = (256u64 << (zoom.clamp(3, 17) as u32)) as i64;
-    let project = |p_lat: i32, p_lon: i32| -> (i32, i32) {
+    let project = |p_lat: i32, p_lon: i32| -> (i64, i64) {
         let (wx, wy) = lat_lon_to_world_px(p_lat, p_lon, zoom);
         let mut dx = wx - center_wx;
         if dx > world_w / 2 {
@@ -1615,43 +1615,66 @@ pub fn draw_view(
         } else if dx < -world_w / 2 {
             dx += world_w;
         }
-        (cx + dx as i32, cy + (wy - center_wy) as i32)
+        (cx as i64 + dx, cy as i64 + (wy - center_wy))
     };
 
-    // 3. Active Google-blue route polyline
+    // 3. Active Google-blue route polyline & destination/active pins (clipped to map viewport)
     let g_blue = rgb(66, 133, 244);
     let g_blue_dark = rgb(26, 86, 200);
     let g_red = rgb(234, 67, 53);
     let white = rgb(255, 255, 255);
 
-    if let (Some(f), Some(t)) = (route_from, route_to) {
-        let (x0, y0) = project(f.lat_e5, f.lon_e5);
-        let (x1, y1) = project(t.lat_e5, t.lon_e5);
-        let sx = x0.clamp(ix + 14, ix + iw - 14);
-        let sy = y0.clamp(iy + 14, iy + ih - 14);
-        let ex = x1.clamp(ix + 14, ix + iw - 14);
-        let ey = y1.clamp(iy + 14, iy + ih - 14);
-        let mx = (sx + ex) / 2;
-        let my = ((sy + ey) / 2 - 14).clamp(iy + 16, iy + ih - 16);
+    canvas.with_clip((ix, iy, iw, ih), |canvas| {
+        let mut route_dest_px: Option<(i64, i64)> = None;
+        if let (Some(f), Some(t)) = (route_from, route_to) {
+            let (x0, y0) = project(f.lat_e5, f.lon_e5);
+            let (x1, y1) = project(t.lat_e5, t.lon_e5);
+            let span = (x1 - x0).abs() + (y1 - y0).abs();
+            let arc = (span / 12).clamp(0, 18);
+            let mx = (x0 + x1) / 2;
+            let my = (y0 + y1) / 2 - arc;
+            let segs = [
+                clip_segment_to_rect(x0, y0, mx, my, ix - 16, iy - 16, ix + iw + 16, iy + ih + 16),
+                clip_segment_to_rect(mx, my, x1, y1, ix - 16, iy - 16, ix + iw + 16, iy + ih + 16),
+            ];
+            for (half_w_q4, col) in [(7 << 3, g_blue_dark), (4 << 3, g_blue)] {
+                for seg in segs.iter().flatten() {
+                    canvas.aa_line_thick(
+                        seg.0 << 4,
+                        seg.1 << 4,
+                        seg.2 << 4,
+                        seg.3 << 4,
+                        half_w_q4,
+                        col,
+                    );
+                }
+            }
 
-        canvas.aa_line_thick(sx, sy, mx, my, 7, g_blue_dark);
-        canvas.aa_line_thick(mx, my, ex, ey, 7, g_blue_dark);
-        canvas.aa_line_thick(sx, sy, mx, my, 4, g_blue);
-        canvas.aa_line_thick(mx, my, ex, ey, 4, g_blue);
+            if x0 >= ix as i64 && x0 < (ix + iw) as i64 && y0 >= iy as i64 && y0 < (iy + ih) as i64 {
+                canvas.aa_circle((x0 as i32) << 4, (y0 as i32) << 4, 8 << 4, white);
+                canvas.aa_circle((x0 as i32) << 4, (y0 as i32) << 4, 5 << 4, g_blue);
+            }
+            if x1 >= ix as i64 && x1 < (ix + iw) as i64 && y1 >= iy as i64 && y1 < (iy + ih + 16) as i64 {
+                draw_map_pin(canvas, x1 as i32, y1 as i32, g_red, white);
+                route_dest_px = Some((x1, y1));
+            }
+        }
 
-        canvas.aa_circle(sx << 4, sy << 4, 8 << 4, white);
-        canvas.aa_circle(sx << 4, sy << 4, 5 << 4, g_blue);
-        draw_map_pin(canvas, ex, ey, g_red, white);
-    }
-
-    // 4. Active pin (or center crosshair if panned away)
-    let (apx, apy) = project(active.lat_e5, active.lon_e5);
-    if apx >= ix + 18 && apx <= ix + iw - 18 && apy >= iy + 36 && apy <= iy + ih - 32 {
-        draw_map_pin(canvas, apx, apy, g_red, white);
-    } else {
-        canvas.hline(cx - 8, cy, 17, g_red);
-        canvas.vline(cx, cy - 8, 17, g_red);
-    }
+        // 4. Active pin (or center crosshair if panned away)
+        let (apx, apy) = project(active.lat_e5, active.lon_e5);
+        if apx >= (ix + 18) as i64
+            && apx <= (ix + iw - 18) as i64
+            && apy >= (iy + 36) as i64
+            && apy <= (iy + ih - 32) as i64
+        {
+            if route_dest_px != Some((apx, apy)) {
+                draw_map_pin(canvas, apx as i32, apy as i32, g_red, white);
+            }
+        } else {
+            canvas.hline(cx - 8, cy, 17, g_red);
+            canvas.vline(cx, cy - 8, 17, g_red);
+        }
+    });
 
     // 5. Floating matte HUD chips
     let chip_w = (iw - 90).min(280).max(120);
@@ -1722,4 +1745,62 @@ fn draw_map_pin(
     canvas.aa_circle(x << 4, head_y << 4, 9 << 4, dot_col);
     canvas.aa_circle(x << 4, head_y << 4, 7 << 4, pin_col);
     canvas.aa_circle(x << 4, head_y << 4, 3 << 4, dot_col);
+}
+
+#[cfg(feature = "has-display")]
+#[allow(clippy::too_many_arguments)]
+fn clip_segment_to_rect(
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+    rx0: i32,
+    ry0: i32,
+    rx1: i32,
+    ry1: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let dx = (x1 - x0) as f64;
+    let dy = (y1 - y0) as f64;
+    let mut t0 = 0.0f64;
+    let mut t1 = 1.0f64;
+    let checks = [
+        (-dx, (x0 - rx0 as i64) as f64),
+        (dx, (rx1 as i64 - x0) as f64),
+        (-dy, (y0 - ry0 as i64) as f64),
+        (dy, (ry1 as i64 - y0) as f64),
+    ];
+    for &(p, q) in &checks {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    let cx0 = x0 as f64 + t0 * dx;
+    let cy0 = y0 as f64 + t0 * dy;
+    let cx1 = x0 as f64 + t1 * dx;
+    let cy1 = y0 as f64 + t1 * dy;
+    Some((
+        (if cx0 >= 0.0 { cx0 + 0.5 } else { cx0 - 0.5 }) as i32,
+        (if cy0 >= 0.0 { cy0 + 0.5 } else { cy0 - 0.5 }) as i32,
+        (if cx1 >= 0.0 { cx1 + 0.5 } else { cx1 - 0.5 }) as i32,
+        (if cy1 >= 0.0 { cy1 + 0.5 } else { cy1 - 0.5 }) as i32,
+    ))
 }

@@ -598,15 +598,17 @@ pub fn scroll_list<F>(
     let scroll = scroll_px.clamp(0, metrics.max_scroll);
     let item_w = if metrics.max_scroll > 0 { w - 8 } else { w };
 
-    for idx in 0..item_count {
-        let ry = y + idx as i32 * metrics.row_step - scroll;
-        if ry < y || ry + row_h > y + h {
-            continue;
+    canvas.with_clip((x, y, item_w, h), |canvas| {
+        for idx in 0..item_count {
+            let ry = y + idx as i32 * metrics.row_step - scroll;
+            if ry + row_h <= y || ry >= y + h {
+                continue;
+            }
+            let item_rect = (x, ry, item_w, row_h);
+            let pressed = is_pressed(press_pos, item_rect, 2);
+            draw_item(canvas, item_rect, idx, pressed);
         }
-        let item_rect = (x, ry, item_w, row_h);
-        let pressed = is_pressed(press_pos, item_rect, 2);
-        draw_item(canvas, item_rect, idx, pressed);
-    }
+    });
 
     if metrics.max_scroll > 0 {
         let track_x = x + w - 4;

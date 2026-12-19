@@ -1055,6 +1055,9 @@ pub fn try_drag_view(
             if let NodeKind::View { provider } = tree.kinds[i] {
                 let r = tree.layout.nodes[i].rect;
                 let rect = (r.0, r.1 - scroll, r.2, r.3);
+                if rect.1 + rect.3 <= vp.1 || rect.1 >= vp.1 + vp.3 {
+                    continue;
+                }
                 if components::hit_rect(start_x, start_y, rect, 0) {
                     if services::drag_view(provider, rect, step_dx, step_dy) {
                         mark_dirty();
@@ -1078,6 +1081,9 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
         ensure_app_mounted(fallback_title, script);
 
         let vp = viewport_bounds(width, height);
+        if start_y < vp.1 || start_y >= vp.1 + vp.3 {
+            return (false, false);
+        }
         let mut tree = build_tree(script, fallback_title, height);
         tree.layout.compute(tree.root, vp);
         let max_s = content_max_scroll(&tree, vp);
@@ -1094,6 +1100,9 @@ pub fn try_drag_slider(start_x: i32, start_y: i32, cur_x: i32, width: i32, heigh
             {
                 let r = tree.layout.nodes[i].rect;
                 let track_rect = slider_track_rect((r.0, r.1 - scroll, r.2, r.3));
+                if track_rect.1 + track_rect.3 <= vp.1 || track_rect.1 >= vp.1 + vp.3 {
+                    continue;
+                }
                 if components::slider_hit(start_x, start_y, track_rect) {
                     let val = components::slider_value(cur_x, track_rect, min_val, max_val);
                     let prev = services::live_slider_value(on_change)
@@ -1154,22 +1163,35 @@ fn draw_script(
     }
 
     let mut header_idx: Option<usize> = None;
+    let mut header_h = 0i32;
+    for i in 0..tree.layout.count {
+        if matches!(tree.kinds[i], NodeKind::Header { .. }) {
+            header_idx = Some(i);
+            let hr = tree.layout.nodes[i].rect;
+            if hr.2 > 0 && hr.3 > 0 {
+                header_h = hr.3;
+            }
+            break;
+        }
+    }
+    let content_top = if header_h > 0 { vp.1 + header_h + 2 } else { vp.1 };
+    let content_bottom = vp.1 + vp.3;
     let (tx, ty) = frame.trans_offset;
     let kb_open = has_focused_input();
     let bg_press = if kb_open { None } else { frame.press_pos };
 
-    for i in 0..tree.layout.count {
-        if matches!(tree.kinds[i], NodeKind::Header { .. }) {
-            header_idx = Some(i);
-            continue;
-        }
-        let raw_rect = tree.layout.nodes[i].rect;
-        let rect = (raw_rect.0 + tx, raw_rect.1 - scroll + ty, raw_rect.2, raw_rect.3);
-        let (x, y, w, h) = rect;
-        if w <= 0 || h <= 0 || y + h < vp.1 || y > vp.1 + vp.3 {
-            continue;
-        }
-        match tree.kinds[i] {
+    canvas.with_clip((0, content_top, width, (content_bottom - content_top).max(0)), |canvas| {
+        for i in 0..tree.layout.count {
+            if matches!(tree.kinds[i], NodeKind::Header { .. }) {
+                continue;
+            }
+            let raw_rect = tree.layout.nodes[i].rect;
+            let rect = (raw_rect.0 + tx, raw_rect.1 - scroll + ty, raw_rect.2, raw_rect.3);
+            let (x, y, w, h) = rect;
+            if w <= 0 || h <= 0 || y + h <= content_top || y >= content_bottom {
+                continue;
+            }
+            match tree.kinds[i] {
             NodeKind::Spacer | NodeKind::Header { .. } => {}
             NodeKind::Container { bg, radius, action } => {
                 if let Some(mut col) = parse_color_token(bg) {
@@ -1402,9 +1424,10 @@ fn draw_script(
                 );
             }
         }
-    }
+        }
+    });
 
-    // Draw pinned iOS 18 Navigation Bar last so scrolled content slides cleanly underneath
+    // Draw pinned iOS 18 Navigation Bar last cleanly above clipped scroll viewport
     let mut header_bottom_off = 0i32;
     if let Some(hi) = header_idx {
         if let NodeKind::Header { title, sub } = tree.kinds[hi] {
@@ -1412,7 +1435,6 @@ fn draw_script(
             header_bottom_off = h + 4;
             if w > 0 && h > 0 {
                 if scroll > 0 {
-                    canvas.fill_rect(0, vp.1 - 4, width, h + 6, theme::bg());
                     canvas.hline(0, vp.1 + h + 1, width, theme::divider());
                 }
                 let compact = is_compact(height);
@@ -1815,10 +1837,15 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
     let scroll = APP_SCROLL.load(Ordering::Relaxed).clamp(0, max_s);
 
     // Pinned Navigation Header intercepts taps first so scrolled rows behind it cannot be tapped
+    let mut content_top = vp.1;
+    let content_bottom = vp.1 + vp.3;
     for i in 0..tree.layout.count {
         if matches!(tree.kinds[i], NodeKind::Header { .. }) {
             let hrect = tree.layout.nodes[i].rect;
-            if y < hrect.1 + hrect.3 {
+            if hrect.2 > 0 && hrect.3 > 0 {
+                content_top = hrect.1 + hrect.3;
+            }
+            if y < content_top {
                 if components::hit_rect(x, y, hrect, 4) && x < hrect.0 + 90 {
                     if !nav_pop() {
                         let _ = services::sys::open_rn_app("launcher");
@@ -1838,6 +1865,9 @@ fn on_touch_script(x: i32, y: i32, width: i32, height: i32, fallback_title: &str
         }
         let raw_rect = tree.layout.nodes[i].rect;
         let rect = (raw_rect.0, raw_rect.1 - scroll, raw_rect.2, raw_rect.3);
+        if rect.1 + rect.3 <= content_top || rect.1 >= content_bottom {
+            continue;
+        }
         if !components::hit_rect(x, y, rect, 4) {
             continue;
         }
@@ -2120,36 +2150,41 @@ fn draw_app_grid(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Option<
     let max_scroll = app_grid_max_scroll(rect, total);
     let scroll = GRID_SCROLL.load(Ordering::Relaxed).clamp(0, max_scroll);
     let max_label_px = (cell_w - 6).max(36);
-    for idx in 0..total {
-        let col = (idx % cols) as i32;
-        let row = (idx / cols) as i32;
-        let cx = vx + col * cell_w + cell_w / 2;
-        let cy = vy + row * cell_h + 8 - scroll;
-        if cy + cell_h <= vy || cy >= vy + vh {
-            continue;
+    canvas.with_clip(rect, |canvas| {
+        for idx in 0..total {
+            let col = (idx % cols) as i32;
+            let row = (idx / cols) as i32;
+            let cx = vx + col * cell_w + cell_w / 2;
+            let cy = vy + row * cell_h + 8 - scroll;
+            if cy + cell_h <= vy || cy >= vy + vh {
+                continue;
+            }
+            let ix = cx - icon_s / 2;
+            let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 6);
+            let title = core::str::from_utf8(&items[idx].2[..items[idx].3]).unwrap_or("App");
+            draw_ios_squircle(
+                canvas,
+                cx,
+                cy,
+                icon_s,
+                items[idx].5,
+                theme::Color(items[idx].4),
+                Some(title),
+                max_label_px,
+                pressed,
+            );
         }
-        let ix = cx - icon_s / 2;
-        let pressed = components::is_pressed(press, (ix, cy, icon_s, icon_s), 6);
-        let title = core::str::from_utf8(&items[idx].2[..items[idx].3]).unwrap_or("App");
-        draw_ios_squircle(
-            canvas,
-            cx,
-            cy,
-            icon_s,
-            items[idx].5,
-            theme::Color(items[idx].4),
-            Some(title),
-            max_label_px,
-            pressed,
-        );
-    }
+    });
     let rows = total.div_ceil(cols.max(1));
     let total_h = ((rows as i32) * cell_h + 12).max(1);
     draw_scrollbar(canvas, vx + vw - 4, vy + 4, vh - 8, total_h, scroll, max_scroll);
 }
 
 fn touch_app_grid(x: i32, y: i32, rect: (i32, i32, i32, i32)) {
-    let (vx, vy, _, _) = rect;
+    let (vx, vy, vw, vh) = rect;
+    if x < vx || x >= vx + vw || y < vy || y >= vy + vh {
+        return;
+    }
     let (cols, _, cell_w, cell_h) = app_grid_metrics(rect);
     let (items, total) = collect_home_apps();
     let max_scroll = app_grid_max_scroll(rect, total);
@@ -2276,43 +2311,45 @@ fn draw_recent_list(canvas: &mut Canvas, rect: (i32, i32, i32, i32), press: Opti
     let scroll = RECENT_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
     let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
     let (close_w, close_h) = if row_h >= 40 { (32, 30) } else { (26, 24) };
-    for i in 0..count {
-        let ry = vy + (i as i32) * metrics.row_step - scroll;
-        if ry < vy || ry + row_h > vy + vh {
-            continue;
+    canvas.with_clip((vx, vy, item_w, vh), |canvas| {
+        for i in 0..count {
+            let ry = vy + (i as i32) * metrics.row_step - scroll;
+            if ry + row_h <= vy || ry >= vy + vh {
+                continue;
+            }
+            let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("app");
+            let row_rect = (vx, ry, item_w, row_h);
+            let close_r = (vx + item_w - close_w - 8, ry + (row_h - close_h) / 2, close_w, close_h);
+            let close_pressed = components::is_pressed(press, close_r, 2);
+            let pressed = components::is_pressed(press, row_rect, 2) && !close_pressed;
+            draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, pressed);
+            let (icon, badge_col) = resolve_app_badge(id);
+            let text_x = if row_h >= 40 {
+                let bx = vx + 8;
+                let by = ry + (row_h - 28) / 2;
+                canvas.round_rect(bx, by, 28, 28, 7, badge_col);
+                icons::draw(canvas, bx + 6, by + 6, icon, 1, theme::rgb(255, 255, 255));
+                bx + 36
+            } else {
+                vx + 14
+            };
+            let max_px = (close_r.0 - text_x - 8).max(24);
+            canvas.text(
+                text_x,
+                ry + (row_h - 8) / 2,
+                truncate_px(id, max_px, 1),
+                1,
+                theme::text(),
+            );
+            components::button(
+                canvas,
+                close_r,
+                "X",
+                ButtonStyle::Danger,
+                close_pressed,
+            );
         }
-        let id = core::str::from_utf8(&recent[i].0[..recent[i].1]).unwrap_or("app");
-        let row_rect = (vx, ry, item_w, row_h);
-        let close_r = (vx + item_w - close_w - 8, ry + (row_h - close_h) / 2, close_w, close_h);
-        let close_pressed = components::is_pressed(press, close_r, 2);
-        let pressed = components::is_pressed(press, row_rect, 2) && !close_pressed;
-        draw_smoked_surface(canvas, vx, ry, item_w, row_h, 14, pressed);
-        let (icon, badge_col) = resolve_app_badge(id);
-        let text_x = if row_h >= 40 {
-            let bx = vx + 8;
-            let by = ry + (row_h - 28) / 2;
-            canvas.round_rect(bx, by, 28, 28, 7, badge_col);
-            icons::draw(canvas, bx + 6, by + 6, icon, 1, theme::rgb(255, 255, 255));
-            bx + 36
-        } else {
-            vx + 14
-        };
-        let max_px = (close_r.0 - text_x - 8).max(24);
-        canvas.text(
-            text_x,
-            ry + (row_h - 8) / 2,
-            truncate_px(id, max_px, 1),
-            1,
-            theme::text(),
-        );
-        components::button(
-            canvas,
-            close_r,
-            "X",
-            ButtonStyle::Danger,
-            close_pressed,
-        );
-    }
+    });
     let total_h = (count as i32) * metrics.row_step - gap;
     draw_scrollbar(canvas, vx + vw - 4, vy, vh, total_h, scroll, metrics.max_scroll);
 }
@@ -2345,7 +2382,7 @@ fn list_row_metrics(vh: i32) -> (i32, i32) {
     } else if vh < 200 {
         34
     } else {
-        42
+        44
     };
     (row_h, 6)
 }
@@ -2401,6 +2438,7 @@ fn draw_dynamic_list(
     let scroll = LIST_SCROLL.load(Ordering::Relaxed).clamp(0, metrics.max_scroll);
     let item_w = if metrics.max_scroll > 0 { vw - 8 } else { vw };
 
+    canvas.with_clip((vx, vy, item_w, vh), |canvas| {
     match source {
         "wifi_aps" => {
             #[cfg(feature = "chip-esp32p4")]
@@ -2418,7 +2456,7 @@ fn draw_dynamic_list(
             #[cfg(any(feature = "chip-esp32p4", feature = "drv-wifi-s3"))]
             for (i, ap) in aps[..count].iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2446,7 +2484,7 @@ fn draw_dynamic_list(
             #[cfg(feature = "chip-esp32p4")]
             for (i, d) in devs[..count].iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2472,7 +2510,7 @@ fn draw_dynamic_list(
             #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
             for (i, d) in devs[..count].iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2514,7 +2552,7 @@ fn draw_dynamic_list(
             }
             for (i, item) in remote.iter().take(count).enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let installed = pkg::is_installed(item.id_str());
@@ -2550,7 +2588,7 @@ fn draw_dynamic_list(
             for entry in list.iter() {
                 let ry = vy + (drawn as i32) * metrics.row_step - scroll;
                 drawn += 1;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2574,7 +2612,7 @@ fn draw_dynamic_list(
             for entry in files.iter().flatten() {
                 let ry = vy + (drawn as i32) * metrics.row_step - scroll;
                 drawn += 1;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2609,7 +2647,7 @@ fn draw_dynamic_list(
             }
             for (i, entry) in files[..count].iter().flatten().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2640,7 +2678,7 @@ fn draw_dynamic_list(
             }
             for (i, t) in tasks.iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2669,7 +2707,7 @@ fn draw_dynamic_list(
             for entry in svcs.iter().flatten() {
                 let ry = vy + (drawn as i32) * metrics.row_step - scroll;
                 drawn += 1;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2701,7 +2739,7 @@ fn draw_dynamic_list(
             for line in &logs {
                 let ry = vy + (drawn as i32) * metrics.row_step - scroll;
                 drawn += 1;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2735,7 +2773,7 @@ fn draw_dynamic_list(
             }
             for (i, it) in items[..count].iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2762,7 +2800,7 @@ fn draw_dynamic_list(
             }
             for (i, p) in pins.iter().enumerate() {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2823,7 +2861,7 @@ fn draw_dynamic_list(
             }
             for i in 0..count {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry < vy || ry + row_h > vy + vh {
+                if ry + row_h <= vy || ry >= vy + vh {
                     continue;
                 }
                 let rr = (vx, ry, item_w, row_h);
@@ -2842,6 +2880,7 @@ fn draw_dynamic_list(
         }
         _ => {}
     }
+    });
 
     let total_h = (total_count as i32) * metrics.row_step - gap;
     draw_scrollbar(canvas, vx + vw - 4, vy, vh, total_h, scroll, metrics.max_scroll);

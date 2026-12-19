@@ -16,20 +16,47 @@ pub const GLYPH_W: i32 = 8;
 #[allow(dead_code)]
 pub const GLYPH_H: i32 = 8;
 
-/// A drawing surface over one frame buffer.
+/// A drawing surface over one frame buffer with an active clip rectangle.
 pub struct Canvas<'a> {
     buf: &'a mut [u16],
     width: i32,
     height: i32,
+    clip_x0: i32,
+    clip_y0: i32,
+    clip_x1: i32,
+    clip_y1: i32,
 }
 
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut [u16], width: usize, height: usize) -> Self {
+        let w = width as i32;
+        let h = height as i32;
         Self {
             buf,
-            width: width as i32,
-            height: height as i32,
+            width: w,
+            height: h,
+            clip_x0: 0,
+            clip_y0: 0,
+            clip_x1: w,
+            clip_y1: h,
         }
+    }
+
+    /// Temporarily restrict drawing operations to `rect` intersected with the active clip bounds.
+    pub fn with_clip(&mut self, rect: (i32, i32, i32, i32), f: impl FnOnce(&mut Self)) {
+        let prev = (self.clip_x0, self.clip_y0, self.clip_x1, self.clip_y1);
+        let nx0 = prev.0.max(rect.0);
+        let ny0 = prev.1.max(rect.1);
+        let nx1 = prev.2.min(rect.0.saturating_add(rect.2));
+        let ny1 = prev.3.min(rect.1.saturating_add(rect.3));
+        if nx0 < nx1 && ny0 < ny1 {
+            self.clip_x0 = nx0;
+            self.clip_y0 = ny0;
+            self.clip_x1 = nx1;
+            self.clip_y1 = ny1;
+            f(self);
+        }
+        (self.clip_x0, self.clip_y0, self.clip_x1, self.clip_y1) = prev;
     }
 
     #[inline]
@@ -48,10 +75,10 @@ impl<'a> Canvas<'a> {
         self.height
     }
 
-    /// Set a single pixel, ignoring out-of-bounds coordinates.
+    /// Set a single pixel, ignoring coordinates outside the active clip bounds.
     #[inline]
     pub fn pixel(&mut self, x: i32, y: i32, color: Color) {
-        if x >= 0 && y >= 0 && x < self.width && y < self.height {
+        if x >= self.clip_x0 && y >= self.clip_y0 && x < self.clip_x1 && y < self.clip_y1 {
             self.buf[(y * self.width + x) as usize] = color.0;
         }
     }
@@ -66,10 +93,10 @@ impl<'a> Canvas<'a> {
         if w <= 0 || h <= 0 {
             return;
         }
-        let x0 = x.max(0);
-        let y0 = y.max(0);
-        let x1 = x.saturating_add(w).min(self.width);
-        let y1 = y.saturating_add(h).min(self.height);
+        let x0 = x.max(self.clip_x0);
+        let y0 = y.max(self.clip_y0);
+        let x1 = x.saturating_add(w).min(self.clip_x1);
+        let y1 = y.saturating_add(h).min(self.clip_y1);
         if x0 >= x1 || y0 >= y1 {
             return;
         }
@@ -113,7 +140,9 @@ impl<'a> Canvas<'a> {
             return;
         }
 
-        for row in 0..h {
+        let r_start = (self.clip_y0 - y).max(0);
+        let r_end = (self.clip_y1 - y).min(h);
+        for row in r_start..r_end {
             let (dx, edge_a) = corner_aa(row, h, r);
             if edge_a == 255 {
                 self.fill_rect(x + dx, y + row, w - 2 * dx, 1, color);
@@ -135,7 +164,7 @@ impl<'a> Canvas<'a> {
     /// Blend a single pixel with `alpha` (`0..=255`).
     #[inline(always)]
     pub fn pixel_alpha(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
-        if x >= 0 && y >= 0 && x < self.width && y < self.height && alpha > 0 {
+        if x >= self.clip_x0 && y >= self.clip_y0 && x < self.clip_x1 && y < self.clip_y1 && alpha > 0 {
             let idx = (y * self.width + x) as usize;
             if alpha == 255 {
                 self.buf[idx] = color.0;
@@ -171,10 +200,10 @@ impl<'a> Canvas<'a> {
             self.fill_rect(x, y, w, h, color);
             return;
         }
-        let x0 = x.max(0);
-        let y0 = y.max(0);
-        let x1 = x.saturating_add(w).min(self.width);
-        let y1 = y.saturating_add(h).min(self.height);
+        let x0 = x.max(self.clip_x0);
+        let y0 = y.max(self.clip_y0);
+        let x1 = x.saturating_add(w).min(self.clip_x1);
+        let y1 = y.saturating_add(h).min(self.clip_y1);
         if x0 >= x1 || y0 >= y1 {
             return;
         }
@@ -222,7 +251,9 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
-        for row in 0..h {
+        let r_start = (self.clip_y0 - y).max(0);
+        let r_end = (self.clip_y1 - y).min(h);
+        for row in r_start..r_end {
             if r > 0 {
                 let (dx, edge_a) = corner_aa(row, h, r);
                 if edge_a == 255 {
@@ -316,7 +347,9 @@ impl<'a> Canvas<'a> {
         }
         let r = radius.min(w / 2).min(h / 2).max(0);
         let denom = (h - 1).max(1);
-        for row in 0..h {
+        let r_start = (self.clip_y0 - y).max(0);
+        let r_end = (self.clip_y1 - y).min(h);
+        for row in r_start..r_end {
             let t = ((row * 255) / denom) as u8;
             let col = Self::lerp_color(top_col, bot_col, t);
             if r > 0 {
@@ -352,7 +385,9 @@ impl<'a> Canvas<'a> {
             return;
         }
 
-        for row in 0..h {
+        let r_start = (self.clip_y0 - y).max(0);
+        let r_end = (self.clip_y1 - y).min(h);
+        for row in r_start..r_end {
             if row < r {
                 let dx = corner_inset(row, h, r);
                 let next_dx = corner_inset(row + 1, h, r);
@@ -381,10 +416,10 @@ impl<'a> Canvas<'a> {
         if r_q4 <= 0 {
             return;
         }
-        let x0 = ((cx_q4 - r_q4 - 16) >> 4).max(0);
-        let y0 = ((cy_q4 - r_q4 - 16) >> 4).max(0);
-        let x1 = ((cx_q4 + r_q4 + 31) >> 4).min(self.width);
-        let y1 = ((cy_q4 + r_q4 + 31) >> 4).min(self.height);
+        let x0 = ((cx_q4 - r_q4 - 16) >> 4).max(self.clip_x0);
+        let y0 = ((cy_q4 - r_q4 - 16) >> 4).max(self.clip_y0);
+        let x1 = ((cx_q4 + r_q4 + 31) >> 4).min(self.clip_x1);
+        let y1 = ((cy_q4 + r_q4 + 31) >> 4).min(self.clip_y1);
         for py in y0..y1 {
             let dy = py * 16 + 8 - cy_q4;
             let dy2 = (dy * dy) as u32;
@@ -407,10 +442,10 @@ impl<'a> Canvas<'a> {
         if r_out_q4 <= r_in_q4 || r_out_q4 <= 0 {
             return;
         }
-        let x0 = ((cx_q4 - r_out_q4 - 16) >> 4).max(0);
-        let y0 = ((cy_q4 - r_out_q4 - 16) >> 4).max(0);
-        let x1 = ((cx_q4 + r_out_q4 + 31) >> 4).min(self.width);
-        let y1 = ((cy_q4 + r_out_q4 + 31) >> 4).min(self.height);
+        let x0 = ((cx_q4 - r_out_q4 - 16) >> 4).max(self.clip_x0);
+        let y0 = ((cy_q4 - r_out_q4 - 16) >> 4).max(self.clip_y0);
+        let x1 = ((cx_q4 + r_out_q4 + 31) >> 4).min(self.clip_x1);
+        let y1 = ((cy_q4 + r_out_q4 + 31) >> 4).min(self.clip_y1);
         for py in y0..y1 {
             let dy = py * 16 + 8 - cy_q4;
             let dy2 = (dy * dy) as u32;
@@ -437,10 +472,10 @@ impl<'a> Canvas<'a> {
         let r_out = r_mid_q4 + half_w_q4;
         // Endpoints at +/-45 degrees around straight up: cos(45°) ≈ 181/256
         let cap_xy = (r_mid_q4 * 181) >> 8;
-        let x0 = ((cx_q4 - cap_xy - half_w_q4 - 16) >> 4).max(0);
-        let y0 = ((cy_q4 - r_out - 16) >> 4).max(0);
-        let x1 = ((cx_q4 + cap_xy + half_w_q4 + 31) >> 4).min(self.width);
-        let y1 = ((cy_q4 - cap_xy + half_w_q4 + 31) >> 4).min(self.height);
+        let x0 = ((cx_q4 - cap_xy - half_w_q4 - 16) >> 4).max(self.clip_x0);
+        let y0 = ((cy_q4 - r_out - 16) >> 4).max(self.clip_y0);
+        let x1 = ((cx_q4 + cap_xy + half_w_q4 + 31) >> 4).min(self.clip_x1);
+        let y1 = ((cy_q4 - cap_xy + half_w_q4 + 31) >> 4).min(self.clip_y1);
         for py in y0..y1 {
             let dy = py * 16 + 8 - cy_q4;
             for px in x0..x1 {
@@ -480,10 +515,10 @@ impl<'a> Canvas<'a> {
             return;
         }
         let pad = half_w_q4 + 24;
-        let bx0 = ((x0_q4.min(x1_q4) - pad) >> 4).max(0);
-        let by0 = ((y0_q4.min(y1_q4) - pad) >> 4).max(0);
-        let bx1 = ((x0_q4.max(x1_q4) + pad + 15) >> 4).min(self.width);
-        let by1 = ((y0_q4.max(y1_q4) + pad + 15) >> 4).min(self.height);
+        let bx0 = ((x0_q4.min(x1_q4) - pad) >> 4).max(self.clip_x0);
+        let by0 = ((y0_q4.min(y1_q4) - pad) >> 4).max(self.clip_y0);
+        let bx1 = ((x0_q4.max(x1_q4) + pad + 15) >> 4).min(self.clip_x1);
+        let by1 = ((y0_q4.max(y1_q4) + pad + 15) >> 4).min(self.clip_y1);
         let vx = x1_q4 - x0_q4;
         let vy = y1_q4 - y0_q4;
         // Scale down projection vectors if the segment exceeds ~64 px so dot*256 stays in i32.
@@ -535,10 +570,10 @@ impl<'a> Canvas<'a> {
         y2_q4: i32,
         color: Color,
     ) {
-        let bx0 = ((x0_q4.min(x1_q4).min(x2_q4) - 16) >> 4).max(0);
-        let by0 = ((y0_q4.min(y1_q4).min(y2_q4) - 16) >> 4).max(0);
-        let bx1 = ((x0_q4.max(x1_q4).max(x2_q4) + 31) >> 4).min(self.width);
-        let by1 = ((y0_q4.max(y1_q4).max(y2_q4) + 31) >> 4).min(self.height);
+        let bx0 = ((x0_q4.min(x1_q4).min(x2_q4) - 16) >> 4).max(self.clip_x0);
+        let by0 = ((y0_q4.min(y1_q4).min(y2_q4) - 16) >> 4).max(self.clip_y0);
+        let bx1 = ((x0_q4.max(x1_q4).max(x2_q4) + 31) >> 4).min(self.clip_x1);
+        let by1 = ((y0_q4.max(y1_q4).max(y2_q4) + 31) >> 4).min(self.clip_y1);
         let area = (x1_q4 - x0_q4) * (y2_q4 - y0_q4) - (y1_q4 - y0_q4) * (x2_q4 - x0_q4);
         if area == 0 {
             return;
@@ -651,10 +686,10 @@ impl<'a> Canvas<'a> {
         mut copy_row: impl FnMut(&mut [u16], &[u16]),
     ) {
         let (cx, cy, cw, ch) = clip;
-        let x0 = x.max(cx).max(0);
-        let y0 = y.max(cy).max(0);
-        let x1 = (x + w).min(cx + cw).min(self.width);
-        let y1 = (y + h).min(cy + ch).min(self.height);
+        let x0 = x.max(cx).max(self.clip_x0);
+        let y0 = y.max(cy).max(self.clip_y0);
+        let x1 = (x + w).min(cx + cw).min(self.clip_x1);
+        let y1 = (y + h).min(cy + ch).min(self.clip_y1);
         if x0 >= x1 || y0 >= y1 {
             return;
         }
@@ -853,7 +888,7 @@ impl<'a> Canvas<'a> {
                 let mut pidx = 0usize;
                 for row in 0..gh {
                     let py = gy0 + (row as i32) * mult;
-                    if mult == 1 && (py < 0 || py >= self.height) {
+                    if mult == 1 && (py < self.clip_y0 || py >= self.clip_y1) {
                         pidx += gw;
                         continue;
                     }
@@ -866,7 +901,7 @@ impl<'a> Canvas<'a> {
                         }
                         let px = gx0 + (col as i32) * mult;
                         if mult == 1 {
-                            if px < 0 || px >= self.width {
+                            if px < self.clip_x0 || px >= self.clip_x1 {
                                 continue;
                             }
                             let idx = (py * self.width + px) as usize;

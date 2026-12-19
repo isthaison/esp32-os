@@ -215,12 +215,19 @@ impl OsService for AudioService {
             return Some("Spoke custom message");
         }
         if let Some(text) = cmd.strip_prefix("say:") {
+            let mut msg = super::StackBuf::<160>::new();
+            let spoken = if text.contains('{') {
+                super::resolve_or_expand(text, &mut msg);
+                msg.as_str()
+            } else {
+                text
+            };
             #[cfg(feature = "drv-audio-es8311")]
             {
-                let _ = crate::drivers::audio::speak_text(text);
+                let _ = crate::drivers::audio::speak_text(spoken);
             }
             #[cfg(not(feature = "drv-audio-es8311"))]
-            let _ = text;
+            let _ = spoken;
             return Some("Spoke message");
         }
         if let Some(key) = cmd.strip_prefix("wav_state:") {

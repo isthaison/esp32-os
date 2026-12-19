@@ -1034,15 +1034,21 @@ def _compile_js_stmt(
 
     if s in ("Native.home()", "NativeModules.System.goHome()"):
         return "home"
-    m = re.match(r'^(?:Native\.toast|Alert\.alert)\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(r'^(?:Native\.toast|Alert\.alert)\(\s*(?:"([^"]*)"|\'([^\']*)\'|(`[^`]*`)|([a-zA-Z0-9_]+))\s*\)$', s)
     if m:
-        return f"toast:{m.group(1)}"
+        if m.group(1) is not None or m.group(2) is not None:
+            return f"toast:{m.group(1) if m.group(1) is not None else m.group(2)}"
+        if m.group(3) is not None:
+            return f"toast:{_expand_template_literal(m.group(3), refs)}"
+        return f"toast:{{{m.group(4)}}}"
     m = re.match(r"^(?:Native\.beep|NativeModules\.Audio\.beep)\(\s*(\d+)\s*,\s*(\d+)\s*\)$", s)
     if m:
         return f"beep:{m.group(1)}:{m.group(2)}"
-    m = re.match(r'^NativeModules\.Audio\.speak\(\s*["\']([^"\']+)["\']\s*\)$', s)
+    m = re.match(r'^NativeModules\.Audio\.speak\(\s*(?:"([^"]*)"|\'([^\']*)\'|(`[^`]*`))\s*\)$', s)
     if m:
-        return f"beep:say:{m.group(1)}"
+        if m.group(3) is not None:
+            return f"beep:say:{_expand_template_literal(m.group(3), refs)}"
+        return f"beep:say:{m.group(1) if m.group(1) is not None else m.group(2)}"
     m = re.match(rf'^NativeModules\.Audio\.speakState\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"beep:say_state:{_arg_val(m, 1)}"
@@ -1087,10 +1093,22 @@ def _compile_js_stmt(
     m = re.match(r'^NativeModules\.Locale\.setLang\(\s*["\'](en|vi|zh)["\']\s*\)$', s)
     if m:
         return f"locale:{m.group(1)}"
-    m = re.match(r'^Notifications\.send\(\s*["\']([^"\']+)["\']\s*,\s*(?:["\']([^"\']+)["\']|([a-zA-Z0-9_]+))\s*\)$', s)
+    m = re.match(
+        r'^Notifications\.send\(\s*(?:"([^"]*)"|\'([^\']*)\'|(`[^`]*`))\s*,\s*(?:"([^"]*)"|\'([^\']*)\'|(`[^`]*`)|([a-zA-Z0-9_]+))\s*\)$',
+        s,
+    )
     if m:
-        body_arg = m.group(2) if m.group(2) is not None else m.group(3)
-        return f"notify:push:{m.group(1)}:{body_arg}"
+        title_arg = (
+            _expand_template_literal(m.group(3), refs)
+            if m.group(3) is not None
+            else (m.group(1) if m.group(1) is not None else m.group(2))
+        )
+        body_arg = (
+            _expand_template_literal(m.group(6), refs)
+            if m.group(6) is not None
+            else next((g for g in (m.group(4), m.group(5), m.group(7)) if g is not None), "")
+        )
+        return f"notify:push:{title_arg}:{body_arg}"
     m = re.match(rf'^Notifications\.dismiss\(\s*{_STR_OR_ID}\s*\)$', s)
     if m:
         return f"notify:dismiss:{_arg_val(m, 1)}"
@@ -2971,16 +2989,21 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 compiled.append(c)
         return compiled
 
-    # 1. useState(number | "string" | boolean)
+    def _norm_state_init(init: str) -> str:
+        if init == "true":
+            return "1"
+        if init == "false":
+            return "0"
+        if len(init) >= 2 and init[0] == "'" and init[-1] == "'":
+            return f'"{init[1:-1]}"'
+        return init
+
+    # 1. useState(number | "string" | 'string' | boolean) with optional <T> generic
     for m in re.finditer(
-        r'const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState\(\s*(-?\d+|"[^"]*"|true|false)\s*\)',
+        r"const\s*\[\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\]\s*=\s*useState(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)",
         tsx_source,
     ):
-        var, setter, init = m.group(1), m.group(2), m.group(3)
-        if init == "true":
-            init = "1"
-        elif init == "false":
-            init = "0"
+        var, setter, init = m.group(1), m.group(2), _norm_state_init(m.group(3))
         setters[setter] = var
         out_lines.append(f"STATE|{var}={init}")
 
@@ -2994,14 +3017,10 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
         if not blk:
             continue
         rbody, rafter = blk
-        init_m = re.match(r'\s*,\s*(-?\d+|"[^"]*"|true|false)\s*\)', tsx_source[rafter:])
+        init_m = re.match(r"\s*,\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)", tsx_source[rafter:])
         if not init_m:
             continue
-        init = init_m.group(1)
-        if init == "true":
-            init = "1"
-        elif init == "false":
-            init = "0"
+        init = _norm_state_init(init_m.group(1))
         out_lines.append(f"STATE|{var}={init}")
         act_map: dict[str, str] = {}
         # Match `if (action === "INC") return expr;` and `case "INC": return expr;`
@@ -3014,16 +3033,12 @@ def compile_tsx_to_eapp(tsx_source: str) -> str:
                 act_map[act_name] = f"set {var}={_normalize_expr(ret_expr, refs)}"
         reducers[dispatch_fn] = act_map
 
-    # 2. useRef(number | "string" | boolean)
+    # 2. useRef(number | "string" | 'string' | boolean) with optional <T> generic
     for m in re.finditer(
-        r'const\s+([a-zA-Z0-9_]+)\s*=\s*useRef\(\s*(-?\d+|"[^"]*"|true|false)\s*\)',
+        r"const\s+([a-zA-Z0-9_]+)\s*=\s*useRef(?:\s*<[^>]+>)?\(\s*(-?\d+|\"[^\"]*\"|'[^']*'|true|false)\s*\)",
         tsx_source,
     ):
-        var, init = m.group(1), m.group(2)
-        if init == "true":
-            init = "1"
-        elif init == "false":
-            init = "0"
+        var, init = m.group(1), _norm_state_init(m.group(2))
         refs.add(var)
         out_lines.append(f"STATE|{var}={init}")
 
@@ -4380,7 +4395,45 @@ const styles = StyleSheet.create({
         print("TERNARY VALIDATOR FAILED:", tern_val_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + 1
+    # 18. Dynamic Alert.alert / Notifications.send / Audio.speak templates & typed/single-quoted useState/useRef
+    dyn_tpl_tsx = '''
+    import { useState, useRef, SafeAreaView, View, TouchableOpacity, Text, NativeModules, Notifications, Alert } from "@esp32-os/react-native";
+    export default function DynTplTest() {
+      const [count, setCount] = useState<number>(3);
+      const [msg, setMsg] = useState<string>('ready');
+      const refVal = useRef<number>(7);
+      return (
+        <SafeAreaView title="Dyn">
+          <View>
+            <TouchableOpacity onPress={() => Alert.alert(msg)}><Text>A1</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => Alert.alert(`Count: ${count}`)}><Text>A2</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => Notifications.send(`Alert ${count}`, `Ref ${refVal.current}`)}><Text>N1</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => NativeModules.Audio.speak(`Level ${count}`)}><Text>S1</Text></TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    '''
+    dyn_tpl_out = compile_tsx_to_eapp(dyn_tpl_tsx)
+    dyn_tpl_expected = [
+        "STATE|count=3",
+        'STATE|msg="ready"',
+        "STATE|refVal=7",
+        "|toast:{msg}|",
+        "|toast:Count: {count}|",
+        "|notify:push:Alert {count}:Ref {refVal}|",
+        "|beep:say:Level {count}|",
+    ]
+    for exp in dyn_tpl_expected:
+        if exp not in dyn_tpl_out:
+            print(f"DYN TEMPLATE TEST FAILED: missing '{exp}' in:\n{dyn_tpl_out}", file=sys.stderr)
+            return 1
+    dyn_val_errs = validate_eapp_text("dyn_tpl_test", dyn_tpl_out)
+    if dyn_val_errs:
+        print("DYN TEMPLATE VALIDATOR FAILED:", dyn_val_errs, file=sys.stderr)
+        return 1
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + 1
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 

@@ -77,7 +77,7 @@ export declare const DateTime: {
 };
 
 export declare const Notifications: {
-  send(title: string, bodyOrStateKey: string): void;
+  send(title: string, bodyOrStateKey: string | number): void;
   dismiss(targetOrIdx: string | number): void;
   markRead(): void;
   clear(): void;
@@ -87,7 +87,7 @@ export declare const Notifications: {
 };
 
 export declare const Alert: {
-  alert(message: string): void;
+  alert(message: string | number): void;
 };
 
 export declare const navigation: {
@@ -109,7 +109,7 @@ export declare const NativeModules: {
   };
   Audio: {
     beep(freqHz: number, durationMs: number): void;
-    speak(text: string): void;
+    speak(text: string | number): void;
     speakState(stateKey: string): void;
     playWav(file: string): void;
     playWavState(stateKey: string): void;

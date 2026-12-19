@@ -1560,7 +1560,15 @@ fn run_vm_statement(stmt: &str, acted: &mut bool) -> LoopCtrl {
         VmEffect::GoHome => {
             let _ = services::sys::open_rn_app("launcher");
         }
-        VmEffect::Toast(msg) => show_toast(msg),
+        VmEffect::Toast(msg) => {
+            if msg.contains('{') {
+                let mut fmt = FmtBuf::<96>::new();
+                format_template(msg, &mut fmt);
+                show_toast(fmt.as_str());
+            } else {
+                show_toast(msg);
+            }
+        }
         VmEffect::CallNative(target) => {
             if let Some(toast) = services::dispatch(target) {
                 if let Some(msg) = toast {

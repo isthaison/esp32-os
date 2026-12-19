@@ -118,12 +118,19 @@ pub fn bring_up(board: &Board, flush_console: fn()) {
                 }
                 let ble_res = drivers::ble::reset();
                 report_service("ble", "net", "C6 HCI", &ble_res);
+                let cfg = crate::kernel::config::current();
                 match ble_res {
-                    Ok(()) => kprintln!("ble: ESP32-C6 HCI reset ready"),
+                    Ok(()) => {
+                        kprintln!("ble: ESP32-C6 HCI reset ready");
+                        if cfg.ble_enabled == 0 {
+                            drivers::ble::set_enabled(false);
+                        } else if cfg.ble_discoverable != 0 {
+                            let _ = drivers::ble::set_discoverable(true);
+                        }
+                    }
                     Err(reason) => kprintln!("ble: HCI unavailable ({})", reason),
                 }
                 // Auto-connect to saved Wi-Fi asynchronously after C6 BLE & net tasks are ready.
-                let cfg = crate::kernel::config::current();
                 if !cfg.ssid_str().is_empty() {
                     let _ = crate::kernel::executor::spawn("wifi-auto", async {
                         crate::kernel::time::sleep_ms(1500).await;

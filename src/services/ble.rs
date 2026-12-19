@@ -195,8 +195,12 @@ impl OsService for BleService {
             "ble_conn" => {
                 #[cfg(feature = "chip-esp32p4")]
                 {
-                    if crate::drivers::ble::is_scanning() {
+                    if !crate::drivers::ble::is_enabled() {
+                        let _ = out.write_str("Disabled");
+                    } else if crate::drivers::ble::is_scanning() {
                         let _ = out.write_str("Scanning...");
+                    } else if crate::drivers::ble::is_discoverable() {
+                        let _ = out.write_str("Advertising (ESP32-OS)");
                     } else if crate::drivers::ble::is_ready() {
                         let _ = out.write_str("C6 HCI Ready");
                     } else {
@@ -338,12 +342,14 @@ impl OsService for BleService {
                 {
                     let next = !crate::drivers::ble::is_enabled();
                     crate::drivers::ble::set_enabled(next);
+                    crate::kernel::config::set_ble(next, crate::drivers::ble::is_discoverable());
                     return Some(if next { "BLE enabled" } else { "BLE disabled" });
                 }
                 #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
                 {
                     let next = !crate::drivers::ble_s3::is_enabled();
                     crate::drivers::ble_s3::set_enabled(next);
+                    crate::kernel::config::set_ble(next, crate::drivers::ble_s3::is_discoverable());
                     return Some(if next { "BLE enabled" } else { "BLE disabled" });
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
@@ -353,13 +359,19 @@ impl OsService for BleService {
                 #[cfg(feature = "chip-esp32p4")]
                 {
                     let next = !crate::drivers::ble::is_discoverable();
-                    crate::drivers::ble::set_discoverable(next);
-                    return Some(if next { "BLE discoverable" } else { "BLE hidden" });
+                    return match crate::drivers::ble::set_discoverable(next) {
+                        Ok(on) => {
+                            crate::kernel::config::set_ble(crate::drivers::ble::is_enabled(), on);
+                            Some(if on { "BLE advertising ESP32-OS" } else { "BLE hidden" })
+                        }
+                        Err(e) => Some(e),
+                    };
                 }
                 #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
                 {
                     let next = !crate::drivers::ble_s3::is_discoverable();
                     crate::drivers::ble_s3::set_discoverable(next);
+                    crate::kernel::config::set_ble(crate::drivers::ble_s3::is_enabled(), next);
                     return Some(if next { "BLE discoverable" } else { "BLE hidden" });
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]

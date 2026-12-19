@@ -20,6 +20,9 @@ const OPCODE_RESET: u16 = 0x0C03;
 const OPCODE_READ_LOCAL_VERSION: u16 = 0x1001;
 const OPCODE_READ_BD_ADDR: u16 = 0x1009;
 const OPCODE_LE_SET_EVENT_MASK: u16 = 0x2001;
+const OPCODE_LE_SET_ADV_PARAMS: u16 = 0x2006;
+const OPCODE_LE_SET_ADV_DATA: u16 = 0x2008;
+const OPCODE_LE_SET_ADV_ENABLE: u16 = 0x200A;
 const OPCODE_LE_SET_SCAN_PARAMS: u16 = 0x200B;
 const OPCODE_LE_SET_SCAN_ENABLE: u16 = 0x200C;
 
@@ -172,22 +175,81 @@ pub fn devices() -> ([BleDeviceInfo; MAX_BLE_DEVICES], usize) {
 }
 
 pub fn set_enabled(enabled: bool) {
-    STATE.with(|s| {
-        s.enabled = enabled;
-        if !enabled {
+    if !enabled {
+        let was_ready = STATE.with(|s| {
+            s.enabled = false;
             s.scanning = false;
             s.discoverable = false;
+            s.device_count = 0;
+            s.devices = [BleDeviceInfo::empty(); MAX_BLE_DEVICES];
+            s.ready
+        });
+        if was_ready && c6_link::is_ready() {
+            let _ = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 250);
+            let _ = hci_cmd(OPCODE_LE_SET_ADV_ENABLE, &[0x00], 250);
         }
+        mark_ui_dirty();
+        return;
+    }
+    STATE.with(|s| {
+        s.enabled = true;
     });
+    if c6_link::is_ready() && !STATE.with(|s| s.ready) {
+        let _ = reset();
+    }
+    mark_ui_dirty();
 }
 
-pub fn set_discoverable(discoverable: bool) {
-    STATE.with(|s| {
-        s.discoverable = discoverable;
-        if discoverable {
-            s.enabled = true;
+/// Enable or disable BLE advertising (`"ESP32-OS"`) over C6 HCI.
+pub fn set_discoverable(discoverable: bool) -> Result<bool, &'static str> {
+    if !discoverable {
+        let was_ready = STATE.with(|s| {
+            s.discoverable = false;
+            s.ready
+        });
+        if was_ready && c6_link::is_ready() {
+            let _ = hci_cmd(OPCODE_LE_SET_ADV_ENABLE, &[0x00], 300);
         }
+        mark_ui_dirty();
+        return Ok(false);
+    }
+
+    if !c6_link::is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
+    if !is_ready() {
+        reset()?;
+    }
+
+    let _ = hci_cmd(OPCODE_LE_SET_ADV_ENABLE, &[0x00], 300);
+    // 100 ms interval (0x00A0), ADV_IND undirected connectable/scannable, all 3 channels.
+    hci_cmd(
+        OPCODE_LE_SET_ADV_PARAMS,
+        &[
+            0xA0, 0x00, 0xA0, 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0x07, 0x00,
+        ],
+        500,
+    )?;
+
+    let mut adv_data = [0u8; 32];
+    let name = b"ESP32-OS";
+    // AD Flags (len=2, type=0x01, val=0x06) + Complete Local Name (len=1+8, type=0x09).
+    adv_data[0] = (3 + 2 + name.len()) as u8;
+    adv_data[1] = 2;
+    adv_data[2] = 0x01;
+    adv_data[3] = 0x06;
+    adv_data[4] = (1 + name.len()) as u8;
+    adv_data[5] = 0x09;
+    adv_data[6..6 + name.len()].copy_from_slice(name);
+    hci_cmd(OPCODE_LE_SET_ADV_DATA, &adv_data, 500)?;
+    hci_cmd(OPCODE_LE_SET_ADV_ENABLE, &[0x01], 500)?;
+
+    STATE.with(|s| {
+        s.enabled = true;
+        s.discoverable = true;
     });
+    mark_ui_dirty();
+    Ok(true)
 }
 
 pub fn is_enabled() -> bool {
@@ -494,10 +556,13 @@ pub fn request_scan(duration_ms: u32) -> Result<(), &'static str> {
         }
 
         if c6_link::is_ready() {
-            let _ = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 1000);
+            let _ = hci_cmd(OPCODE_LE_SET_SCAN_ENABLE, &[0x00, 0x00], 300);
         }
-        rank_scan_entries(&mut entries);
-        store_devices(&entries);
+        let still_enabled = STATE.with(|s| s.enabled);
+        if still_enabled {
+            rank_scan_entries(&mut entries);
+            store_devices(&entries);
+        }
         STATE.with(|s| s.scanning = false);
         mark_ui_dirty();
     });

@@ -151,6 +151,8 @@ impl WifiState {
 
 static STATE: Mutex<WifiState> = Mutex::new(WifiState::new());
 static SCAN_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
+static CONNECT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
+static CONNECT_GEN: AtomicU32 = AtomicU32::new(0);
 
 // ── Minimal protobuf helpers ──────────────────────────────────────────────────
 
@@ -825,6 +827,8 @@ pub fn is_ready() -> bool {
 pub fn on_c6_restart() {
     NEED_INITIAL_RSSI.store(false, Ordering::Release);
     SCAN_TASK_RUNNING.store(false, Ordering::Release);
+    CONNECT_TASK_RUNNING.store(false, Ordering::Release);
+    CONNECT_GEN.fetch_add(1, Ordering::AcqRel);
     STATE.with(|s| {
         s.ready = false;
         s.started = false;
@@ -1026,23 +1030,41 @@ fn parse_ap_record(rec: &[u8]) -> ApRecord {
     }
 }
 
-/// Configure STA credentials and connect to an AP.
-pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
+fn connect_is_cancelled(expected_gen: Option<u32>) -> bool {
+    expected_gen.is_some_and(|g| CONNECT_GEN.load(Ordering::Acquire) != g)
+}
+
+fn connect_inner(
+    ssid: &str,
+    password: &str,
+    save_credentials: bool,
+    expected_gen: Option<u32>,
+) -> Result<(), &'static str> {
     if ssid.is_empty() || ssid.len() > 32 || password.len() > 64 {
         return Err("invalid SSID or password length");
     }
+    if connect_is_cancelled(expected_gen) {
+        return Err("Wi-Fi connect cancelled");
+    }
     if !is_ready() {
         if let Err(reason) = start_sta() {
-            STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+            if !connect_is_cancelled(expected_gen) {
+                STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+                mark_ui_dirty();
+            }
             return Err(reason);
         }
     }
+    if connect_is_cancelled(expected_gen) {
+        return Err("Wi-Fi connect cancelled");
+    }
     // Disconnect cleanly before switching networks so stale STA_DISCONNECTED events
     // from the previous AP never mark the new connection attempt as Failed.
-    if matches!(
-        connect_status(),
-        ConnectStatus::Connected | ConnectStatus::Connecting
-    ) {
+    let was_active = STATE.with(|s| {
+        s.connection_info.is_some()
+            || matches!(s.connect_status, ConnectStatus::Connected)
+    });
+    if was_active {
         NEED_INITIAL_RSSI.store(false, Ordering::Release);
         STATE.with(|s| {
             s.connect_status = ConnectStatus::Disconnecting;
@@ -1051,6 +1073,9 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         let _ = rpc_call(RPC_REQ_WIFI_DISCONNECT, None, 1500);
         esp_hal::delay::Delay::new().delay_millis(40);
         drain_serial_events();
+        if connect_is_cancelled(expected_gen) {
+            return Err("Wi-Fi connect cancelled");
+        }
     }
     STATE.with(|s| {
         s.connect_status = ConnectStatus::Connecting;
@@ -1082,6 +1107,9 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
     pb_write_u32(&mut req, 1, 0); // WIFI_IF_STA = 0
     pb_write_bytes(&mut req, 2, &cfg);
 
+    if connect_is_cancelled(expected_gen) {
+        return Err("Wi-Fi connect cancelled");
+    }
     if let Err(reason) = rpc_check_ok(
         RPC_REQ_WIFI_SET_CONFIG,
         Some((RPC_REQ_WIFI_SET_CONFIG, &req)),
@@ -1090,9 +1118,14 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         "C6 rejected Wi-Fi config",
     ) {
         NEED_INITIAL_RSSI.store(false, Ordering::Release);
-        STATE.with(|s| s.connect_status = ConnectStatus::Failed);
-        mark_ui_dirty();
+        if !connect_is_cancelled(expected_gen) {
+            STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+            mark_ui_dirty();
+        }
         return Err(reason);
+    }
+    if connect_is_cancelled(expected_gen) {
+        return Err("Wi-Fi connect cancelled");
     }
     crate::kprintln!("wifi: set_config ok, sending connect...");
     let _ = set_max_tx_power(48);
@@ -1104,8 +1137,10 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         "C6 rejected Wi-Fi connect",
     ) {
         NEED_INITIAL_RSSI.store(false, Ordering::Release);
-        STATE.with(|s| s.connect_status = ConnectStatus::Failed);
-        mark_ui_dirty();
+        if !connect_is_cancelled(expected_gen) {
+            STATE.with(|s| s.connect_status = ConnectStatus::Failed);
+            mark_ui_dirty();
+        }
         return Err(reason);
     }
     STATE.with(|s| {
@@ -1114,12 +1149,63 @@ pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
         s.connection_info = None;
     });
     mark_ui_dirty();
-    crate::kernel::config::set_wifi_credentials(ssid, password);
+    if save_credentials && !connect_is_cancelled(expected_gen) {
+        crate::kernel::config::set_wifi_credentials(ssid, password);
+    }
+    Ok(())
+}
+
+/// Configure STA credentials and connect to an AP.
+pub fn connect(ssid: &str, password: &str) -> Result<(), &'static str> {
+    let conn_gen = CONNECT_GEN.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    connect_inner(ssid, password, true, Some(conn_gen))
+}
+
+/// Start a non-blocking Wi-Fi STA connection in the cooperative executor (avoids UI stalls).
+pub fn request_connect_async(
+    ssid: &str,
+    password: &str,
+    save_credentials: bool,
+) -> Result<(), &'static str> {
+    if ssid.is_empty() || ssid.len() > 32 || password.len() > 64 {
+        return Err("invalid SSID or password length");
+    }
+    if !c6_link::is_ready() {
+        return Err("C6 SDIO link not ready");
+    }
+    if CONNECT_TASK_RUNNING.swap(true, Ordering::AcqRel) {
+        return Err("Wi-Fi connect already in progress");
+    }
+    let conn_gen = CONNECT_GEN.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    STATE.with(|s| {
+        s.connect_status = ConnectStatus::Connecting;
+        s.connection_info = None;
+        s.target_ssid = [0; 32];
+        let len = ssid.as_bytes().len();
+        s.target_ssid[..len].copy_from_slice(ssid.as_bytes());
+        s.target_ssid_len = len;
+    });
+    mark_ui_dirty();
+
+    let ssid_own = String::from(ssid);
+    let pass_own = String::from(password);
+    crate::kernel::executor::spawn("wifi-conn", async move {
+        // Yield one tick so the UI paints "Connecting..." before synchronous SDIO RPCs run.
+        crate::kernel::time::sleep_ms(1).await;
+        if CONNECT_GEN.load(Ordering::Acquire) == conn_gen && c6_link::is_ready() {
+            if let Err(e) = connect_inner(&ssid_own, &pass_own, save_credentials, Some(conn_gen)) {
+                crate::kprintln!("wifi: async connect failed ({})", e);
+            }
+        }
+        CONNECT_TASK_RUNNING.store(false, Ordering::Release);
+        mark_ui_dirty();
+    });
     Ok(())
 }
 
 /// Disconnect from the current Wi-Fi AP.
 pub fn disconnect() -> Result<(), &'static str> {
+    CONNECT_GEN.fetch_add(1, Ordering::AcqRel);
     NEED_INITIAL_RSSI.store(false, Ordering::Release);
     STATE.with(|s| s.connect_status = ConnectStatus::Disconnecting);
     if let Err(reason) = rpc_call(RPC_REQ_WIFI_DISCONNECT, None, 1500) {

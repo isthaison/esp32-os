@@ -191,6 +191,7 @@ export declare const NativeModules: {
     scan(): void;
     connect(ssidKey: string, passKey: string): void;
     disconnect(): void;
+    reconnect(): void;
     refresh(): void;
     forget(): void;
     fetch(urlOrStateKey: string, targetStateKey: string): void;

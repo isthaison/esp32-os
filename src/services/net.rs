@@ -680,11 +680,8 @@ impl OsService for NetService {
                 crate::kprintln!("wifi: connecting to '{}' (pass_len={})...", ssid, pass.len());
                 #[cfg(feature = "chip-esp32p4")]
                 {
-                    return match crate::drivers::wifi::connect(ssid, pass) {
-                        Ok(()) => {
-                            crate::kernel::config::set_wifi_credentials(ssid, pass);
-                            Some("Connected & saved Wi-Fi")
-                        }
+                    return match crate::drivers::wifi::request_connect_async(ssid, pass, true) {
+                        Ok(()) => Some("Connecting to Wi-Fi..."),
                         Err(e) => Some(e),
                     };
                 }
@@ -779,10 +776,6 @@ impl OsService for NetService {
     }
 }
 
-#[cfg(feature = "chip-esp32p4")]
-static WIFI_RECONNECTING: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
-
 /// Trigger a non-blocking reconnect to the saved Wi-Fi network when auto-connect is enabled.
 pub fn reconnect_saved() -> bool {
     let cfg = crate::kernel::config::current();
@@ -798,18 +791,8 @@ pub fn reconnect_saved() -> bool {
         ) {
             return false;
         }
-        if WIFI_RECONNECTING.swap(true, core::sync::atomic::Ordering::AcqRel) {
-            return false;
-        }
-        let _ = crate::kernel::executor::spawn("wifi-auto", async {
-            let cfg = crate::kernel::config::current();
-            let ssid = cfg.ssid_str();
-            if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && !ssid.is_empty() {
-                let _ = crate::drivers::wifi::connect(ssid, cfg.pass_str());
-            }
-            WIFI_RECONNECTING.store(false, core::sync::atomic::Ordering::Release);
-        });
-        return true;
+        return crate::drivers::wifi::request_connect_async(cfg.ssid_str(), cfg.pass_str(), false)
+            .is_ok();
     }
     #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
     {

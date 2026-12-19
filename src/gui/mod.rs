@@ -1857,8 +1857,12 @@ fn control_shade_touch(x: i32, y: i32, width: i32, height: i32) {
         crate::kernel::config::set_wifi_enabled(on);
         if !on && is_wifi_active_link() {
             let _ = crate::services::dispatch("net:disconnect");
+            show_toast("Wi-Fi OFF");
+        } else if on && crate::services::net::reconnect_saved() {
+            show_toast("Wi-Fi connecting...");
+        } else {
+            show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
         }
-        show_toast(if on { "Wi-Fi ON" } else { "Wi-Fi OFF" });
     } else if in_rect(x, y, layout.ble) {
         let status = crate::services::dispatch("ble:toggle").flatten();
         let on = STATE.with(|s| {

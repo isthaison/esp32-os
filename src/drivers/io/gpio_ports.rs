@@ -112,6 +112,27 @@ fn invalidate_pwm_pin(gpio: u8) {
     let _ = gpio;
 }
 
+/// Detach a previously active PWM pin back to GPIO LOW and clear stale `PinMode::Pwm` state.
+fn release_pwm_pin(prev: u8) {
+    #[cfg(any(feature = "chip-esp32s3", feature = "chip-esp32p4"))]
+    {
+        // Reconfiguring as a LOW GPIO output detaches any LEDC/MCPWM matrix output on `prev`.
+        let out = Output::new(
+            unsafe { AnyPin::steal(prev) },
+            Level::Low,
+            OutputConfig::default(),
+        );
+        core::mem::forget(out);
+    }
+    STORE.with(|s| {
+        if let Some(prev_idx) = slot_of(prev) {
+            if s.states[prev_idx].mode == PinMode::Pwm {
+                s.states[prev_idx] = PinState::unused();
+            }
+        }
+    });
+}
+
 /// All expansion pins declared by the active board.
 pub fn list() -> &'static [ExpansionPin] {
     BOARD.expansion_pins
@@ -296,7 +317,7 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
 
     #[cfg(feature = "chip-esp32s3")]
     {
-        S3_PWM.with(|pwm| {
+        let prev_pin = S3_PWM.with(|pwm| {
             let timer_ref = match pwm.timer {
                 Some(t) => t,
                 None => {
@@ -317,10 +338,15 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
                     leaked
                 }
             };
+            let mut prev_pin = None;
             if let Some((cur_pin, ref mut ch)) = pwm.channel {
                 if cur_pin == gpio {
-                    return ch.set_duty(duty).map_err(|_| "LEDC PWM duty update failed");
+                    return ch
+                        .set_duty(duty)
+                        .map(|()| None)
+                        .map_err(|_| "LEDC PWM duty update failed");
                 }
+                prev_pin = Some(cur_pin);
             }
             pwm.channel = None;
             let ledc = Ledc::new(unsafe { peripherals::LEDC::steal() });
@@ -334,13 +360,16 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
             .map_err(|_| "LEDC PWM channel init failed")?;
             core::mem::forget(ledc);
             pwm.channel = Some((gpio, ch));
-            Ok(())
+            Ok(prev_pin)
         })?;
+        if let Some(prev) = prev_pin {
+            release_pwm_pin(prev);
+        }
     }
 
     #[cfg(feature = "chip-esp32p4")]
     {
-        P4_PWM.with(|p4| {
+        let prev_pin = P4_PWM.with(|p4| {
             // ESP32-P4 GPIO matrix output signal for MCPWM1 Channel 0 A.
             const SIG_PWM1_CH0_A: u16 = 95;
             const PWM_PERIOD: u16 = 1000;
@@ -408,7 +437,9 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
                     .write(|w| unsafe { w.a().bits(cmp) });
             }
 
+            let mut prev_pin = None;
             if p4.active_pin != Some(gpio) {
+                prev_pin = p4.active_pin;
                 let out = Output::new(unsafe { AnyPin::steal(gpio) }, Level::Low, OutputConfig::default());
                 core::mem::forget(out);
                 let gpio_regs = peripherals::GPIO::regs();
@@ -417,7 +448,11 @@ pub fn set_pwm(gpio: u8, duty_pct: u8) -> Result<u8, &'static str> {
                     .modify(|_, w| unsafe { w.out_sel().bits(SIG_PWM1_CH0_A) });
                 p4.active_pin = Some(gpio);
             }
+            prev_pin
         });
+        if let Some(prev) = prev_pin {
+            release_pwm_pin(prev);
+        }
     }
 
     STORE.with(|s| {

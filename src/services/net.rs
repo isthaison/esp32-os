@@ -766,10 +766,62 @@ impl OsService for NetService {
                 }
                 Some("Cleared saved Wi-Fi")
             }
+            "reconnect" => Some(if reconnect_saved() {
+                "Reconnecting saved Wi-Fi"
+            } else {
+                "Wi-Fi reconnect skipped"
+            }),
             "wifi" => super::sys::open_rn_app("wifi"),
             "ble" => super::sys::open_rn_app("bluetooth"),
             "store" => super::sys::open_rn_app("store"),
             _ => None,
         }
     }
+}
+
+#[cfg(feature = "chip-esp32p4")]
+static WIFI_RECONNECTING: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Trigger a non-blocking reconnect to the saved Wi-Fi network when auto-connect is enabled.
+pub fn reconnect_saved() -> bool {
+    let cfg = crate::kernel::config::current();
+    if cfg.wifi_enabled == 0 || cfg.wifi_auto == 0 || cfg.ssid_str().is_empty() {
+        return false;
+    }
+    #[cfg(feature = "chip-esp32p4")]
+    {
+        if matches!(
+            crate::drivers::wifi::connect_status(),
+            crate::drivers::wifi::ConnectStatus::Connected
+                | crate::drivers::wifi::ConnectStatus::Connecting
+        ) {
+            return false;
+        }
+        if WIFI_RECONNECTING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+            return false;
+        }
+        let _ = crate::kernel::executor::spawn("wifi-auto", async {
+            let cfg = crate::kernel::config::current();
+            let ssid = cfg.ssid_str();
+            if cfg.wifi_enabled != 0 && cfg.wifi_auto != 0 && !ssid.is_empty() {
+                let _ = crate::drivers::wifi::connect(ssid, cfg.pass_str());
+            }
+            WIFI_RECONNECTING.store(false, core::sync::atomic::Ordering::Release);
+        });
+        return true;
+    }
+    #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-wifi-s3"))]
+    {
+        if matches!(
+            crate::drivers::wifi_s3::connect_status(),
+            crate::drivers::wifi_s3::ConnectStatus::Connected
+                | crate::drivers::wifi_s3::ConnectStatus::Connecting
+        ) {
+            return false;
+        }
+        return crate::drivers::wifi_s3::request_connect_no_save(cfg.ssid_str(), cfg.pass_str());
+    }
+    #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-wifi-s3")))]
+    false
 }

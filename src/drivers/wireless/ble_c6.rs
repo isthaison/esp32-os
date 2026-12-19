@@ -37,6 +37,7 @@ pub struct BleDevice {
     pub addr: [u8; 6],
     pub rssi: i8,
     pub name: String,
+    pub manufacturer_id: Option<u16>,
 }
 
 pub const MAX_BLE_DEVICES: usize = 24;
@@ -47,6 +48,7 @@ pub struct BleDeviceInfo {
     pub rssi: i8,
     pub name: [u8; 32],
     pub name_len: u8,
+    pub manufacturer_id: Option<u16>,
 }
 
 impl BleDeviceInfo {
@@ -56,6 +58,7 @@ impl BleDeviceInfo {
             rssi: 0,
             name: [0; 32],
             name_len: 0,
+            manufacturer_id: None,
         }
     }
 }
@@ -305,9 +308,16 @@ struct ScanEntry {
 
 fn rank_scan_entries(entries: &mut [ScanEntry]) {
     entries.sort_by(|a, b| {
-        (!b.dev.name.is_empty())
-            .cmp(&(!a.dev.name.is_empty()))
-            .then_with(|| b.dev.rssi.cmp(&a.dev.rssi))
+        (
+            !b.dev.name.is_empty(),
+            b.dev.manufacturer_id.is_some(),
+            b.dev.rssi,
+        )
+            .cmp(&(
+                !a.dev.name.is_empty(),
+                a.dev.manufacturer_id.is_some(),
+                a.dev.rssi,
+            ))
     });
 }
 
@@ -352,6 +362,7 @@ fn store_devices(entries: &[ScanEntry]) {
             entry.rssi = device.rssi;
             entry.name[..name_len].copy_from_slice(&name[..name_len]);
             entry.name_len = name_len as u8;
+            entry.manufacturer_id = device.manufacturer_id;
             s.devices[s.device_count] = entry;
             s.device_count += 1;
         }
@@ -429,12 +440,17 @@ fn parse_adv_report(data: &[u8], entries: &mut Vec<ScanEntry>) -> bool {
         let adv = &data[off + 9..off + 9 + adv_len];
         let rssi = data[off + 9 + adv_len] as i8;
         let (name, is_complete) = extract_adv_name(adv);
+        let manufacturer_id = crate::services::ble::extract_manufacturer_id(adv);
 
         if let Some(existing) = entries.iter_mut().find(|d| d.dev.addr == addr) {
             if existing.dev.rssi.abs_diff(rssi) >= 2 {
                 changed = true;
             }
             existing.dev.rssi = rssi;
+            if manufacturer_id.is_some() && existing.dev.manufacturer_id != manufacturer_id {
+                existing.dev.manufacturer_id = manufacturer_id;
+                changed = true;
+            }
             let should_upgrade = !name.is_empty()
                 && ((is_complete
                     && (!existing.complete_name || name.len() > existing.dev.name.len()))
@@ -446,19 +462,40 @@ fn parse_adv_report(data: &[u8], entries: &mut Vec<ScanEntry>) -> bool {
             }
         } else if entries.len() < MAX_BLE_DEVICES {
             entries.push(ScanEntry {
-                dev: BleDevice { addr, rssi, name },
+                dev: BleDevice {
+                    addr,
+                    rssi,
+                    name,
+                    manufacturer_id,
+                },
                 complete_name: is_complete,
             });
             changed = true;
         } else if let Some((evict_idx, weakest)) = entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| !e.dev.name.is_empty() == !name.is_empty() || (!name.is_empty() && e.dev.name.is_empty()))
-            .min_by_key(|(_, e)| (!e.dev.name.is_empty(), e.dev.rssi))
+            .min_by_key(|(_, e)| {
+                (
+                    !e.dev.name.is_empty(),
+                    e.dev.manufacturer_id.is_some(),
+                    e.dev.rssi,
+                )
+            })
         {
-            if (!name.is_empty() && weakest.dev.name.is_empty()) || rssi > weakest.dev.rssi {
+            let new_key = (!name.is_empty(), manufacturer_id.is_some(), rssi);
+            let old_key = (
+                !weakest.dev.name.is_empty(),
+                weakest.dev.manufacturer_id.is_some(),
+                weakest.dev.rssi,
+            );
+            if new_key > old_key {
                 entries[evict_idx] = ScanEntry {
-                    dev: BleDevice { addr, rssi, name },
+                    dev: BleDevice {
+                        addr,
+                        rssi,
+                        name,
+                        manufacturer_id,
+                    },
                     complete_name: is_complete,
                 };
                 changed = true;

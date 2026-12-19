@@ -425,7 +425,7 @@ pub fn gatt_snapshot() -> BleGattSnapshot {
 }
 
 pub fn manufacturer_name(company_id: u16) -> Option<&'static str> {
-    core::str::from_utf8(vendor_name(company_id)?).ok()
+    crate::services::ble::manufacturer_name(company_id)
 }
 
 pub fn connection_state() -> BleConnectionState {
@@ -676,8 +676,9 @@ fn is_connecting(addr: [u8; 6]) -> bool {
 mod tests {
     use super::{
         BleDeviceEntry, MAX_BLE_DEVICES, att_payload, command_status, extract_adv_label,
-        extract_manufacturer_id, hid_key_ascii, upsert_device,
+        hid_key_ascii, upsert_device,
     };
+    use crate::services::ble::extract_manufacturer_id;
 
     #[test]
     fn command_status_uses_status_not_command_credit_count() {
@@ -1952,7 +1953,7 @@ fn upsert_device(
     count: &mut usize,
 ) {
     let (name_buf, name_len, has_real_name, has_complete_name) = extract_adv_label(adv, addr);
-    let manufacturer_id = extract_manufacturer_id(adv);
+    let manufacturer_id = crate::services::ble::extract_manufacturer_id(adv);
     if let Some(existing) = devs[..*count]
         .iter_mut()
         .find(|d| same_ble_device(d, addr, addr_type))
@@ -1995,21 +1996,6 @@ fn upsert_device(
     }
 }
 
-fn extract_manufacturer_id(adv: &[u8]) -> Option<u16> {
-    let mut pos = 0usize;
-    while pos + 2 <= adv.len() {
-        let len = adv[pos] as usize;
-        if len == 0 || pos + 1 + len > adv.len() {
-            break;
-        }
-        if adv[pos + 1] == 0xFF && len >= 3 {
-            return Some(u16::from_le_bytes([adv[pos + 2], adv[pos + 3]]));
-        }
-        pos += 1 + len;
-    }
-    None
-}
-
 fn same_ble_device(device: &BleDeviceEntry, addr: [u8; 6], addr_type: u8) -> bool {
     if device.addr != addr || device.addr_type == 0xFF || addr_type == 0xFF {
         return false;
@@ -2037,24 +2023,6 @@ fn copy_name(s: &[u8]) -> ([u8; 24], u8) {
     (out, n as u8)
 }
 
-fn vendor_name(company_id: u16) -> Option<&'static [u8]> {
-    match company_id {
-        0x004C => Some(b"Apple"),
-        0x00E0 => Some(b"Google"),
-        0x0006 => Some(b"Microsoft"),
-        0x0075 => Some(b"Samsung"),
-        0x038F => Some(b"Xiaomi"),
-        0x02E5 => Some(b"Espressif"),
-        0x0059 => Some(b"Nordic"),
-        0x0157 => Some(b"Amazfit"),
-        0x0087 => Some(b"Garmin"),
-        0x0046 => Some(b"MediaTek"),
-        0x000D => Some(b"TI"),
-        0x000F => Some(b"Broadcom"),
-        _ => None,
-    }
-}
-
 fn extract_adv_label(adv: &[u8], addr: [u8; 6]) -> ([u8; 24], u8, bool, bool) {
     let mut pos = 0usize;
     let mut vendor = None;
@@ -2080,7 +2048,7 @@ fn extract_adv_label(adv: &[u8], addr: [u8; 6]) -> ([u8; 24], u8, bool, bool) {
             }
         } else if ad_type == 0xFF && payload.len() >= 2 && vendor.is_none() {
             let cid = u16::from_le_bytes([payload[0], payload[1]]);
-            vendor = vendor_name(cid);
+            vendor = manufacturer_name(cid).map(str::as_bytes);
         }
         pos += 1 + len;
     }

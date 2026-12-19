@@ -2250,11 +2250,21 @@ fn cmd_ble(args: &[&str]) {
                 Ok(devs) => {
                     console::print_fmt(format_args!("ble: {} devices found\r\n", devs.len()));
                     for d in devs {
+                        let mut label = crate::services::StackBuf::<40>::new();
+                        if !d.name.is_empty() || d.manufacturer_id.is_some() {
+                            let nm = (!d.name.is_empty()).then_some(d.name.as_str());
+                            crate::services::ble::format_device_label(
+                                &mut label,
+                                nm,
+                                d.manufacturer_id,
+                                &d.addr,
+                            );
+                        }
                         console::print_fmt(format_args!(
                             "  {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | {:4} dBm | {}\r\n",
                             d.addr[0], d.addr[1], d.addr[2], d.addr[3], d.addr[4], d.addr[5],
                             d.rssi,
-                            if d.name.is_empty() { "<unnamed>" } else { &d.name }
+                            if label.as_str().is_empty() { "<unnamed>" } else { label.as_str() }
                         ));
                     }
                 }
@@ -2295,6 +2305,16 @@ fn cmd_ble(args: &[&str]) {
             let (devs, count) = ble_s3::devices();
             console::print_fmt(format_args!("ble: {} devices found\r\n", count));
             for d in devs[..count].iter() {
+                let mut label = crate::services::StackBuf::<40>::new();
+                if d.has_real_name || d.manufacturer_id.is_some() {
+                    let nm = d.has_real_name.then(|| d.name_str());
+                    crate::services::ble::format_device_label(
+                        &mut label,
+                        nm,
+                        d.manufacturer_id,
+                        &d.addr,
+                    );
+                }
                 console::print_fmt(format_args!(
                     "  {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | {:4} dBm | {}\r\n",
                     d.addr[0],
@@ -2304,10 +2324,10 @@ fn cmd_ble(args: &[&str]) {
                     d.addr[4],
                     d.addr[5],
                     d.rssi,
-                    if d.name_len == 0 {
+                    if label.as_str().is_empty() {
                         "<unnamed>"
                     } else {
-                        d.name_str()
+                        label.as_str()
                     }
                 ));
             }

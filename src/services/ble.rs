@@ -153,7 +153,12 @@ impl OsService for BleService {
                         count,
                         devs[..count].iter().map(|d| {
                             let nlen = (d.name_len as usize).min(d.name.len());
-                            (core::str::from_utf8(&d.name[..nlen]).ok(), d.addr, d.rssi)
+                            let raw_name = core::str::from_utf8(&d.name[..nlen])
+                                .ok()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty());
+                            let label = raw_name.or_else(|| d.manufacturer_id.and_then(manufacturer_name));
+                            (label, d.addr, d.rssi)
                         }),
                     );
                 }
@@ -163,7 +168,14 @@ impl OsService for BleService {
                     write_ble_summary(
                         out,
                         count,
-                        devs[..count].iter().map(|d| (Some(d.name_str()), d.addr, d.rssi)),
+                        devs[..count].iter().map(|d| {
+                            let label = if d.has_real_name {
+                                Some(d.name_str())
+                            } else {
+                                d.manufacturer_id.and_then(manufacturer_name)
+                            };
+                            (label, d.addr, d.rssi)
+                        }),
                     );
                 }
                 #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
@@ -400,5 +412,83 @@ impl OsService for BleService {
             }
             _ => None,
         }
+    }
+}
+
+/// Map a Bluetooth SIG 16-bit Company Identifier (`0xFF` AD data) to a concise vendor name.
+pub fn manufacturer_name(company_id: u16) -> Option<&'static str> {
+    match company_id {
+        0x004C => Some("Apple"),
+        0x00E0 => Some("Google"),
+        0x0006 => Some("Microsoft"),
+        0x0075 => Some("Samsung"),
+        0x038F => Some("Xiaomi"),
+        0x02E5 => Some("Espressif"),
+        0x0059 => Some("Nordic"),
+        0x0157 => Some("Amazfit"),
+        0x0087 => Some("Garmin"),
+        0x0046 => Some("MediaTek"),
+        0x000D => Some("TI"),
+        0x000F => Some("Broadcom"),
+        0x012D => Some("Sony"),
+        0x009E => Some("Bose"),
+        0x067C => Some("Tile"),
+        0x0499 => Some("Ruuvi"),
+        _ => None,
+    }
+}
+
+/// Parse the little-endian 16-bit Company Identifier from the first Manufacturer Specific Data (`0xFF`) AD structure.
+pub fn extract_manufacturer_id(adv: &[u8]) -> Option<u16> {
+    let mut pos = 0usize;
+    while pos + 2 <= adv.len() {
+        let len = adv[pos] as usize;
+        if len == 0 || pos + 1 + len > adv.len() {
+            break;
+        }
+        if adv[pos + 1] == 0xFF && len >= 3 {
+            return Some(u16::from_le_bytes([adv[pos + 2], adv[pos + 3]]));
+        }
+        pos += 1 + len;
+    }
+    None
+}
+
+/// Format a concise BLE device row label for UI lists and shell summaries (`"Name"`, `"Apple (EE:FF)"`, or full MAC).
+pub fn format_device_label(
+    out: &mut dyn Write,
+    name: Option<&str>,
+    manufacturer_id: Option<u16>,
+    addr: &[u8; 6],
+) {
+    if let Some(clean) = name.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = out.write_str(clean);
+    } else if let Some(vendor) = manufacturer_id.and_then(manufacturer_name) {
+        let _ = write!(out, "{} ({:02X}:{:02X})", vendor, addr[4], addr[5]);
+    } else if let Some(cid) = manufacturer_id {
+        let _ = write!(out, "BLE 0x{:04X} ({:02X}:{:02X})", cid, addr[4], addr[5]);
+    } else {
+        write_mac(out, addr);
+    }
+}
+
+/// Format a selected BLE device string preserving its full MAC address for `ble:connect:<selected>`.
+pub fn format_device_selection(
+    out: &mut dyn Write,
+    name: Option<&str>,
+    manufacturer_id: Option<u16>,
+    addr: &[u8; 6],
+) {
+    let prefix = name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| manufacturer_id.and_then(manufacturer_name));
+    if let Some(label) = prefix {
+        let _ = out.write_str(label);
+        let _ = out.write_str(" (");
+        write_mac(out, addr);
+        let _ = out.write_str(")");
+    } else {
+        write_mac(out, addr);
     }
 }

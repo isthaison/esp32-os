@@ -2481,64 +2481,43 @@ fn draw_dynamic_list(
                 canvas.text_center(vx + vw / 2, vy + vh / 2 - 4, "Tap Scan BLE to discover devices", 1, theme::text_dim());
                 return;
             }
-            #[cfg(feature = "chip-esp32p4")]
-            for (i, d) in devs[..count].iter().enumerate() {
+            #[cfg(any(feature = "chip-esp32p4", feature = "drv-ble-s3"))]
+            let mut draw_ble_row = |i: usize,
+                                    name: Option<&str>,
+                                    manufacturer_id: Option<u16>,
+                                    addr: [u8; 6],
+                                    rssi: i8,
+                                    is_conn: bool| {
                 let ry = vy + (i as i32) * metrics.row_step - scroll;
                 if ry + row_h <= vy || ry >= vy + vh {
-                    continue;
+                    return;
                 }
                 let rr = (vx, ry, item_w, row_h);
                 let mut label = FmtBuf::<32>::new();
-                let nlen = (d.name_len as usize).min(d.name.len());
-                if let Ok(s) = core::str::from_utf8(&d.name[..nlen]) {
-                    if !s.is_empty() {
-                        let _ = label.write_str(s);
-                    }
+                services::ble::format_device_label(&mut label, name, manufacturer_id, &addr);
+                let mut meta = FmtBuf::<20>::new();
+                if is_conn {
+                    let _ = write!(meta, "Conn {}dBm", rssi);
+                } else {
+                    let _ = write!(meta, "{}dBm", rssi);
                 }
-                if label.as_str().is_empty() {
-                    let _ = write!(
-                        label,
-                        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                        d.addr[0], d.addr[1], d.addr[2], d.addr[3], d.addr[4], d.addr[5]
-                    );
-                }
-                let mut meta = FmtBuf::<16>::new();
-                let _ = write!(meta, "{}dBm", d.rssi);
-                let col = if d.rssi >= -65 { theme::GREEN } else { theme::BLUE };
+                let col = if is_conn || rssi >= -65 { theme::GREEN } else { theme::BLUE };
                 components::list_row(canvas, rr, label.as_str(), meta.as_str(), col, components::is_pressed(press, rr, 2));
+            };
+            #[cfg(feature = "chip-esp32p4")]
+            for (i, d) in devs[..count].iter().enumerate() {
+                let nlen = (d.name_len as usize).min(d.name.len());
+                let nm = core::str::from_utf8(&d.name[..nlen]).ok();
+                draw_ble_row(i, nm, d.manufacturer_id, d.addr, d.rssi, false);
             }
             #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
             for (i, d) in devs[..count].iter().enumerate() {
-                let ry = vy + (i as i32) * metrics.row_step - scroll;
-                if ry + row_h <= vy || ry >= vy + vh {
-                    continue;
-                }
-                let rr = (vx, ry, item_w, row_h);
-                let mut label = FmtBuf::<32>::new();
-                let nm = d.name_str();
-                if !nm.is_empty() {
-                    let _ = label.write_str(nm);
-                } else if let Some(vendor) = d.manufacturer_id.and_then(crate::drivers::ble_s3::manufacturer_name) {
-                    let _ = write!(label, "{} ({:02X}:{:02X})", vendor, d.addr[4], d.addr[5]);
-                } else {
-                    let _ = write!(
-                        label,
-                        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                        d.addr[0], d.addr[1], d.addr[2], d.addr[3], d.addr[4], d.addr[5]
-                    );
-                }
                 let is_conn = matches!(
                     crate::drivers::ble_s3::connection_state(),
                     crate::drivers::ble_s3::BleConnectionState::Connected { addr, .. } if addr == d.addr
                 );
-                let mut meta = FmtBuf::<20>::new();
-                if is_conn {
-                    let _ = write!(meta, "Conn {}dBm", d.rssi);
-                } else {
-                    let _ = write!(meta, "{}dBm", d.rssi);
-                }
-                let col = if is_conn || d.rssi >= -65 { theme::GREEN } else { theme::BLUE };
-                components::list_row(canvas, rr, label.as_str(), meta.as_str(), col, components::is_pressed(press, rr, 2));
+                let nm = d.has_real_name.then(|| d.name_str());
+                draw_ble_row(i, nm, d.manufacturer_id, d.addr, d.rssi, is_conn);
             }
             #[cfg(not(any(feature = "chip-esp32p4", feature = "drv-ble-s3")))]
             let _ = (devs, press);
@@ -2911,30 +2890,34 @@ fn touch_dynamic_list(x: i32, y: i32, rect: (i32, i32, i32, i32), source: &str, 
         }
         "ble_devices" => {
             #[cfg(feature = "chip-esp32p4")]
-            let (devs, count) = crate::drivers::ble::devices();
+            let selected_info = {
+                let (devs, count) = crate::drivers::ble::devices();
+                (idx < count).then(|| {
+                    let d = devs[idx];
+                    let nlen = (d.name_len as usize).min(d.name.len());
+                    let nm = core::str::from_utf8(&d.name[..nlen])
+                        .ok()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let mut sel = FmtBuf::<64>::new();
+                    services::ble::format_device_selection(&mut sel, nm, d.manufacturer_id, &d.addr);
+                    sel
+                })
+            };
             #[cfg(all(not(feature = "chip-esp32p4"), feature = "drv-ble-s3"))]
-            let (devs, count) = crate::drivers::ble_s3::devices();
+            let selected_info = {
+                let (devs, count) = crate::drivers::ble_s3::devices();
+                (idx < count).then(|| {
+                    let d = &devs[idx];
+                    let nm = d.has_real_name.then(|| d.name_str());
+                    let mut sel = FmtBuf::<64>::new();
+                    services::ble::format_device_selection(&mut sel, nm, d.manufacturer_id, &d.addr);
+                    sel
+                })
+            };
             #[cfg(any(feature = "chip-esp32p4", feature = "drv-ble-s3"))]
-            if idx < count {
-                let d = &devs[idx];
+            if let Some(sel) = selected_info {
                 // 32-byte max BLE name + 20-byte " (AA:BB:CC:DD:EE:FF)" needs >= 52 bytes so MAC isn't truncated.
-                let mut sel = FmtBuf::<64>::new();
-                let nlen = (d.name_len as usize).min(d.name.len());
-                let nm = core::str::from_utf8(&d.name[..nlen]).unwrap_or("").trim();
-                let a = d.addr;
-                if !nm.is_empty() {
-                    let _ = write!(
-                        sel,
-                        "{} ({:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X})",
-                        nm, a[0], a[1], a[2], a[3], a[4], a[5]
-                    );
-                } else {
-                    let _ = write!(
-                        sel,
-                        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                        a[0], a[1], a[2], a[3], a[4], a[5]
-                    );
-                }
                 if !target_key.is_empty() {
                     app_vm::set_str(target_key, sel.as_str());
                 }

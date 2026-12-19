@@ -98,6 +98,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide7",
         "accent": "#0A84FF",
         "live_shot": "home-p4.png",
+        "cli": "cargo flash-p4",
     },
     {
         "id": "waveshare-s3-lcd-4-3",
@@ -109,6 +110,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide43",
         "accent": "#30D158",
         "live_shot": "home-s3.png",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3-lcd-4-3",
     },
     {
         "id": "s3-lcd-ev-v1-5",
@@ -120,6 +122,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "square",
         "accent": "#5E5CE6",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3-lcd-ev-v1-5",
     },
     {
         "id": "p4-7b",
@@ -131,6 +134,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide7",
         "accent": "#30B0C7",
         "live_shot": "",
+        "cli": "cargo flash-p4-7b",
     },
     {
         "id": "waveshare-p4-nano",
@@ -142,6 +146,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "p4nano",
         "accent": "#30D158",
         "live_shot": "",
+        "cli": "cargo flash-p4-nano",
     },
     {
         "id": "jc1060p470",
@@ -153,6 +158,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide7",
         "accent": "#BF5AF2",
         "live_shot": "",
+        "cli": "cargo flash-jc1060p470",
     },
     {
         "id": "s3-lcd-7",
@@ -164,6 +170,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide7",
         "accent": "#34C759",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3-lcd-7",
     },
     {
         "id": "t-display-s3-touch",
@@ -175,6 +182,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "dongle",
         "accent": "#FF9F0A",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-t-display-s3-touch",
     },
     {
         "id": "s3-box-3",
@@ -186,6 +194,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "box3",
         "accent": "#FF453A",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3-box-3",
     },
     {
         "id": "s3-8048s043",
@@ -197,6 +206,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide43",
         "accent": "#64D2FF",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3-8048s043",
     },
     {
         "id": "crowpanel-s3-7",
@@ -208,6 +218,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "wide7",
         "accent": "#FF9500",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-crowpanel-s3-7",
     },
     {
         "id": "s3-devkitc-1",
@@ -219,6 +230,7 @@ BOARDS: list[dict[str, str]] = [
         "form": "devkit",
         "accent": "#AEAEB2",
         "live_shot": "",
+        "cli": "source ~/export-esp.sh && cargo +esp flash-s3",
     },
 ]
 
@@ -409,7 +421,7 @@ def render_board_ui_svg(board: dict[str, str], app_count: int = 31) -> str:
   <text x="320" y="48" text-anchor="middle" fill="#c7d2e4" font-family="ui-monospace,monospace" font-size="13" font-weight="600">esp32-os — UART Serial Shell ({name})</text>
   <text x="44" y="92" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; services</text>
   <text x="44" y="120" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">net      [network]   Running   {net_desc}</text>
-  <text x="44" y="144" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">pkg      [store]     Running   isthaison.github.io:443/esp32-os/store/</text>
+  <text x="44" y="144" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">pkg      [store]     Running   https://isthaison.github.io/esp32-os/store/</text>
   <text x="44" y="168" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">fs       [storage]   Running   EspFS /home &amp; EspPkg /apps</text>
   <text x="44" y="192" fill="#d6e4ff" font-family="ui-monospace,monospace" font-size="13">gpio     [hardware]  Running   Digital / ADC / PWM probe</text>
   <text x="44" y="226" fill="#30D158" font-family="ui-monospace,monospace" font-size="14" font-weight="700">esp32-os&gt; pkg update</text>
@@ -562,6 +574,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
             "chip": b["chip"],
             "display": b["display"],
             "peripherals": b["peripherals"],
+            "cli": b["cli"],
         }
         for b in BOARDS
     ]
@@ -858,6 +871,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       overflow: hidden;
       border: 1px solid var(--divider);
       background: var(--bg);
+      cursor: zoom-in;
     }}
     .flasher-preview img {{ width: 100%; height: auto; display: block; }}
     .flasher-select {{
@@ -925,7 +939,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       gap: 12px;
     }}
     #lightbox.open {{ display: flex; }}
-    #lightbox img {{ max-width: 96vw; max-height: 72vh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }}
+    #lightbox img {{ max-width: 94vw; max-height: 70vh; max-height: 70dvh; border-radius: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); touch-action: pan-y; }}
     #lightbox-cap {{ color: var(--text); font-size: 14px; text-align: center; max-width: 720px; }}
     .lightbox-nav {{ display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }}
 
@@ -965,8 +979,8 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
       }}
       .filter-bar::-webkit-scrollbar {{ display: none; }}
       .flasher-meta {{ grid-template-columns: 1fr; }}
-      .flasher-links .glass-pill {{ flex: 1; }}
-      .board-actions .glass-pill {{ flex: 1; }}
+      .flasher-links .glass-pill {{ flex: 1 1 140px; min-width: 0; white-space: normal; text-align: center; }}
+      .board-actions .glass-pill {{ flex: 1 1 120px; min-width: 0; white-space: normal; text-align: center; }}
       pre.code {{ font-size: 11.5px; padding: 14px; }}
     }}
   </style>
@@ -1026,7 +1040,7 @@ def render_html(apps: list[dict], fw_catalog: dict | None = None) -> str:
           <div class="flasher-note" id="fw-sha">SHA-256: <code>—</code></div>
         </div>
         <div class="flasher-cta-box">
-          <div class="flasher-preview">
+          <div class="flasher-preview" onclick="openBoardLightbox()">
             <img id="fw-board-img" src="boards/p4-function-ev.svg" alt="Selected board hardware" />
           </div>
           <div style="font-size:13px;color:var(--muted);font-weight:600;">2. Connect USB-C &amp; flash</div>
@@ -1138,7 +1152,7 @@ python3 tools/build_pages.py</pre>
       <button class="glass-pill sm" onclick="lightboxStep(1)">Next &rarr;</button>
       <button class="glass-pill sm primary" onclick="closeLightbox()">Close</button>
     </div>
-    <div style="font-size:12px;color:#9ba5b8;">Tap backdrop or press Esc to close · Arrow keys navigate</div>
+    <div style="font-size:12px;color:#9ba5b8;">Tap backdrop or press Esc to close · Arrow keys or swipe navigate</div>
   </div>
 
   <script>
@@ -1163,6 +1177,25 @@ python3 tools/build_pages.py</pre>
       }} catch (_e) {{}}
     }}
 
+    function setCliCmd(prefix, cmd) {{
+      const el = document.getElementById('fw-cli');
+      el.textContent = '';
+      el.appendChild(document.createTextNode(prefix + ' '));
+      const code = document.createElement('code');
+      code.textContent = cmd;
+      el.appendChild(code);
+    }}
+
+    function openBoardLightbox() {{
+      const img = document.getElementById('fw-board-img');
+      if (!img) return;
+      const src = img.getAttribute('src');
+      const cap = img.getAttribute('alt') || 'ESP32-OS Board';
+      lightboxGallery = [{{ src, cap }}];
+      lightboxPos = 0;
+      showLightboxItem(src, cap);
+    }}
+
     function selectBoard(id) {{
       const rel = (fwCatalog && fwCatalog.boards) ? (fwCatalog.boards.find(x => x.id === id) || fwCatalog.boards[0]) : null;
       const spec = INLINE_BOARD_SPECS.find(x => x.id === (rel ? rel.id : id)) || INLINE_BOARD_SPECS[0];
@@ -1172,14 +1205,15 @@ python3 tools/build_pages.py</pre>
       document.getElementById('fw-display').textContent = b.display || (spec && spec.display) || '—';
       document.getElementById('fw-periph').textContent = b.peripherals || (spec && spec.peripherals) || '—';
       document.getElementById('fw-board-img').src = 'boards/' + b.id + '.svg';
-      document.getElementById('fw-board-img').alt = b.name;
+      document.getElementById('fw-board-img').alt = b.name + ' (' + (b.display || (spec && spec.display) || '') + ')';
       syncBoardUrl(b.id);
       const btn = document.getElementById('web-flasher-btn');
       const dl = document.getElementById('fw-download-btn');
+      const cliBuild = (spec && spec.cli) ? spec.cli : 'cargo flash-p4';
       if (rel) {{
         document.getElementById('fw-size').textContent = formatBytes(rel.size) + ' / ' + (rel.flash_size || '16mb').toUpperCase();
         document.getElementById('fw-sha').innerHTML = 'SHA-256: <code>' + (rel.sha256 ? rel.sha256.slice(0, 24) + '…' : '—') + '</code>';
-        document.getElementById('fw-cli').innerHTML = 'CLI: <code>espflash write-bin 0x0 ' + rel.binary + '</code>';
+        setCliCmd('CLI:', 'espflash write-bin 0x0 ' + rel.binary);
         btn.setAttribute('manifest', 'firmware/' + rel.manifest);
         dl.href = 'firmware/' + rel.binary;
         dl.setAttribute('download', rel.binary);
@@ -1187,7 +1221,7 @@ python3 tools/build_pages.py</pre>
       }} else {{
         document.getElementById('fw-size').textContent = 'GitHub Release binary';
         document.getElementById('fw-sha').innerHTML = 'Release manifest loaded automatically when published on GitHub Releases.';
-        document.getElementById('fw-cli').innerHTML = 'CLI: <code>cargo flash-' + b.id.replace('p4-function-ev', 'p4') + '</code>';
+        setCliCmd('Source:', cliBuild);
         dl.href = 'https://github.com/isthaison/esp32-os/releases';
         dl.removeAttribute('download');
         document.getElementById('flash-btn-label').textContent = 'View ' + b.name + ' Release';
@@ -1344,6 +1378,19 @@ python3 tools/build_pages.py</pre>
       else if (e.key === 'ArrowLeft') lightboxStep(-1);
       else if (e.key === 'ArrowRight') lightboxStep(1);
     }});
+    let lbTouchX = null;
+    const lbEl = document.getElementById('lightbox');
+    if (lbEl) {{
+      lbEl.addEventListener('touchstart', e => {{
+        if (e.touches && e.touches.length === 1) lbTouchX = e.touches[0].clientX;
+      }}, {{ passive: true }});
+      lbEl.addEventListener('touchend', e => {{
+        if (lbTouchX === null || !e.changedTouches || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - lbTouchX;
+        lbTouchX = null;
+        if (Math.abs(dx) >= 45) lightboxStep(dx > 0 ? -1 : 1);
+      }}, {{ passive: true }});
+    }}
   </script>
 </body>
 </html>

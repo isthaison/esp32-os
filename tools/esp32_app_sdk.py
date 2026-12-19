@@ -4468,7 +4468,23 @@ const styles = StyleSheet.create({
         print("PKG REPO VALIDATOR FAILED:", pkg_repo_errs, file=sys.stderr)
         return 1
 
-    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + 1
+    # 20. GitHub Pages board CLI aliases match .cargo/config.toml
+    import build_pages
+    cargo_cfg = (REPO_ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8")
+    cargo_aliases = set(re.findall(r'^(flash-[a-z0-9-]+)\s*=', cargo_cfg, re.MULTILINE))
+    board_cli_checks = []
+    for board_meta in build_pages.BOARDS:
+        cli_cmd = board_meta.get("cli", "")
+        m_alias = re.search(r'\b(flash-[a-z0-9-]+)\b', cli_cmd)
+        if not m_alias or m_alias.group(1) not in cargo_aliases:
+            print(f"BOARD CLI TEST FAILED: invalid cli '{cli_cmd}' for board '{board_meta.get('id')}'", file=sys.stderr)
+            return 1
+        if board_meta.get("tag") == "s3" and "cargo +esp " not in cli_cmd:
+            print(f"BOARD CLI TEST FAILED: S3 board '{board_meta.get('id')}' missing 'cargo +esp' in '{cli_cmd}'", file=sys.stderr)
+            return 1
+        board_cli_checks.append(True)
+
+    total_asserts = len(expected_snippets) + len(multi_expected) + len(hooks_expected) + len(cond_expected) + len(reducer_expected) + len(parser_expected) + len(fetch_dt_expected) + len(loop_expected) + len(fn_loop_expected) + len(flow_pipe_expected) + len(val_checks) + len(audio_voice_expected) + len(guard_expected) + len(extra_val_checks) + len(bst_checks) + len(dir_val_checks) + len(design_checks) + len(arg_if_expected) + len(tern_expected) + len(dyn_tpl_expected) + len(pkg_repo_expected) + len(board_cli_checks) + 1
     print(f"COMPILER TEST PASSED ({total_asserts} assertions OK)")
     return 0
 
